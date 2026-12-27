@@ -799,6 +799,71 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('comment rows retain identity across reaction and mute updates', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Map<String, dynamic> snapshot(int count, {bool muted = false}) {
+      final data = _joinedRoomJson(
+        role: 'LISTENER',
+        comments: [_commentJson(0)],
+      );
+      data['snapshot']['chat']['muted'] = muted;
+      data['snapshot']['chat']['reactions'] = [
+        {
+          'commentId': 'comment-0',
+          'counts': {'CLAP': count},
+          'mine': null,
+        },
+      ];
+      return data;
+    }
+
+    final api = ApiClient(
+      origin: Uri.https('rooms.test'),
+      client: MockClient(
+        (_) async => http.Response(jsonEncode(_roomJson()), 200),
+      ),
+      accessToken: () async => 'token',
+    );
+    addTearDown(api.client.close);
+    final voice = _ConnectedVoice(RoomApi(api))
+      ..roomId = 'room'
+      ..fresh = true
+      ..joined = JoinedRoom.fromJson(snapshot(1));
+    addTearDown(voice.dispose);
+    await tester.pumpWidget(_roomApp(api: api, voice: voice));
+    await tester.pumpAndSettle();
+    final row = find.byType(RoomCommentGesture);
+    final rowState = tester.state(row);
+    final reply = tester.widget<RoomCommentGesture>(row).onReplySelected!;
+    final reaction = find.descendant(
+      of: find.byType(RoomComments),
+      matching: find.byKey(const ValueKey('CLAP')),
+    );
+    expect(reaction, findsOneWidget);
+    voice.publishReaction();
+    await tester.pumpAndSettle();
+    expect(tester.state(row), same(rowState));
+    voice.updateRoom(snapshot(3, muted: true));
+    await tester.pumpAndSettle();
+    expect(tester.state(row), same(rowState));
+    expect(reaction, findsOneWidget);
+    expect(tester.widget<RoomCommentGesture>(row).onReplySelected, isNull);
+    // A callback held by an older render must also recheck current eligibility.
+    reply();
+    await tester.pumpAndSettle();
+    expect(voice.draftReplyTo, isNull);
+    voice.updateRoom(snapshot(3));
+    await tester.pumpAndSettle();
+    expect(tester.widget<RoomCommentGesture>(row).onReplySelected, isNotNull);
+    expect(tester.state(row), same(rowState));
+    expect(voice.roomId, 'room');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('reconnect preserves the composer instance and pending draft', (
     tester,
   ) async {

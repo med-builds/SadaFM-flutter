@@ -67,17 +67,14 @@ class LiveConversation extends StatelessWidget {
   Widget build(BuildContext context) {
     final canSendRoomActions = voice.connected && voice.fresh && !voice.busy;
     final isHost = room.role == 'HOST';
-    final participants = {
-      for (final participant in [...room.speakers, ...room.audience])
-        participant.id: participant,
-    };
     final poll = room.poll;
     final contextControls = [
       if (showPoll && poll != null) RoomPollPanel(voice: voice, room: room),
       if (showContext && room.chatTopic != null) _buildTopic(context),
       if (showContext && isHost && room.mutedCommenters.isNotEmpty)
         _buildMutedCommenters(context, {
-          for (final entry in participants.entries) entry.key: entry.value.name,
+          for (final participant in [...room.speakers, ...room.audience])
+            participant.id: participant.name,
         }, canSendRoomActions),
     ];
     final comments = RoomComments(

@@ -75,6 +75,9 @@ class _RoomCommentsState extends State<RoomComments> {
       _nearLatest = true;
       return;
     }
+    // Speaking, mic and ephemeral reaction notifications reuse the same
+    // authoritative snapshot. Do not reconcile the feed on those updates.
+    if (identical(oldWidget.room.snapshot, room.snapshot)) return;
     final previous = oldWidget.room.messages;
     final current = room.messages;
     // Keep new live-edge rows out of the reversed list while reading history.
@@ -392,13 +395,19 @@ class _RoomCommentsState extends State<RoomComments> {
       action: status == 'ACCEPTED' ? context.l.accept : context.l.dismiss,
     );
     if (!confirmed || !mounted || voice.roomId != roomId) return;
-    final current = voice.joined?.messages
+    final messages = voice.joined?.messages ?? const <RoomMessage>[];
+    final current = messages
         .where((comment) => comment.id == message.id)
         .firstOrNull;
     if (current != null &&
         (current.correctionStatus == null ||
             current.correctionStatus == 'PENDING') &&
-        _correctionForMe(current)) {
+        _correctionForMe(
+          current,
+          messages
+              .where((comment) => comment.id == current.replyTo)
+              .firstOrNull,
+        )) {
       await voice.perform(
         (id) => voice.api.resolveCorrection(id, current.id, status),
       );
@@ -425,10 +434,16 @@ class _RoomCommentsState extends State<RoomComments> {
   Widget build(BuildContext context) {
     final snapshot = room.messages;
     final byId = {for (final message in snapshot) message.id: message};
+    // Decode participant identities and index reaction counts once for the
+    // entire feed, rather than reparsing the roster for each visible row.
+    final participants = _participants;
+    final reactions = <String, Map<String, dynamic>>{};
+    for (final raw in room.snapshot['chat']['reactions'] as List? ?? const []) {
+      if (raw is Map<String, dynamic> && raw['commentId'] is String) {
+        reactions.putIfAbsent(raw['commentId'] as String, () => raw);
+      }
+    }
     _commentJump.retain(byId.keys);
-    final messages = snapshot
-        .where((message) => !_deferredLatest.contains(message.id))
-        .toList();
     if (!widget.expanded) {
       final visibleCount = (widget.maxVisibleComments ?? 3).clamp(
         0,
@@ -439,10 +454,15 @@ class _RoomCommentsState extends State<RoomComments> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var index = start; index < snapshot.length; index++)
-            _buildItem(context, snapshot, byId, index),
+            _buildItem(context, snapshot, byId, participants, reactions, index),
         ],
       );
     }
+    final messages = _deferredLatest.isEmpty
+        ? snapshot
+        : snapshot
+              .where((message) => !_deferredLatest.contains(message.id))
+              .toList();
     if (messages.isEmpty) {
       return Align(
         alignment: AlignmentDirectional.topStart,
@@ -452,6 +472,10 @@ class _RoomCommentsState extends State<RoomComments> {
         ),
       );
     }
+    final reverseIndices = {
+      for (final (index, message) in messages.indexed)
+        message.id: messages.length - 1 - index,
+    };
     final feed = Stack(
       alignment: AlignmentDirectional.topCenter,
       children: [
@@ -478,15 +502,14 @@ class _RoomCommentsState extends State<RoomComments> {
             itemCount: messages.length,
             findChildIndexCallback: (key) {
               if (key is! ValueKey<String>) return null;
-              final index = messages.indexWhere(
-                (message) => message.id == key.value,
-              );
-              return index < 0 ? null : messages.length - 1 - index;
+              return reverseIndices[key.value];
             },
             itemBuilder: (context, index) => _buildItem(
               context,
               messages,
               byId,
+              participants,
+              reactions,
               messages.length - 1 - index,
             ),
           ),
@@ -558,10 +581,12 @@ class _RoomCommentsState extends State<RoomComments> {
     BuildContext context,
     List<RoomMessage> messages,
     Map<String, RoomMessage> byId,
+    Map<String, RoomSpeaker> participants,
+    Map<String, Map<String, dynamic>> reactions,
     int index,
   ) {
     final message = messages[index];
-    final participant = _participants[message.author];
+    final participant = participants[message.author];
     final original = byId[message.replyTo];
     return _CommentItem(
       key: ValueKey(message.id),
@@ -591,8 +616,8 @@ class _RoomCommentsState extends State<RoomComments> {
             },
       jumpAnchor: _commentJump.anchor(message.id),
       jumpHighlighted: _commentJump.highlighted == message.id,
-      correctionForMe: _correctionForMe(message),
-      reaction: _reactionFor(message.id),
+      correctionForMe: _correctionForMe(message, original),
+      reaction: reactions[message.id],
       viewerId: widget.myId,
       translatedText: _translations[message.id],
       onOpenActions: (anchor) => _openActions(anchor, message),
@@ -612,9 +637,17 @@ class _RoomCommentsState extends State<RoomComments> {
               currentUserId: widget.myId,
               imageOrigin: widget.imageOrigin,
             ),
-      onReplySelected: widget.onReplySelected == null
+      onReplySelected: widget.onReplySelected == null || room.chatMuted
           ? null
-          : () => widget.onReplySelected!(message),
+          : () {
+              if (!mounted) return;
+              final current = _currentComment(message.id);
+              if (current != null && voice.joined?.chatMuted == false) {
+                widget.onReplySelected?.call(current);
+              } else {
+                _actionUnavailable(context.l.roomParticipantActionUnavailable);
+              }
+            },
     );
   }
 
@@ -633,15 +666,14 @@ class _RoomCommentsState extends State<RoomComments> {
     return current.createdAt!.difference(previous.createdAt!).inMinutes > 5;
   }
 
-  bool _correctionForMe(RoomMessage message) {
-    if (message.correctionForAuthorId == widget.myId) return true;
-    if (message.correctionForAuthorId != null || message.replyTo == null) {
-      return false;
+  bool _correctionForMe(RoomMessage message, RoomMessage? original) {
+    if (message.type != 'CORRECTION') return false;
+    if (message.correctionForAuthorId != null) {
+      return message.correctionForAuthorId == widget.myId;
     }
-    return room.messages.any(
-      (candidate) =>
-          candidate.id == message.replyTo && candidate.author == widget.myId,
-    );
+    return original != null &&
+        original.id == message.replyTo &&
+        original.author == widget.myId;
   }
 }
 
