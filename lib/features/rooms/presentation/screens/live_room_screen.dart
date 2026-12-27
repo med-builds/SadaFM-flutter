@@ -191,6 +191,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                     ? room.activity!['startedAt'] as int
                     : null,
                 now: () => voice.serverNowMillis,
+                synchronized: voice.connected && voice.fresh,
               )
             : null,
         prompt: room.activity?['prompt'] as String?,

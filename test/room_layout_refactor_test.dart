@@ -177,6 +177,24 @@ void main() {
     },
   );
 
+  test('stacked activity accessories reserve space before the stage', () {
+    RoomStageFit fit(bool stacked) => fitRoomStage(
+      paneWidth: 320,
+      paneHeight: 250,
+      speakers: 12,
+      textSize: 16,
+      largeText: false,
+      keyboardOpen: false,
+      split: false,
+      hasActivityPeek: true,
+      activityAccessoryRow: stacked,
+      gameMode: true,
+    );
+    expect(fit(false).activityPeek, isTrue);
+    expect(fit(true).activityPeek, isFalse);
+    expect(fit(true).summary, isTrue);
+  });
+
   test('inline activity spends only surplus room space', () {
     RoomStageFit fit(double height, {bool keyboard = false}) => fitRoomStage(
       paneWidth: 400,

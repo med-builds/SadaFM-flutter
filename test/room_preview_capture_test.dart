@@ -215,6 +215,21 @@ void main() {
             'My conversation draft',
           );
           await captureRoom(tester, key, 'android-390-activity-with-keyboard');
+          FocusManager.instance.primaryFocus?.unfocus();
+          tester.view.viewInsets = const FakeViewPadding();
+          await tester.pumpAndSettle();
+          final answer = find.byKey(const ValueKey('activity-answer-0'));
+          await tester.ensureVisible(answer);
+          await tester.tap(answer);
+          await tester.pumpAndSettle();
+          final result = find.byKey(const ValueKey('activity-result-summary'));
+          expect(result, findsOneWidget);
+          await tester.ensureVisible(result);
+          await captureRoom(tester, key, 'android-390-quiz-result');
+          expect(
+            container.read(roomSessionProvider).draft,
+            'My conversation draft',
+          );
         }
         if (roomId == 'micro-mic' && !keyboard) {
           container

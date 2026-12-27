@@ -142,4 +142,83 @@ void main() {
     expect(animation.duration, Duration.zero);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'compact activity retains full-width Arabic prompt and controls',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+        var opened = 0;
+        var standings = 0;
+        var switched = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: SadaTheme.build(
+              Brightness.dark,
+              contrast: SadaContrast.high,
+              platform: platform,
+            ),
+            locale: const Locale('ar'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 568),
+                textScaler: TextScaler.linear(2),
+                disableAnimations: true,
+                highContrast: true,
+              ),
+              child: Scaffold(
+                body: Align(
+                  alignment: Alignment.topCenter,
+                  child: RoomActivityPeek(
+                    code: 'WORD_CHALLENGE',
+                    title: 'تحدي الكلمات',
+                    detail: 'اكتب الكلمة الصحيحة قبل انتهاء الوقت',
+                    primaryActionLabel: 'اكتب إجابتك',
+                    onPrimaryAction: () {},
+                    onOpen: () => opened++,
+                    onStandings: () => standings++,
+                    countdown: ActivityCountdown(
+                      endsAt: 16000,
+                      now: () => 1000,
+                    ),
+                    alternate: RoomActivitySwitch(
+                      key: const ValueKey('compact-alternate'),
+                      code: 'POLL',
+                      label: 'تصويت',
+                      onPressed: () => switched++,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final prompt = find.byKey(const ValueKey('room-activity-prompt'));
+        expect(tester.getSize(prompt).width, greaterThanOrEqualTo(280));
+        expect(
+          find.byKey(const ValueKey('room-activity-accessories')),
+          findsOneWidget,
+        );
+        for (final key in [
+          'room-expand-activity',
+          'room-activity-standings',
+          'compact-alternate',
+        ]) {
+          final control = find.byKey(ValueKey(key));
+          expect(control.hitTestable(), findsOneWidget);
+          expect(tester.getSize(control).width, greaterThanOrEqualTo(48));
+          expect(tester.getSize(control).height, greaterThanOrEqualTo(48));
+          await tester.tap(control);
+          await tester.pump();
+        }
+        expect((opened, standings, switched), (1, 1, 1));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    },
+  );
 }

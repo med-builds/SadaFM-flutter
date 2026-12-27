@@ -44,86 +44,95 @@ class ActivityResultSummary extends StatelessWidget {
       margin: EdgeInsets.zero,
       color: tone.$1,
       shape: SadaShapes.expressiveSurface,
-      child: Padding(
-        padding: const EdgeInsets.all(Space.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: Space.xs,
-          children: [
-            Row(
-              spacing: Space.sm,
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          final compact = bounds.maxWidth < 340;
+          final stackPoints = largeText || bounds.maxWidth < 300;
+          return Padding(
+            padding: EdgeInsets.all(compact ? Space.sm : Space.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Space.xs,
               children: [
-                ExcludeSemantics(
-                  child: TweenAnimationBuilder<double>(
-                    key: ValueKey((correct, bluffWin)),
-                    tween: Tween(begin: .84, end: 1),
-                    duration: SadaMotion.duration(context, SadaMotion.standard),
-                    curve: SadaMotion.spatialCurve,
-                    builder: (context, scale, child) =>
-                        Transform.scale(scale: scale, child: child),
-                    child: SizedBox.square(
-                      dimension: 44,
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: tone.$2,
-                          shape: MaterialShapeBorder(
-                            shape: positive
-                                ? MaterialShapes.cookie6Sided
-                                : MaterialShapes.square,
+                Row(
+                  spacing: Space.sm,
+                  children: [
+                    ExcludeSemantics(
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey((correct, bluffWin)),
+                        tween: Tween(begin: .84, end: 1),
+                        duration: SadaMotion.duration(
+                          context,
+                          SadaMotion.standard,
+                        ),
+                        curve: SadaMotion.spatialCurve,
+                        builder: (context, scale, child) =>
+                            Transform.scale(scale: scale, child: child),
+                        child: SizedBox.square(
+                          dimension: compact ? 36 : 44,
+                          child: DecoratedBox(
+                            decoration: ShapeDecoration(
+                              color: tone.$2,
+                              shape: MaterialShapeBorder(
+                                shape: positive
+                                    ? MaterialShapes.cookie6Sided
+                                    : MaterialShapes.square,
+                              ),
+                            ),
+                            child: Icon(
+                              positive
+                                  ? Icons.check_rounded
+                                  : correct == false
+                                  ? Icons.info_outline
+                                  : Icons.poll_outlined,
+                              color: tone.$1,
+                              size: compact ? 22 : 25,
+                            ),
                           ),
                         ),
-                        child: Icon(
-                          positive
-                              ? Icons.check_rounded
-                              : correct == false
-                              ? Icons.info_outline
-                              : Icons.poll_outlined,
-                          color: tone.$1,
-                          size: 25,
+                      ),
+                    ),
+                    Expanded(
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          headline,
+                          style: context.text.roomSectionTitle?.copyWith(
+                            color: tone.$2,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                Expanded(
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      headline,
-                      style: context.text.roomSectionTitle?.copyWith(
-                        color: tone.$2,
+                    if (hasPoints && !stackPoints)
+                      _PointsPill(
+                        value: pointsEarned,
+                        background: tone.$2,
+                        foreground: tone.$1,
                       ),
+                  ],
+                ),
+                if (hasPoints && stackPoints)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _PointsPill(
+                      value: pointsEarned,
+                      background: tone.$2,
+                      foreground: tone.$1,
                     ),
                   ),
-                ),
-                if (hasPoints && !largeText)
-                  _PointsPill(
-                    value: pointsEarned,
-                    background: tone.$2,
-                    foreground: tone.$1,
+                if (votes != null &&
+                    correctVotes != null &&
+                    votes > 0 &&
+                    correctVotes >= 0 &&
+                    correctVotes <= votes)
+                  Text(
+                    context.l.activityCorrectVotes(correctVotes, votes),
+                    style: context.text.bodySmall?.copyWith(color: tone.$2),
                   ),
               ],
             ),
-            if (hasPoints && largeText)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: _PointsPill(
-                  value: pointsEarned,
-                  background: tone.$2,
-                  foreground: tone.$1,
-                ),
-              ),
-            if (votes != null &&
-                correctVotes != null &&
-                votes > 0 &&
-                correctVotes >= 0 &&
-                correctVotes <= votes)
-              Text(
-                context.l.activityCorrectVotes(correctVotes, votes),
-                style: context.text.bodySmall?.copyWith(color: tone.$2),
-              ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

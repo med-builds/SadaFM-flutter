@@ -8,6 +8,7 @@ import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_editor.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/room_poll_panel.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_standings.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/live_conversation.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_adaptive_layout.dart';
@@ -181,6 +182,25 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
         hasActivityPeek:
             hasActivity && !activityFocus && (!commentsFocus || wide),
         gameMode: hasActivity && !commentsFocus,
+        activityAccessoryRow: roomActivityActionsWrap(
+          width: paneWidth - 2 * Space.sm,
+          largeText: SadaLayout.stacksForLargeText(context),
+          timer: showingPoll
+              ? (poll?['status'] == 'OPEN' && poll?['endsAt'] is int)
+              : (game?['endsAt'] is int || game?['quizReviewEndsAt'] is int),
+          standings:
+              !showingPoll &&
+              room.standings
+                  .forMode(RoomStandingMode.forActivity(game?['type']))
+                  .isNotEmpty,
+          alternate: canSwitchActivity,
+          primary:
+              !showingPoll &&
+              widget.onComposeActivity != null &&
+              !widget.composingActivity &&
+              actionsReady,
+          labeledAlternate: paneWidth >= 480,
+        ),
         inlineActivityHeight: inlinePoll
             ? InlineRoomChoices.reservedHeight
             : inlineGame

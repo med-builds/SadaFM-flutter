@@ -78,6 +78,7 @@ class _RoomPollPanelState extends ConsumerState<RoomPollPanel> {
             endsAt: deadline,
             startedAt: startedAt is int ? startedAt : null,
             now: () => voice.serverNowMillis,
+            synchronized: voice.connected && voice.fresh,
             compact: compact,
           )
         : null;
@@ -94,8 +95,8 @@ class _RoomPollPanelState extends ConsumerState<RoomPollPanel> {
           ((open && !named) || (poll['status'] == 'CLOSED' && !resultsHidden));
       return RoomActivityRail(
         code: 'POLL',
-        alternate: widget.alternate,
         peek: RoomActivityPeek(
+          alternate: widget.alternate,
           key: const ValueKey('room-poll-strip'),
           contained: contained,
           code: 'POLL',

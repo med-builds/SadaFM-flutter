@@ -253,15 +253,16 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
         a?['answerIndex'] != null ||
         a?['answerText'] != null;
     final options = (a?['options'] ?? a?['statements']) as List?;
-    final deadline = hasAnswer && type == 'QUIZ_ROUND'
-        ? (a?['quizReviewEndsAt'])
-        : (a?['endsAt']);
+    final review = hasAnswer && type == 'QUIZ_ROUND';
+    final deadline = review ? (a?['quizReviewEndsAt']) : (a?['endsAt']);
     final startedAt = a?['startedAt'];
     Widget? countdown({bool compact = true}) =>
         (!hasAnswer || type == 'QUIZ_ROUND') && deadline is int && deadline > 0
         ? ActivityCountdown(
             endsAt: deadline,
-            startedAt: startedAt is int ? startedAt : null,
+            startedAt: !review && startedAt is int ? startedAt : null,
+            review: review,
+            synchronized: voice.connected && voice.fresh,
             now: () => voice.serverNowMillis,
             compact: compact,
           )
@@ -424,8 +425,8 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
           showExplanation;
       return RoomActivityRail(
         code: type is String ? type : null,
-        alternate: widget.alternate,
         peek: RoomActivityPeek(
+          alternate: widget.alternate,
           key: const ValueKey('room-activity-strip'),
           contained: contained,
           code: type is String ? type : null,

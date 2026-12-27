@@ -224,6 +224,27 @@ extension DemoActivityPresentation on DemoActivity {
 }
 
 /// Compact web-parity preview: show the current task, not an entire game.
+/// Keep the identity and the action targets on one row when they fit.
+/// A second row is reserved only for a locally crowded activity header.
+bool roomActivityActionsWrap({
+  required double width,
+  required bool largeText,
+  required bool timer,
+  required bool standings,
+  required bool alternate,
+  required bool primary,
+  bool labeledAlternate = false,
+}) {
+  final count = (timer ? 1 : 0) + (standings ? 1 : 0) + (alternate ? 1 : 0);
+  if (count == 0) return false;
+  if (largeText) return true;
+  final controls =
+      (timer ? 72 : 0) +
+      (standings ? 48 : 0) +
+      (alternate ? (labeledAlternate ? 96 : 48) : 0);
+  return width < (primary ? 48 : 32) + 88 + controls + Space.xs * (count + 1);
+}
+
 class RoomActivityPeek extends StatelessWidget {
   const RoomActivityPeek({
     required this.code,
@@ -234,6 +255,7 @@ class RoomActivityPeek extends StatelessWidget {
     this.detailLines = 1,
     this.countdown,
     this.onStandings,
+    this.alternate,
     this.onPrimaryAction,
     this.primaryActionLabel,
     this.contained = false,
@@ -242,7 +264,7 @@ class RoomActivityPeek extends StatelessWidget {
 
   final String? code, detail, status;
   final int detailLines;
-  final Widget? countdown;
+  final Widget? countdown, alternate;
   final String title;
   final VoidCallback onOpen;
   final VoidCallback? onPrimaryAction, onStandings;
@@ -267,34 +289,40 @@ class RoomActivityPeek extends StatelessWidget {
         color: tone.onContainer,
         fontWeight: FontWeight.w600,
       ),
-      // Place the identity in the header, leaving the full prompt width below.
+      // All accessories belong to the heading. The prompt gets the full
+      // width, even with a timer, leaderboard and simultaneous activity.
       title: LayoutBuilder(
         builder: (context, bounds) {
           final label = primaryActionLabel ?? status;
           final largeText = SadaLayout.stacksForLargeText(context);
-          final titleText = Text(
-            title,
-            semanticsLabel: largeText && label != null
-                ? '$title · $label'
-                : null,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          final other = alternate;
+          final stacked = roomActivityActionsWrap(
+            width: bounds.maxWidth,
+            largeText: largeText,
+            timer: countdown != null,
+            standings: onStandings != null,
+            alternate: other != null,
+            primary: onPrimaryAction != null,
+            labeledAlternate: other is RoomActivitySwitch && other.showLabel,
           );
-          final statusText = label == null
-              ? null
-              : Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.text.labelSmall?.copyWith(
-                    color: tone.onContainer,
-                    fontWeight: FontWeight.w700,
-                  ),
-                );
-          final narrow =
-              bounds.maxWidth < 205 || SadaLayout.stacksForLargeText(context);
-          return Row(
-            spacing: Space.sm,
+          final actions = <Widget>[
+            ?countdown,
+            if (onStandings != null)
+              IconButton(
+                key: const ValueKey('room-activity-standings'),
+                tooltip: context.l.roomStandings,
+                icon: const Icon(Icons.leaderboard_outlined),
+                onPressed: onStandings,
+                color: tone.onContainer,
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+              ),
+            ?other,
+          ];
+          final heading = Row(
+            spacing: Space.xs,
             children: [
               if (onPrimaryAction != null)
                 IconButton(
@@ -311,36 +339,44 @@ class RoomActivityPeek extends StatelessWidget {
               else
                 ActivityGlyph(code: code, extent: 32),
               Expanded(
-                child: narrow
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [titleText, if (!largeText) ?statusText],
-                      )
-                    : Row(
-                        spacing: Space.xs,
-                        children: [
-                          Expanded(child: titleText),
-                          if (statusText != null)
-                            Flexible(
-                              child: DecoratedBox(
-                                decoration: ShapeDecoration(
-                                  color: context.colors.surface.withValues(
-                                    alpha: .7,
-                                  ),
-                                  shape: SadaShapes.pill,
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: Space.sm,
-                                    vertical: Space.xxs,
-                                  ),
-                                  child: statusText,
-                                ),
-                              ),
-                            ),
-                        ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: largeText ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (label != null)
+                      Text(
+                        label,
+                        maxLines: largeText ? 2 : 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.labelSmall?.copyWith(
+                          color: tone.onContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
+                  ],
+                ),
+              ),
+              if (!stacked) ...actions,
+            ],
+          );
+          if (!stacked) return heading;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              heading,
+              Wrap(
+                key: const ValueKey('room-activity-accessories'),
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: Space.xs,
+                runSpacing: Space.xs,
+                children: actions,
               ),
             ],
           );
@@ -349,35 +385,15 @@ class RoomActivityPeek extends StatelessWidget {
       subtitle: detail == null || detail!.isEmpty
           ? null
           : Padding(
-              padding: const EdgeInsets.only(top: Space.xs),
+              padding: const EdgeInsets.only(top: Space.xxs),
               child: Text(
                 detail!,
+                key: const ValueKey('room-activity-prompt'),
                 maxLines: SadaLayout.stacksForLargeText(context)
                     ? 1
                     : detailLines,
                 overflow: TextOverflow.ellipsis,
               ),
-            ),
-      trailing: countdown == null && onStandings == null
-          ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: Space.xxs,
-              children: [
-                ?countdown,
-                if (onStandings != null)
-                  IconButton(
-                    key: const ValueKey('room-activity-standings'),
-                    tooltip: context.l.roomStandings,
-                    icon: const Icon(Icons.leaderboard_outlined),
-                    onPressed: onStandings,
-                    color: tone.onContainer,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 48,
-                      height: 48,
-                    ),
-                  ),
-              ],
             ),
       onTap: onPrimaryAction ?? onOpen,
     );
@@ -495,34 +511,18 @@ class RoomActivitySwitch extends StatelessWidget {
 class RoomActivityRail extends StatelessWidget {
   const RoomActivityRail({
     required this.peek,
-    this.alternate,
     this.inlineContent,
     this.code,
     super.key,
   });
 
   final Widget peek;
-  final Widget? alternate, inlineContent;
+  final Widget? inlineContent;
   final String? code;
 
   @override
   Widget build(BuildContext context) {
-    final header = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: Space.xs,
-      children: [
-        Expanded(child: peek),
-        if (alternate != null)
-          Padding(
-            padding: EdgeInsetsDirectional.only(
-              top: inlineContent == null ? 0 : Space.xs,
-              end: inlineContent == null ? 0 : Space.xs,
-            ),
-            child: alternate!,
-          ),
-      ],
-    );
-    if (inlineContent == null) return header;
+    if (inlineContent == null) return peek;
     final tone = activityAccent(code).colors(context.colors);
     return Card.filled(
       key: const ValueKey('room-contained-activity'),
@@ -535,7 +535,7 @@ class RoomActivityRail extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header,
+          peek,
           Padding(
             padding: const EdgeInsets.fromLTRB(
               Space.sm,
@@ -559,12 +559,14 @@ class ActivityCountdown extends StatefulWidget {
     required this.now,
     this.startedAt,
     this.compact = true,
+    this.synchronized = true,
+    this.review = false,
     super.key,
   });
   final int endsAt;
   final int? startedAt;
   final int Function() now;
-  final bool compact;
+  final bool compact, synchronized, review;
 
   @override
   State<ActivityCountdown> createState() => _ActivityCountdownState();
@@ -573,16 +575,27 @@ class ActivityCountdown extends StatefulWidget {
 class _ActivityCountdownState extends State<ActivityCountdown> {
   Timer? _timer;
 
-  int get _seconds =>
-      ((widget.endsAt - widget.now()) / 1000).ceil().clamp(0, 3600);
+  int _secondsAt(int now) {
+    final remaining = widget.endsAt - now;
+    return remaining <= 0 ? 0 : (remaining + 999) ~/ 1000;
+  }
 
   void _schedule() {
     _timer?.cancel();
-    if (_seconds == 0) return;
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_seconds == 0) timer.cancel();
-      setState(() {});
-    });
+    _timer = null;
+    if (!widget.synchronized) return;
+    final remaining = widget.endsAt - widget.now();
+    if (remaining <= 0) return;
+    // Align to the deadline, not the instant this view was mounted.
+    final remainder = remaining % 1000;
+    _timer = Timer(
+      Duration(milliseconds: remainder == 0 ? 1000 : remainder),
+      () {
+        if (!mounted) return;
+        setState(() {});
+        _schedule();
+      },
+    );
   }
 
   @override
@@ -595,7 +608,10 @@ class _ActivityCountdownState extends State<ActivityCountdown> {
   void didUpdateWidget(ActivityCountdown oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.endsAt != widget.endsAt ||
-        (_timer?.isActive != true && _seconds > 0)) {
+        oldWidget.synchronized != widget.synchronized ||
+        (widget.synchronized &&
+            _timer?.isActive != true &&
+            _secondsAt(widget.now()) > 0)) {
       _schedule();
     }
   }
@@ -608,22 +624,40 @@ class _ActivityCountdownState extends State<ActivityCountdown> {
 
   @override
   Widget build(BuildContext context) {
-    final seconds = _seconds;
-    final urgent = seconds <= 10;
+    final now = widget.now();
+    final seconds = _secondsAt(now);
+    final available = widget.synchronized;
+    final urgent = available && !widget.review && seconds > 0 && seconds <= 10;
     final color = urgent
         ? context.colors.onErrorContainer
         : context.colors.onSurfaceVariant;
     final background = urgent
         ? context.colors.errorContainer
         : context.colors.surfaceContainerHighest;
-    final label = context.l.roomStageInviteTimeLeft(seconds);
-    final started = widget.startedAt;
-    final progress = started != null && widget.endsAt > started
-        ? ((widget.endsAt - widget.now()) / (widget.endsAt - started)).clamp(
-            0.0,
-            1.0,
-          )
+    final status = !available
+        ? context.l.activityTimerUpdating
+        : seconds == 0
+        ? context.l.activityTimeElapsed
+        : widget.review
+        ? context.l.activityReviewTimer
         : null;
+    final label = [
+      if (status != null) status,
+      if (available && seconds > 0) context.l.roomStageInviteTimeLeft(seconds),
+    ].join(' · ');
+    final started = widget.startedAt;
+    // A revealed quiz's review deadline has no confirmed review start.
+    final progress =
+        available &&
+            !widget.review &&
+            started != null &&
+            widget.endsAt > started
+        ? ((widget.endsAt - now) / (widget.endsAt - started)).clamp(0.0, 1.0)
+        : null;
+    final number = MaterialLocalizations.of(context).formatDecimal;
+    final clock = available
+        ? '${number(seconds ~/ 60)}:${seconds % 60 < 10 ? number(0) : ''}${number(seconds % 60)}'
+        : '—';
     final time = Semantics(
       label: label,
       excludeSemantics: true,
@@ -635,7 +669,8 @@ class _ActivityCountdownState extends State<ActivityCountdown> {
           vertical: Space.xs,
         ),
         child: Text(
-          '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+          clock,
+          textDirection: TextDirection.ltr,
           style: context.text.labelMedium?.copyWith(
             color: color,
             fontWeight: FontWeight.w700,
@@ -644,8 +679,8 @@ class _ActivityCountdownState extends State<ActivityCountdown> {
         ),
       ),
     );
-    if (progress == null) return time;
     if (widget.compact) {
+      if (progress == null) return time;
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -666,21 +701,38 @@ class _ActivityCountdownState extends State<ActivityCountdown> {
         ],
       );
     }
-    return Row(
-      spacing: Space.sm,
+    final statusText = status == null
+        ? null
+        : ExcludeSemantics(child: Text(status, style: context.text.bodySmall));
+    if (progress == null && statusText == null) return time;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Space.xxs,
       children: [
-        Expanded(
-          child: ExcludeSemantics(
-            child: LinearProgressIndicator(
-              value: progress,
-              color: urgent ? context.colors.error : context.colors.primary,
-              minHeight: Space.sm,
-              trackGap: 4,
-              borderRadius: BorderRadius.circular(Space.xs),
-            ),
-          ),
+        Row(
+          spacing: Space.sm,
+          children: [
+            if (progress != null)
+              Expanded(
+                child: ExcludeSemantics(
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    color: urgent
+                        ? context.colors.error
+                        : context.colors.primary,
+                    minHeight: Space.sm,
+                    trackGap: 4,
+                    borderRadius: BorderRadius.circular(Space.xs),
+                  ),
+                ),
+              )
+            else
+              Expanded(child: statusText!),
+            time,
+          ],
         ),
-        time,
+        if (progress != null && statusText != null) statusText,
       ],
     );
   }

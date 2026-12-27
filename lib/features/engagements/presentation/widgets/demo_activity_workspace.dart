@@ -130,6 +130,8 @@ class _DemoActivityWorkspaceState extends ConsumerState<DemoActivityWorkspace> {
     final choice = response.choice;
     final correct = activity.correctChoice;
     final isPoll = activity == DemoActivity.poll;
+    final started = session.activityStarts[activity];
+    final duration = RoomSession.activityDuration(activity);
     ActivityStory previewStory(RoomSession state) => ActivityStory({
       'status': state.previewStoryCompleted ? 'COMPLETED' : 'ACTIVE',
       'authorId': 'demo-starter',
@@ -217,6 +219,16 @@ class _DemoActivityWorkspaceState extends ConsumerState<DemoActivityWorkspace> {
                   wordIndex: session.previewWordIndex,
                 ),
               ),
+              if (started != null &&
+                  duration != null &&
+                  !widget.composing &&
+                  (isPoll || (response.answer.isEmpty && choice == null)))
+                ActivityCountdown(
+                  startedAt: started,
+                  endsAt: started + duration * 1000,
+                  now: () => DateTime.now().millisecondsSinceEpoch,
+                  compact: false,
+                ),
               if (activity == DemoActivity.wordClue) ...[
                 ActivityRoundProgress(
                   current: session.previewWordIndex + 1,

@@ -596,6 +596,31 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
       child: RoomActivityRail(
         code: activity.code,
         peek: RoomActivityPeek(
+          alternate: alternate == null
+              ? null
+              : RoomActivitySwitch(
+                  key: const ValueKey('preview-room-switch-activity'),
+                  code: alternate.code,
+                  label: alternate.label(context),
+                  actionHint: activityAttentionHint(
+                    context,
+                    previewAttention(session, alternate),
+                    alternate.code,
+                  ),
+                  prominent:
+                      previewAttention(session, activity) ==
+                          ActivityAttention.idle &&
+                      previewAttention(session, alternate) !=
+                          ActivityAttention.idle,
+                  showLabel: paneWidth >= 480,
+                  onPressed: () {
+                    _closeActivityInput();
+                    setState(() {
+                      _explicitActivity = true;
+                      _preferredActivity = alternate;
+                    });
+                  },
+                ),
           contained: wordInline || (inlineVote && !word),
           key: const ValueKey('demo-room-activity-peek'),
           code: activity.code,
@@ -664,31 +689,6 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
                     : null)
               : null,
         ),
-        alternate: alternate == null
-            ? null
-            : RoomActivitySwitch(
-                key: const ValueKey('preview-room-switch-activity'),
-                code: alternate.code,
-                label: alternate.label(context),
-                actionHint: activityAttentionHint(
-                  context,
-                  previewAttention(session, alternate),
-                  alternate.code,
-                ),
-                prominent:
-                    previewAttention(session, activity) ==
-                        ActivityAttention.idle &&
-                    previewAttention(session, alternate) !=
-                        ActivityAttention.idle,
-                showLabel: paneWidth >= 480,
-                onPressed: () {
-                  _closeActivityInput();
-                  setState(() {
-                    _explicitActivity = true;
-                    _preferredActivity = alternate;
-                  });
-                },
-              ),
         inlineContent: wordInline
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1238,6 +1238,26 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
           split: splitLayout,
           hasActivityPeek: hasActivity && !expandedActivity,
           gameMode: hasActivity,
+          activityAccessoryRow:
+              activity != null &&
+              roomActivityActionsWrap(
+                width: metrics.paneWidth - 2 * Space.sm,
+                largeText: compactStage,
+                timer:
+                    RoomSession.activityDuration(activity) != null &&
+                    (activity == DemoActivity.poll ||
+                        (session.responseFor(activity).answer.isEmpty &&
+                            session.responseFor(activity).choice == null)),
+                standings:
+                    activity != DemoActivity.poll &&
+                    session.previewStandings
+                        .forMode(RoomStandingMode.forActivity(activity))
+                        .isNotEmpty,
+                alternate: session.activities.length > 1,
+                primary:
+                    _modeFor(activity, session) != null && !gameInputActive,
+                labeledAlternate: metrics.paneWidth >= 480,
+              ),
           inlineActivityHeight:
               activity == DemoActivity.wordClue && !gameInputActive
               ? 150
