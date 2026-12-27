@@ -1350,6 +1350,10 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                       ? () => _composeActivity(voice, myId)
                       : null,
                   composingActivity: _activeInput(room, myId) != null,
+                  interactionInProgress:
+                      _commentFocusNode.hasFocus ||
+                      _reactionsOpen ||
+                      voice.draftReplyTo != null,
                   onCloseActivityComposer: _closeActivityInput,
                 ),
               ),

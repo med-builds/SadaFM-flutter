@@ -71,6 +71,7 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
   bool _reactionsOpen = false;
   DemoActivity? _preferredActivity, _typingActivity;
   (DemoActivity?, DemoActivity?)? _activityPair;
+  final _observedAttention = <DemoActivity, ActivityAttention>{};
   bool _explicitActivity = false;
   bool _activityExpanded = false;
   final _activityText = TextEditingController();
@@ -770,21 +771,37 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
       session.activities.firstOrNull,
       session.activities.lastOrNull,
     );
+    final preferred = preferredPreviewActivity(session);
     if (_activityPair != pair) {
       _activityPair = pair;
-      final current = _preferredActivity;
-      final preferred = preferredPreviewActivity(session);
-      if (current == null || !session.activities.contains(current)) {
+      _observedAttention.removeWhere(
+        (activity, _) => !session.activities.contains(activity),
+      );
+      if (!session.activities.contains(_preferredActivity)) {
         _explicitActivity = false;
         _preferredActivity = preferred;
-      } else if (!_explicitActivity &&
-          !_activityExpanded &&
-          _typingActivity == null &&
-          !keyboard &&
-          preferred != null &&
-          previewAttention(session, current) == ActivityAttention.idle &&
-          previewAttention(session, preferred) != ActivityAttention.idle) {
+      }
+    }
+    if (!_explicitActivity &&
+        !_activityExpanded &&
+        _typingActivity == null &&
+        !keyboard &&
+        !commentFocus.hasFocus &&
+        !_reactionsOpen &&
+        preferred != null &&
+        _preferredActivity != null) {
+      final current = _preferredActivity!;
+      if (preferred != current &&
+          shouldPromoteActivity(
+            current: previewAttention(session, current),
+            alternate: previewAttention(session, preferred),
+            previousAlternate:
+                _observedAttention[preferred] ?? ActivityAttention.idle,
+          )) {
         _preferredActivity = preferred;
+      }
+      for (final activity in session.activities) {
+        _observedAttention[activity] = previewAttention(session, activity);
       }
     }
     if (session.activities.isEmpty) _activityExpanded = false;
@@ -810,13 +827,16 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
       child: RoomKeyboardOutsideTap(
         enabled: keyboard,
         editorFocus: input != null ? _activityFocus : commentFocus,
-        child: _buildRoom(context, keyboard: keyboard),
+        child: _buildRoom(context, session, keyboard: keyboard),
       ),
     );
   }
 
-  Widget _buildRoom(BuildContext context, {required bool keyboard}) {
-    final session = ref.watch(roomSessionProvider);
+  Widget _buildRoom(
+    BuildContext context,
+    RoomSession session, {
+    required bool keyboard,
+  }) {
     final room = session.room;
     final activity = session.activities.contains(_preferredActivity)
         ? _preferredActivity

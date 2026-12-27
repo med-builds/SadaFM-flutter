@@ -89,7 +89,12 @@ String? activityAttentionHint(
   ActivityAttention.respond when code == 'POLL' => context.l.activityVoteAction,
   ActivityAttention.respond when code == 'QUIZ_ROUND' || code == 'TWO_TRUTHS' =>
     context.l.activityAnswerAction,
-  ActivityAttention.respond when code != null => activityRule(context, code),
+  ActivityAttention.respond when code == 'WORD_CHALLENGE' =>
+    context.l.yourGuess,
+  ActivityAttention.respond when code == 'FINISH_SENTENCE' =>
+    context.l.storyLine,
+  ActivityAttention.respond when code == 'HOT_SEAT' =>
+    context.l.activityYourResponse,
   ActivityAttention.facilitate
       when code == 'HOT_SEAT' || code == 'FINISH_SENTENCE' =>
     context.l.nextTurn,

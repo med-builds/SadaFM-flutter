@@ -32,6 +32,7 @@ class LiveRoomMainContent extends StatefulWidget {
     required this.splitLayout,
     this.onComposeActivity,
     this.composingActivity = false,
+    this.interactionInProgress = false,
     this.onCloseActivityComposer,
     super.key,
   });
@@ -47,7 +48,7 @@ class LiveRoomMainContent extends StatefulWidget {
   final bool keyboardOpen;
   final bool splitLayout;
   final VoidCallback? onComposeActivity;
-  final bool composingActivity;
+  final bool composingActivity, interactionInProgress;
   final VoidCallback? onCloseActivityComposer;
 
   @override
@@ -59,6 +60,10 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
   bool _preferPoll = false;
   bool _explicitActivity = false;
   (Object?, Object?)? _activityPair;
+  (ActivityAttention, ActivityAttention) _observedAttention = (
+    ActivityAttention.idle,
+    ActivityAttention.idle,
+  );
   final _stageKey = GlobalKey();
   final _activityKey = GlobalKey();
   final _conversationKey = GlobalKey();
@@ -83,25 +88,23 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
       if (_activityPair != pair) {
         final previous = _activityPair;
         _activityPair = pair;
+        // A new identity starts with no observed action, even if its
+        // priority happens to equal the preceding activity's priority.
+        _observedAttention = (
+          previous?.$1 == pair.$1
+              ? _observedAttention.$1
+              : ActivityAttention.idle,
+          previous?.$2 == pair.$2
+              ? _observedAttention.$2
+              : ActivityAttention.idle,
+        );
         final keepsSelection =
             previous != null &&
             (_preferPoll
                 ? previous.$2 != null && previous.$2 == pair.$2
                 : previous.$1 != null && previous.$1 == pair.$1);
-        if (!keepsSelection) _explicitActivity = false;
-        final selectedAttention = _preferPoll ? pollAttention : gameAttention;
-        final alternateAttention = _preferPoll ? gameAttention : pollAttention;
-        // Only promote a new actionable activity over an idle one while
-        // browsing. Never replace an explicitly chosen or expanded activity.
-        final canPromote =
-            !_explicitActivity &&
-            actionsReady &&
-            focus == LiveRoomFocus.conversation &&
-            !widget.keyboardOpen &&
-            !widget.composingActivity &&
-            selectedAttention == ActivityAttention.idle &&
-            alternateAttention != ActivityAttention.idle;
-        if (!keepsSelection || canPromote) {
+        if (!keepsSelection) {
+          _explicitActivity = false;
           _preferPoll =
               hasPoll &&
               (!hasGame || pollAttention.index > gameAttention.index);
@@ -109,8 +112,31 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
       }
       // A contextual text editor always belongs to the game, never the poll.
       if (widget.composingActivity && hasGame) _preferPoll = false;
-      final showingPoll = hasPoll && (_preferPoll || !hasGame);
       if (activityFocus && hasActivity) _explicitActivity = true;
+      final browsing =
+          !_explicitActivity &&
+          actionsReady &&
+          focus == LiveRoomFocus.conversation &&
+          !widget.keyboardOpen &&
+          !widget.composingActivity &&
+          !widget.interactionInProgress;
+      if (browsing) {
+        if (hasGame &&
+            hasPoll &&
+            shouldPromoteActivity(
+              current: _preferPoll ? pollAttention : gameAttention,
+              alternate: _preferPoll ? gameAttention : pollAttention,
+              previousAlternate: _preferPoll
+                  ? _observedAttention.$1
+                  : _observedAttention.$2,
+            )) {
+          _preferPoll = !_preferPoll;
+        }
+        // Do not consume a new action while the participant is typing,
+        // viewing a menu or waiting for a fresh connection.
+        _observedAttention = (gameAttention, pollAttention);
+      }
+      final showingPoll = hasPoll && (_preferPoll || !hasGame);
       final paneWidth = wide
           ? (bounds.maxWidth - roomPaneGap) / 2
           : bounds.maxWidth;
@@ -135,19 +161,17 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
       final inlineGame =
           !showingPoll &&
           !activityFocus &&
-          (game?['type'] == 'QUIZ_ROUND' || game?['type'] == 'TWO_TRUTHS') &&
-          game?['answerIndex'] == null &&
-          game?['oddIndex'] == null &&
+          canChooseActivityAnswer(room, widget.currentUserId) &&
           game?['flagAssetId'] == null &&
-          !(game?['type'] == 'TWO_TRUTHS' &&
-              game?['authorId'] == widget.currentUserId) &&
           InlineRoomChoices.fits(context, paneWidth, gameOptions);
       final inlineWord =
           !showingPoll &&
           !activityFocus &&
           game?['type'] == 'WORD_CHALLENGE' &&
           !widget.composingActivity;
-      final turn = room.activityTurnUserId == widget.currentUserId;
+      final turn =
+          room.activityTurnUserId == widget.currentUserId &&
+          room.role != 'LISTENER';
       final inlineQuick =
           !showingPoll &&
           !activityFocus &&

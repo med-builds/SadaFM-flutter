@@ -185,6 +185,26 @@ Widget _roomApp({
 );
 
 void main() {
+  test('activity attention only promotes a newly useful alternate', () {
+    bool promotes(
+      ActivityAttention current,
+      ActivityAttention alternate,
+      ActivityAttention previous,
+    ) => shouldPromoteActivity(
+      current: current,
+      alternate: alternate,
+      previousAlternate: previous,
+    );
+    const idle = ActivityAttention.idle;
+    const respond = ActivityAttention.respond;
+    const personal = ActivityAttention.personalTurn;
+    expect(promotes(idle, respond, idle), isTrue);
+    expect(promotes(idle, respond, respond), isFalse);
+    expect(promotes(respond, personal, idle), isTrue);
+    expect(promotes(respond, respond, idle), isFalse);
+    expect(promotes(personal, respond, idle), isFalse);
+  });
+
   test('activity attention follows a confirmed response and role', () {
     JoinedRoom room({
       required Map<String, dynamic> activity,
@@ -224,6 +244,12 @@ void main() {
       liveGameAttention(room(activity: {...quiz, 'answerIndex': 0}), 'host'),
       ActivityAttention.idle,
     );
+    final unknownFlag = room(activity: {...quiz, 'flagAssetId': 'flag-999'});
+    expect(canChooseActivityAnswer(unknownFlag, 'host'), isFalse);
+    expect(liveGameAttention(unknownFlag, 'host'), ActivityAttention.idle);
+    final knownFlag = room(activity: {...quiz, 'flagAssetId': 'flag-001'});
+    expect(canChooseActivityAnswer(knownFlag, 'host'), isTrue);
+    expect(liveGameAttention(knownFlag, 'host'), ActivityAttention.respond);
     expect(
       livePollAttention(room(activity: quiz, guess: 0)),
       ActivityAttention.respond,
@@ -301,6 +327,15 @@ void main() {
       liveGameAttention(room(activity: truths), 'other'),
       ActivityAttention.respond,
     );
+    expect(canChooseActivityAnswer(room(activity: truths), 'host'), isFalse);
+    expect(
+      liveGameAttention(
+        room(activity: truths, moderator: true, guess: 1),
+        'other',
+      ),
+      ActivityAttention.facilitate,
+    );
+
     expect(
       liveGameAttention(
         room(activity: {...story, 'storyLineSubmitted': true}, moderator: true),
@@ -308,6 +343,143 @@ void main() {
       ),
       ActivityAttention.facilitate,
     );
+  });
+
+  testWidgets(
+    'same activity identity exposes a new personal turn after typing',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Map<String, dynamic> snapshot({required String speaker}) {
+        final data = _joinedRoomJson(
+          role: 'SPEAKER',
+          activity: {
+            'id': 'story-1',
+            'type': 'FINISH_SENTENCE',
+            'speakerUserId': speaker,
+            'turn': speaker == 'host' ? 2 : 1,
+            'prompt': 'Then...',
+          },
+        );
+        data['snapshot']['engagement']['poll'] = {
+          'id': 'poll-1',
+          'status': 'OPEN',
+          'question': 'Which topic next?',
+          'optionA': 'Travel',
+          'optionB': 'Music',
+          'countA': 0,
+          'countB': 0,
+        };
+        return data;
+      }
+
+      final api = ApiClient(
+        origin: Uri.https('rooms.test'),
+        client: MockClient(
+          (_) async => http.Response(jsonEncode(_roomJson()), 200),
+        ),
+        accessToken: () async => 'token',
+      );
+      addTearDown(api.client.close);
+      final voice = _ConnectedVoice(RoomApi(api))
+        ..roomId = 'room'
+        ..fresh = true
+        ..joined = JoinedRoom.fromJson(snapshot(speaker: 'other'));
+      addTearDown(voice.dispose);
+      await tester.pumpWidget(_roomApp(api: api, voice: voice));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('room-poll-strip')), findsOneWidget);
+      final composer = find.byKey(const ValueKey('room-comment-composer-room'));
+      await tester.enterText(composer, 'Keep my conversation draft');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await tester.pumpAndSettle();
+      voice.updateRoom(snapshot(speaker: 'host'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('live-room-activity-composer')),
+        findsNothing,
+      );
+      expect(
+        tester.widget<TextField>(composer).controller!.text,
+        'Keep my conversation draft',
+      );
+      FocusManager.instance.primaryFocus?.unfocus();
+      tester.view.viewInsets = const FakeViewPadding();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('room-activity-strip')), findsOneWidget);
+      expect(find.byKey(const ValueKey('room-poll-strip')), findsNothing);
+      expect(voice.draft, 'Keep my conversation draft');
+      expect(voice.roomId, 'room');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('muted participant never gets an unusable word-clue editor', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Map<String, dynamic> snapshot(bool muted) {
+      final data = _joinedRoomJson(
+        role: 'LISTENER',
+        activity: {
+          'id': 'word-1',
+          'type': 'WORD_CHALLENGE',
+          'authorId': 'other',
+          'prompt': 'A common greeting',
+          'wordMask': '_ _ _ _ _',
+        },
+      );
+      data['snapshot']['chat']['muted'] = muted;
+      return data;
+    }
+
+    final api = ApiClient(
+      origin: Uri.https('rooms.test'),
+      client: MockClient(
+        (_) async => http.Response(jsonEncode(_roomJson()), 200),
+      ),
+      accessToken: () async => 'token',
+    );
+    addTearDown(api.client.close);
+    final voice = _ConnectedVoice(RoomApi(api))
+      ..roomId = 'room'
+      ..fresh = true
+      ..joined = JoinedRoom.fromJson(snapshot(true));
+    addTearDown(voice.dispose);
+    await tester.pumpWidget(_roomApp(api: api, voice: voice));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('room-activity-strip')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('room-expanded-activity')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('live-activity-draft')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('live-room-activity-composer')),
+      findsNothing,
+    );
+    voice.updateRoom(snapshot(false));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('live-activity-draft')), findsNothing);
+    final expanded = find.byKey(const ValueKey('room-expanded-activity'));
+    expect(expanded, findsOneWidget);
+    final guess = find.descendant(
+      of: expanded,
+      matching: find.text('Your guess'),
+    );
+    expect(guess, findsOneWidget);
+    await tester.ensureVisible(guess);
+    await tester.tap(guess);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('live-room-activity-composer')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a personal story turn does not displace an expanded poll', (

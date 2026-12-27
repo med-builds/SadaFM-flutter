@@ -1,11 +1,49 @@
 import 'package:sadafm_mobile/features/engagements/models/activity.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_input_mode.dart';
+import 'package:sadafm_mobile/features/engagements/models/quiz_flag.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
 import 'package:sadafm_mobile/features/rooms/models/room_session.dart';
 
 /// Presentation priority, not authorization or a new participation state.
 /// Only confirmed room data may make a live activity actionable.
 enum ActivityAttention { idle, respond, facilitate, personalTurn }
+
+/// Promote only a newly available alternate action. Completing the currently
+/// visible response must not immediately hide its confirmation or result.
+/// An actual personal turn can outrank an unresolved ordinary response.
+bool shouldPromoteActivity({
+  required ActivityAttention current,
+  required ActivityAttention alternate,
+  required ActivityAttention previousAlternate,
+}) =>
+    alternate.index > previousAlternate.index &&
+    (current == ActivityAttention.idle ||
+        (alternate == ActivityAttention.personalTurn &&
+            current != ActivityAttention.personalTurn));
+
+/// This is UI eligibility, not service authorization. Both compact and
+/// expanded choices must use the same confirmed round and available clue.
+bool canChooseActivityAnswer(JoinedRoom room, String me) {
+  final game = room.activity;
+  if (game == null ||
+      (game['type'] != 'QUIZ_ROUND' && game['type'] != 'TWO_TRUTHS') ||
+      game['answerIndex'] != null ||
+      game['oddIndex'] != null ||
+      game['answerText'] != null ||
+      (game['type'] == 'TWO_TRUTHS' && game['authorId'] == me)) {
+    return false;
+  }
+  final flag = game['flagAssetId'];
+  if (game['type'] == 'QUIZ_ROUND' &&
+      flag != null &&
+      quizFlagCountry(flag) == null) {
+    return false;
+  }
+  final options = game['options'] ?? game['statements'];
+  return options is List &&
+      options.isNotEmpty &&
+      options.every((option) => option is String);
+}
 
 ActivityAttention livePollAttention(JoinedRoom room) =>
     room.poll?['status'] == 'OPEN' &&
@@ -54,13 +92,13 @@ ActivityAttention liveGameAttention(JoinedRoom room, String me) {
       if (game['type'] == 'TWO_TRUTHS' && game['authorId'] == me) {
         return ActivityAttention.facilitate;
       }
-      final options = game['options'] ?? game['statements'];
-      if (options is List &&
-          options.isNotEmpty &&
+      if (canChooseActivityAnswer(room, me) &&
           room.snapshot['engagement']?['myGuess'] == null) {
         return ActivityAttention.respond;
       }
-      return ActivityAttention.idle;
+      return game['type'] == 'TWO_TRUTHS' && room.canManage
+          ? ActivityAttention.facilitate
+          : ActivityAttention.idle;
     default:
       return ActivityAttention.idle;
   }

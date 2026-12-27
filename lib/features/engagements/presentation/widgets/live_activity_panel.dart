@@ -7,6 +7,7 @@ import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/features/engagements/models/quiz_flag.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_topics.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_input_mode.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_composer_context.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_story.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_story_completion.dart';
@@ -62,9 +63,12 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
     int choice,
   ) async {
     final voice = widget.voice;
+    final current = voice.joined;
     if (_pendingGuess != null ||
-        voice.joined?.activityDraftKey != expectedRoom.activityDraftKey ||
-        voice.joined?.activity?['quizChain']?['currentNumber'] !=
+        current == null ||
+        !canChooseActivityAnswer(current, widget.me) ||
+        current.activityDraftKey != expectedRoom.activityDraftKey ||
+        current.activity?['quizChain']?['currentNumber'] !=
             expectedRoom.activity?['quizChain']?['currentNumber']) {
       return;
     }
@@ -95,18 +99,11 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
         voice.busy) {
       return;
     }
-    final allowed = story
-        ? active['type'] == 'FINISH_SENTENCE' &&
-              active['status'] != 'COMPLETED' &&
-              current.activityTurnUserId == widget.me &&
-              current.role != 'LISTENER' &&
-              active['storyLineSubmitted'] != true &&
-              value.characters.length <= 300
-        : active['type'] == 'WORD_CHALLENGE' &&
-              active['authorId'] != widget.me &&
-              active['answerText'] == null &&
-              value.characters.length <= 120;
-    if (!allowed) return;
+    final mode = story ? ActivityInputMode.story : ActivityInputMode.word;
+    if (ActivityInputMode.forRoom(current, widget.me) != mode ||
+        value.characters.length > mode.limit) {
+      return;
+    }
     setState(() => _sendingText = true);
     try {
       final actions = ref.read(liveActivityActionsProvider(voice));
@@ -194,13 +191,13 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
     final actions = ref.read(liveActivityActionsProvider(voice));
     final a = room.activity;
     final enabled = voice.connected && voice.fresh && !voice.busy;
-    final type = a?['type'], turn = room.activityTurnUserId == me;
+    final type = a?['type'];
+    final turn = room.activityTurnUserId == me && room.role != 'LISTENER';
     final selectedOption = room.snapshot['engagement']?['myGuess'];
     final flagAsset = type == 'QUIZ_ROUND' && a != null
         ? a['flagAssetId']
         : null;
     final flagCountry = quizFlagCountry(flagAsset);
-    final missingFlag = flagAsset != null && flagCountry == null;
     final quizChain = type == 'QUIZ_ROUND' && a != null ? a['quizChain'] : null;
     final currentRound = quizChain is Map ? quizChain['currentNumber'] : null;
     final totalRounds = quizChain is Map ? quizChain['totalCount'] : null;
@@ -252,7 +249,11 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
         a?['oddIndex'] != null ||
         a?['answerIndex'] != null ||
         a?['answerText'] != null;
-    final options = (a?['options'] ?? a?['statements']) as List?;
+    final rawOptions = a?['options'] ?? a?['statements'];
+    final options = rawOptions is List && rawOptions.every((v) => v is String)
+        ? rawOptions.cast<String>()
+        : null;
+    final canChoose = canChooseActivityAnswer(room, me);
     final review = hasAnswer && type == 'QUIZ_ROUND';
     final deadline = review ? (a?['quizReviewEndsAt']) : (a?['endsAt']);
     final startedAt = a?['startedAt'];
@@ -270,23 +271,15 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
     final twist = storyTwistStarter(room.room.language);
     final storyCompleted =
         type == 'FINISH_SENTENCE' && a?['status'] == 'COMPLETED';
-    final storyTurn =
-        type == 'FINISH_SENTENCE' &&
-        !storyCompleted &&
-        turn &&
-        room.role != 'LISTENER' &&
-        a?['storyLineSubmitted'] != true;
+    final inputMode = ActivityInputMode.forRoom(room, me);
+    final storyTurn = inputMode == ActivityInputMode.story;
     final ownGuesses =
         (a?['wordGuesses'] is List ? a!['wordGuesses'] as List : const [])
             .whereType<Map>()
             .where((guess) => guess['userId'] == me);
     final solved = ownGuesses.any((guess) => guess['result'] == 'solved');
     final lastGuess = ownGuesses.lastOrNull;
-    final canGuess =
-        type == 'WORD_CHALLENGE' &&
-        a?['authorId'] != me &&
-        !hasAnswer &&
-        !solved;
+    final canGuess = inputMode == ActivityInputMode.word;
     final wordGame = type == 'WORD_CHALLENGE';
     final wordOutcome =
         ownGuesses.where((guess) => guess['result'] == 'solved').lastOrNull ??
@@ -325,7 +318,6 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
           ? wordOutcome!['points'] as int
           : null,
     );
-    final inputMode = ActivityInputMode.forRoom(room, me);
     final directCompose = inputMode != null && widget.onComposeActivity != null;
     final storySummary = a?['storySummary'];
     final lineCount = storySummary is Map ? storySummary['lineCount'] : null;
@@ -439,7 +431,7 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                   options != null &&
                   revealedOption >= 0 &&
                   revealedOption < options.length
-              ? options[revealedOption] as String
+              ? options[revealedOption]
               : a['answerText'] is String
               ? a['answerText'] as String
               : type == 'WORD_CHALLENGE' && a['wordMask'] is String
@@ -477,9 +469,7 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
               ? inputMode.hint(c)
               : !widget.inlineAnswer &&
                     enabled &&
-                    !hasAnswer &&
-                    !missingFlag &&
-                    !isTruthsAuthor &&
+                    canChoose &&
                     selectedOption == null &&
                     options != null &&
                     (type == 'QUIZ_ROUND' || type == 'TWO_TRUTHS')
@@ -517,16 +507,12 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                     InlineRoomChoices(
                       key: const ValueKey('room-inline-game'),
                       poll: false,
-                      options: options.cast<String>(),
+                      options: options,
                       selectedIndex: selectedOption is int
                           ? selectedOption
                           : null,
                       pendingIndex: _pendingGuess?.$2,
-                      enabled:
-                          enabled &&
-                          _pendingGuess == null &&
-                          !missingFlag &&
-                          (type != 'TWO_TRUTHS' || a['authorId'] != me),
+                      enabled: enabled && _pendingGuess == null && canChoose,
                       onVote: (index) => _guess(room, a['id'] as String, index),
                     ),
                   if (showExplanation)
@@ -724,7 +710,7 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                                   if (revealedOption is int)
                                     ActivityRevealedAnswer(
                                       key: ValueKey('revealed-answer-$i'),
-                                      text: options[i] as String,
+                                      text: options[i],
                                       correct: revealedOption == i,
                                       chosenWrong:
                                           selectedOption == i &&
@@ -737,17 +723,14 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                                         i,
                                         options.length,
                                       ),
-                                      text: options[i] as String,
+                                      text: options[i],
                                       selected: selectedOption == i,
                                       pending: _pendingGuess == (a['id'], i),
                                       onPressed:
                                           enabled &&
                                               _pendingGuess == null &&
                                               selectedOption != i &&
-                                              !hasAnswer &&
-                                              !missingFlag &&
-                                              (type != 'TWO_TRUTHS' ||
-                                                  a['authorId'] != me)
+                                              canChoose
                                           ? () => _guess(
                                               room,
                                               a['id'] as String,
@@ -824,11 +807,11 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                             story: ActivityStory(a),
                             me: me,
                           ),
-                        if ((storyTurn || canGuess) &&
+                        if (inputMode != null &&
                             widget.onComposeActivity != null)
                           if (!widget.composingActivity)
                             SadaPrimaryAction(
-                              label: inputMode!.hint(c),
+                              label: inputMode.hint(c),
                               compact: true,
                               onPressed: enabled
                                   ? widget.onComposeActivity
