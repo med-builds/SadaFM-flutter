@@ -47,6 +47,7 @@ import 'package:sadafm_mobile/features/rooms/models/room_gif.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_gif_picker.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/room_session_provider.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
 import 'package:sadafm_mobile/features/engagements/models/demo_word_clue.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_result_summary.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_input_mode.dart';
@@ -69,6 +70,8 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
   (String, String)? _lastReaction;
   bool _reactionsOpen = false;
   DemoActivity? _preferredActivity, _typingActivity;
+  (DemoActivity?, DemoActivity?)? _activityPair;
+  bool _explicitActivity = false;
   bool _activityExpanded = false;
   final _activityText = TextEditingController();
   final _activityFocus = FocusNode(debugLabel: 'Preview activity input');
@@ -96,6 +99,7 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
     setState(() {
       _typingActivity = activity;
       _preferredActivity = activity;
+      _explicitActivity = true;
       _activityExpanded = false;
       _reactionsOpen = false;
       _activityText.text = session.responseFor(activity).draft;
@@ -123,6 +127,7 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
     commentFocus.unfocus();
     setState(() {
       _preferredActivity = activity;
+      _explicitActivity = true;
       _activityExpanded = true;
     });
   }
@@ -326,10 +331,15 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
     );
     if (mounted &&
         selected != null &&
-        ref.read(roomSessionProvider).room?.id == room.id) {
+        ref.read(roomSessionProvider).room?.id == room.id &&
+        ref.read(roomSessionProvider).startableActivities.contains(selected)) {
+      // Starting the alternate activity is an explicit choice; preserve the
+      // previous game draft without leaving its editor under the new activity.
+      if (_typingActivity != null) _closeActivityInput();
       ref.read(roomSessionProvider.notifier).preview(selected);
       setState(() {
         _preferredActivity = selected;
+        _explicitActivity = true;
         _activityExpanded = false;
       });
     }
@@ -642,9 +652,17 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
               ? () => _composeActivity(activity)
               : null,
           primaryActionLabel:
-              inputMode == null || _typingActivity == activity || word
-              ? null
-              : inputMode.hint(context),
+              inputMode != null &&
+                  _typingActivity != activity &&
+                  (!word || !wordInline)
+              ? inputMode.hint(context)
+              : !inlineVote && response.choice == null
+              ? (activity == DemoActivity.poll
+                    ? context.l.activityVoteAction
+                    : activity.correctChoice != null
+                    ? context.l.activityAnswerAction
+                    : null)
+              : null,
         ),
         alternate: alternate == null
             ? null
@@ -652,10 +670,23 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
                 key: const ValueKey('preview-room-switch-activity'),
                 code: alternate.code,
                 label: alternate.label(context),
+                actionHint: activityAttentionHint(
+                  context,
+                  previewAttention(session, alternate),
+                  alternate.code,
+                ),
+                prominent:
+                    previewAttention(session, activity) ==
+                        ActivityAttention.idle &&
+                    previewAttention(session, alternate) !=
+                        ActivityAttention.idle,
                 showLabel: paneWidth >= 480,
                 onPressed: () {
                   _closeActivityInput();
-                  setState(() => _preferredActivity = alternate);
+                  setState(() {
+                    _explicitActivity = true;
+                    _preferredActivity = alternate;
+                  });
                 },
               ),
         inlineContent: wordInline
@@ -735,8 +766,26 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
     final session = ref.watch(roomSessionProvider);
     // Reset only presentation after the last activity ends; never reopen a
     // later activity just because the previous workspace was expanded.
-    if (!session.activities.contains(_preferredActivity)) {
-      _preferredActivity = session.activity;
+    final pair = (
+      session.activities.firstOrNull,
+      session.activities.lastOrNull,
+    );
+    if (_activityPair != pair) {
+      _activityPair = pair;
+      final current = _preferredActivity;
+      final preferred = preferredPreviewActivity(session);
+      if (current == null || !session.activities.contains(current)) {
+        _explicitActivity = false;
+        _preferredActivity = preferred;
+      } else if (!_explicitActivity &&
+          !_activityExpanded &&
+          _typingActivity == null &&
+          !keyboard &&
+          preferred != null &&
+          previewAttention(session, current) == ActivityAttention.idle &&
+          previewAttention(session, preferred) != ActivityAttention.idle) {
+        _preferredActivity = preferred;
+      }
     }
     if (session.activities.isEmpty) _activityExpanded = false;
     if (_typingActivity != null && _modeFor(_typingActivity, session) == null) {
@@ -1250,7 +1299,10 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
             composing: gameInputActive,
             onSelectionChanged: (value) {
               if (_typingActivity != value) _closeActivityInput();
-              setState(() => _preferredActivity = value);
+              setState(() {
+                _explicitActivity = true;
+                _preferredActivity = value;
+              });
             },
           );
           if (splitLayout) {

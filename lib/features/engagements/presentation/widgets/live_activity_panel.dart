@@ -469,8 +469,20 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
               ? widget.onComposeActivity
               : null,
           primaryActionLabel:
-              directCompose && !widget.composingActivity && !wordGame
+              directCompose &&
+                  enabled &&
+                  !widget.composingActivity &&
+                  (!wordGame || !widget.inlineWord)
               ? inputMode.hint(c)
+              : !widget.inlineAnswer &&
+                    enabled &&
+                    !hasAnswer &&
+                    !missingFlag &&
+                    !isTruthsAuthor &&
+                    selectedOption == null &&
+                    options != null &&
+                    (type == 'QUIZ_ROUND' || type == 'TWO_TRUTHS')
+              ? c.l.activityAnswerAction
               : null,
           onOpen: open,
         ),

@@ -107,6 +107,8 @@ class _RoomPollPanelState extends ConsumerState<RoomPollPanel> {
               ? context.l.activityResultsReady
               : selected != null && !widget.inlineVote
               ? context.l.activityAnswerSubmitted
+              : !contained && canVote && selected == null
+              ? context.l.activityVoteAction
               : null,
           detail: question,
           countdown: countdown(),

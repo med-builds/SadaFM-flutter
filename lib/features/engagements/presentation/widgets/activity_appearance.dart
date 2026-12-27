@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
 
 /// Visual identity only; eligibility, answers and scores remain server-owned.
 SadaAccent activityAccent(String? code) => switch (code) {
@@ -76,6 +77,25 @@ String activityRule(BuildContext context, String code) => switch (code) {
   'FINISH_SENTENCE' => context.l.activityRuleStory,
   'POLL' => context.l.activityRulePoll,
   _ => '',
+};
+
+/// Explain why a secondary activity is worth opening without adding a badge.
+String? activityAttentionHint(
+  BuildContext context,
+  ActivityAttention attention,
+  String? code,
+) => switch (attention) {
+  ActivityAttention.personalTurn => context.l.activityYourTurn,
+  ActivityAttention.respond when code == 'POLL' => context.l.activityVoteAction,
+  ActivityAttention.respond when code == 'QUIZ_ROUND' || code == 'TWO_TRUTHS' =>
+    context.l.activityAnswerAction,
+  ActivityAttention.respond when code != null => activityRule(context, code),
+  ActivityAttention.facilitate
+      when code == 'HOT_SEAT' || code == 'FINISH_SENTENCE' =>
+    context.l.nextTurn,
+  ActivityAttention.facilitate when code == 'TWO_TRUTHS' =>
+    context.l.revealAnswer,
+  _ => null,
 };
 
 /// The same identity and readable prompt hierarchy in live and preview.
@@ -380,51 +400,60 @@ class RoomActivitySwitch extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.showLabel = false,
+    this.actionHint,
+    this.prominent = false,
     super.key,
   });
 
   final String? code;
   final String label;
-  final bool showLabel;
+  final bool showLabel, prominent;
+  final String? actionHint;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final labeled = showLabel && !SadaLayout.stacksForLargeText(context);
     final tone = activityAccent(code).colors(context.colors);
+    final background = prominent ? context.colors.primary : tone.container;
+    final foreground = prominent ? context.colors.onPrimary : tone.onContainer;
+    final accessibleLabel = actionHint == null || actionHint!.isEmpty
+        ? label
+        : '$label · $actionHint';
     final text = Text(
       label,
+      semanticsLabel: accessibleLabel,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
       textAlign: TextAlign.center,
     );
     if (Theme.of(context).platform == TargetPlatform.iOS) {
       return Tooltip(
-        message: label,
+        message: accessibleLabel,
         excludeFromSemantics: true,
         child: SizedBox(
           width: labeled ? 96 : 48,
           child: CupertinoButton(
             minimumSize: const Size.square(48),
-            color: tone.container,
-            foregroundColor: tone.onContainer,
+            color: background,
+            foregroundColor: foreground,
             padding: const EdgeInsets.all(Space.sm),
             onPressed: onPressed,
             child: labeled
                 ? DefaultTextStyle.merge(
                     style: context.text.labelMedium!.copyWith(
-                      color: tone.onContainer,
+                      color: foreground,
                     ),
                     child: text,
                   )
-                : Icon(activityIcon(code), semanticLabel: label),
+                : Icon(activityIcon(code), semanticLabel: accessibleLabel),
           ),
         ),
       );
     }
     if (labeled) {
       return Tooltip(
-        message: label,
+        message: accessibleLabel,
         excludeFromSemantics: true,
         child: SizedBox(
           width: 96,
@@ -434,9 +463,10 @@ class RoomActivitySwitch extends StatelessWidget {
               sizeVariant: ButtonSizeVariant.small,
               shapeVariant: ButtonShapeVariant.square,
               minimumSize: const Size.square(48),
+              animationDuration: SadaMotion.duration(context, SadaMotion.fast),
               padding: const EdgeInsets.all(Space.xs),
-              backgroundColor: tone.container,
-              foregroundColor: tone.onContainer,
+              backgroundColor: background,
+              foregroundColor: foreground,
               textStyle: context.text.labelMedium,
             ),
             child: text,
@@ -445,15 +475,16 @@ class RoomActivitySwitch extends StatelessWidget {
       );
     }
     return IconButton.filledTonal(
-      tooltip: label,
+      tooltip: accessibleLabel,
       onPressed: onPressed,
       icon: Icon(activityIcon(code)),
       style: IconButton.styleFrom(
         sizeVariant: ButtonSizeVariant.small,
         shapeVariant: ButtonShapeVariant.square,
         minimumSize: const Size.square(48),
-        backgroundColor: tone.container,
-        foregroundColor: tone.onContainer,
+        animationDuration: SadaMotion.duration(context, SadaMotion.fast),
+        backgroundColor: background,
+        foregroundColor: foreground,
       ),
     );
   }

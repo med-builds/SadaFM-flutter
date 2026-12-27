@@ -9,12 +9,75 @@ import 'package:sadafm_mobile/features/engagements/presentation/widgets/demo_act
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_appearance.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_session.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_story.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/room_session_provider.dart';
 
 import 'demo_room_scenarios_test.dart' show openPreviewRoom;
 
 void main() {
+  test('preview attention promotes an unanswered activity without changing responses', () {
+    const session = RoomSession(
+      activities: [DemoActivity.quiz, DemoActivity.poll],
+      activityResponses: {
+        DemoActivity.quiz: (choice: 0, answer: '', draft: ''),
+      },
+    );
+    expect(preferredPreviewActivity(session), DemoActivity.poll);
+    expect(session.responseFor(DemoActivity.quiz).choice, 0);
+    expect(
+      preferredPreviewActivity(
+        const RoomSession(activities: [DemoActivity.poll, DemoActivity.quiz]),
+      ),
+      DemoActivity.poll,
+    );
+    expect(preferredPreviewActivity(const RoomSession()), isNull);
+  });
+
+  testWidgets(
+    'actionable alternate uses a 48dp target and localized action hint',
+    (tester) async {
+      var opened = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(320, 568),
+                textScaler: TextScaler.linear(2),
+                disableAnimations: true,
+              ),
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: Center(
+                  child: RoomActivitySwitch(
+                    code: 'QUIZ_ROUND',
+                    label: 'اختبار',
+                    actionHint: 'أجب',
+                    prominent: true,
+                    showLabel: true,
+                    onPressed: () => opened = true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final action = find.byTooltip('اختبار · أجب');
+      expect(action, findsOneWidget);
+      expect(tester.getSize(action).shortestSide, greaterThanOrEqualTo(48));
+      await tester.tap(action);
+      expect(opened, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   testWidgets('ending the last preview activity does not expand the next one', (
     tester,
   ) async {

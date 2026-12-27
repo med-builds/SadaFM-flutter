@@ -531,6 +531,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     return (
       label: selected
           ? context.l.roomFocusConversation
+          : active != null && room.poll != null
+          ? context.l.roomFocusActivity
           : active == null
           ? (hasActive ? context.l.poll : context.l.startActivity)
           : RoomActivity.values
@@ -540,6 +542,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                 context.l.roomFocusActivity,
       icon: selected
           ? Icons.close_fullscreen
+          : active != null && room.poll != null
+          ? Icons.sports_esports_outlined
           : active == null
           ? (hasActive ? activityIcon('POLL') : Icons.sports_esports_outlined)
           : activityIcon(active['type'] as String? ?? ''),
@@ -564,7 +568,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
       key: const ValueKey('room-play'),
       tooltip: action.label,
       icon: Icon(action.icon),
-      style: room.activity == null
+      style: room.activity == null && room.poll == null
           ? null
           : IconButton.styleFrom(
               backgroundColor: context.colors.tertiaryContainer,
@@ -867,6 +871,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
         // Dismissing the mode is respected for the remainder of this turn.
         if (joined != null &&
             activeInput == null &&
+            _focus == LiveRoomFocus.conversation &&
+            !_reactionsOpen &&
             ActivityInputMode.forRoom(joined, myId) ==
                 ActivityInputMode.story &&
             joined.activityDraftKey != null &&
@@ -879,9 +885,12 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
             replyTo == null &&
             !_commentFocusNode.hasFocus) {
           final expected = joined.activityDraftKey;
-          _offeredStoryTurn = expected;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted &&
+                _focus == LiveRoomFocus.conversation &&
+                !_reactionsOpen &&
+                _activityInputKey == null &&
+                _offeredStoryTurn != expected &&
                 voice.joined?.activityDraftKey == expected &&
                 voice.draft.trim().isEmpty &&
                 voice.draftReplyTo == null &&

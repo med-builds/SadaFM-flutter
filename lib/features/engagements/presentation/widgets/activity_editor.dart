@@ -756,7 +756,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
         ActivityHeading(
           code: mode.code,
           title: mode.label(c),
-          subtitle: c.l.activityRecommended,
+          subtitle: widget.modes.length > 1 ? c.l.activityRecommended : null,
         ),
         ActivityPromptCard(
           code: mode.code,
@@ -815,7 +815,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
               ),
           ],
         ),
-      ] else ...[
+      ] else if (!quickView) ...[
         Text(mode.label(c), style: c.text.roomSectionTitle),
         if (quickPrompt != null)
           Align(

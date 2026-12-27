@@ -121,7 +121,9 @@ Future<DemoActivity?> showActivityLauncher(
                     activityRule(context, choice.code),
                     style: context.text.bodySmall,
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  // A preview starts directly; a chevron implies a further
+                  // setup screen that this action does not open.
+                  trailing: const Icon(Icons.play_arrow_rounded),
                   onTap: () => Navigator.pop(context, choice),
                 ),
             ],

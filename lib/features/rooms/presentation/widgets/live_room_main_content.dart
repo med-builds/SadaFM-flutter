@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/live_activity_panel.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_appearance.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_answer_option.dart';
@@ -55,6 +56,7 @@ class LiveRoomMainContent extends StatefulWidget {
 class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
   bool? _compactConversationStage;
   bool _preferPoll = false;
+  bool _explicitActivity = false;
   (Object?, Object?)? _activityPair;
   final _stageKey = GlobalKey();
   final _activityKey = GlobalKey();
@@ -72,28 +74,42 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
       final hasGame = room.activity != null;
       final hasPoll = room.poll != null;
       final hasActivity = hasGame || hasPoll;
+      final gameAttention = liveGameAttention(room, widget.currentUserId);
+      final pollAttention = livePollAttention(room);
+      final actionsReady =
+          widget.voice.connected && widget.voice.fresh && !widget.voice.busy;
       final pair = (room.activity?['id'], room.poll?['id']);
       if (_activityPair != pair) {
         final previous = _activityPair;
         _activityPair = pair;
-        // A newly started parallel activity must not change the view a user
-        // is already reading. Choose an initial view only when needed.
         final keepsSelection =
             previous != null &&
             (_preferPoll
                 ? previous.$2 != null && previous.$2 == pair.$2
                 : previous.$1 != null && previous.$1 == pair.$1);
-        if (!keepsSelection) {
+        if (!keepsSelection) _explicitActivity = false;
+        final selectedAttention = _preferPoll ? pollAttention : gameAttention;
+        final alternateAttention = _preferPoll ? gameAttention : pollAttention;
+        // Only promote a new actionable activity over an idle one while
+        // browsing. Never replace an explicitly chosen or expanded activity.
+        final canPromote =
+            !_explicitActivity &&
+            actionsReady &&
+            focus == LiveRoomFocus.conversation &&
+            !widget.keyboardOpen &&
+            !widget.composingActivity &&
+            selectedAttention == ActivityAttention.idle &&
+            alternateAttention != ActivityAttention.idle;
+        if (!keepsSelection || canPromote) {
           _preferPoll =
               hasPoll &&
-              (!hasGame ||
-                  (room.activityTurnUserId != widget.currentUserId &&
-                      room.snapshot['engagement']?['myGuess'] != null &&
-                      room.snapshot['engagement']?['myPollVote'] == null &&
-                      room.poll?['status'] == 'OPEN'));
+              (!hasGame || pollAttention.index > gameAttention.index);
         }
       }
+      // A contextual text editor always belongs to the game, never the poll.
+      if (widget.composingActivity && hasGame) _preferPoll = false;
       final showingPoll = hasPoll && (_preferPoll || !hasGame);
+      if (activityFocus && hasActivity) _explicitActivity = true;
       final paneWidth = wide
           ? (bounds.maxWidth - roomPaneGap) / 2
           : bounds.maxWidth;
@@ -203,7 +219,10 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
 
       final openActivity = activityFocus
           ? null
-          : () => widget.onFocusChanged(LiveRoomFocus.activity);
+          : () {
+              _explicitActivity = true;
+              widget.onFocusChanged(LiveRoomFocus.activity);
+            };
       final switchLabel = showingPoll
           ? RoomActivity.values
                     .where((v) => v.code == room.activity?['type'])
@@ -211,17 +230,33 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
                     ?.label(context) ??
                 context.l.roomActivity
           : context.l.poll;
+      final alternateAttention = showingPoll ? gameAttention : pollAttention;
+      final currentAttention = showingPoll ? pollAttention : gameAttention;
+      final alternateCode = showingPoll
+          ? (room.activity?['type'] as String?)
+          : 'POLL';
       Widget switchActivity() => RoomActivitySwitch(
         key: const ValueKey('room-switch-activity'),
         label: switchLabel,
-        code: showingPoll ? (room.activity?['type'] as String?) : 'POLL',
+        code: alternateCode,
+        actionHint: actionsReady
+            ? activityAttentionHint(context, alternateAttention, alternateCode)
+            : null,
+        prominent:
+            actionsReady &&
+            (currentAttention == ActivityAttention.idle ||
+                alternateAttention == ActivityAttention.personalTurn) &&
+            alternateAttention.index > currentAttention.index,
         showLabel: paneWidth >= 480,
         onPressed: () {
           if (activityFocus) FocusManager.instance.primaryFocus?.unfocus();
           if (!showingPoll && widget.composingActivity) {
             widget.onCloseActivityComposer?.call();
           }
-          setState(() => _preferPoll = !showingPoll);
+          setState(() {
+            _explicitActivity = true;
+            _preferPoll = !showingPoll;
+          });
         },
       );
       final activity = showingPoll

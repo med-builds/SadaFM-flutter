@@ -195,6 +195,27 @@ void main() {
           );
         }
         await captureRoom(tester, key, name);
+        if (roomId == 'full-stage' && expandActivity && size.width == 390) {
+          final switcher = find.byKey(
+            const ValueKey('demo-room-switch-activity'),
+          );
+          await tester.tap(switcher);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('activity-answer-0')),
+            findsOneWidget,
+          );
+          await captureRoom(tester, key, 'android-390-stage-12-switch-to-quiz');
+          final composer = find.byKey(ValueKey('preview-room-comment-$roomId'));
+          await tester.enterText(composer, 'My conversation draft');
+          tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+          await tester.pumpAndSettle();
+          expect(
+            container.read(roomSessionProvider).draft,
+            'My conversation draft',
+          );
+          await captureRoom(tester, key, 'android-390-activity-with-keyboard');
+        }
         if (roomId == 'micro-mic' && !keyboard) {
           container
               .read(roomSessionProvider.notifier)
