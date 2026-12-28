@@ -647,7 +647,7 @@ class _ActivityCountdownState extends State<ActivityCountdown> {
         ? context.l.activityReviewTimer
         : null;
     final label = [
-      if (status != null) status,
+      ?status,
       if (available && seconds > 0) context.l.roomStageInviteTimeLeft(seconds),
     ].join(' · ');
     final started = widget.startedAt;

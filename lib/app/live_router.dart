@@ -13,6 +13,10 @@ import 'package:sadafm_mobile/features/auth/presentation/providers/session_provi
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/live_in_room_banner.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
+import 'package:sadafm_mobile/design_system/loading_indicator.dart';
+import 'package:sadafm_mobile/features/rooms/presentation/providers/room_live_activity_provider.dart';
+import 'package:sadafm_mobile/features/rooms/presentation/widgets/leave_live_room.dart';
+import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_session_sheet.dart';
 import 'package:sadafm_mobile/features/auth/presentation/widgets/account_gate.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/screens/live_discovery_screen.dart';
 import 'package:sadafm_mobile/layout/tab_scaffold.dart';
@@ -94,7 +98,18 @@ final liveRouterProvider = Provider((ref) {
           ),
           GoRoute(
             path: '/room/:id',
-            builder: (c, s) => LiveRoomScreen(s.pathParameters['id']!),
+            builder: (c, s) => LiveRoomScreen(
+              s.pathParameters['id']!,
+              resumeOnly: s.extra == _RoomEntry.resumeOnly,
+            ),
+          ),
+          GoRoute(
+            path: '/active-room',
+            builder: (c, s) => _LiveActivityEntry(
+              token: s.uri.queryParameters['session'],
+              leave: s.uri.queryParameters['action'] == 'leave',
+              key: ValueKey(s.uri),
+            ),
           ),
           GoRoute(
             path: '/profile/notebook',
@@ -142,6 +157,80 @@ final liveRouterProvider = Provider((ref) {
   return router;
 });
 
+enum _RoomEntry { resumeOnly }
+
+/// An expired or externally constructed URL can never join, unmute or end a
+/// room. The session token resolves only against the currently owned audio.
+class _LiveActivityEntry extends ConsumerStatefulWidget {
+  const _LiveActivityEntry({
+    required this.token,
+    required this.leave,
+    super.key,
+  });
+  final String? token;
+  final bool leave;
+  @override
+  ConsumerState<_LiveActivityEntry> createState() => _LiveActivityEntryState();
+}
+
+class _LiveActivityEntryState extends ConsumerState<_LiveActivityEntry> {
+  bool _scheduled = false;
+
+  Future<void> _open(LiveVoice voice) async {
+    if (!mounted) return;
+    final activity = ref.read(roomLiveActivityProvider);
+    String? activeId() => voice.connected || voice.reconnecting
+        ? activity.resolve(voice, widget.token)
+        : null;
+    final id = activeId();
+    if (id == null) {
+      context.go('/rooms');
+      return;
+    }
+    if (widget.leave && voice.fresh && !voice.busy) {
+      final me = ref.read(memberProfileProvider).asData?.value?.id;
+      if (me != null) {
+        final confirmed = await confirmRoomSessionAction(
+          context,
+          voice,
+          context.l.leaveConfirm,
+          action: context.l.leave,
+        );
+        if (!mounted) return;
+        if (confirmed && activeId() == id) {
+          await leaveLiveRoom(
+            context,
+            voice,
+            me,
+            stillCurrent: () => activeId() == id,
+          );
+        }
+      }
+    }
+    if (!mounted) return;
+    if (activeId() == id) {
+      context.go(
+        '/room/${Uri.encodeComponent(id)}',
+        extra: _RoomEntry.resumeOnly,
+      );
+    } else {
+      context.go('/rooms');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final voice = ref.watch(liveVoiceProvider);
+    if (!_scheduled) {
+      _scheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => unawaited(_open(voice)),
+      );
+    }
+    return const Center(child: SadaLoadingIndicator());
+  }
+}
+
 class _LiveFrame extends ConsumerStatefulWidget {
   const _LiveFrame({required this.path, required this.child});
   final String path;
@@ -179,7 +268,22 @@ class _FrameState extends ConsumerState<_LiveFrame> {
         ref.invalidate(accountPreferencesProvider);
         final voice = ref.read(liveVoiceProvider);
         unawaited(voice.refreshBluetoothPermission());
-        voice.refresh();
+        unawaited(
+          voice.refresh().then((_) {
+            if (!mounted || !identical(ref.read(liveVoiceProvider), voice)) {
+              return;
+            }
+            final activity = ref.read(roomLiveActivityProvider);
+            if (!activity.enabled) return;
+            activity.sync(
+              voice,
+              voice.roomId,
+              voice.roomLiveActivityStatus,
+              refresh: voice.notifyActivityDeadline,
+              force: true,
+            );
+          }),
+        );
       },
     );
   }

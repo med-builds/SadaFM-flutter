@@ -1,0 +1,160 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_live_activity.dart';
+import 'package:sadafm_mobile/features/rooms/presentation/providers/room_live_activity_provider.dart';
+
+void main() {
+  RoomLiveActivityStatus state({
+    bool fresh = true,
+    bool reconnecting = false,
+    bool listener = false,
+    bool microphoneOn = false,
+    int? invitation,
+    int? microMic,
+    bool yourTurn = false,
+    int? turn,
+  }) => selectRoomLiveActivity(
+    fresh: fresh,
+    reconnecting: reconnecting,
+    listener: listener,
+    microphoneOn: microphoneOn,
+    nowMillis: 1000,
+    inviteDeadline: invitation,
+    microMicDeadline: microMic,
+    yourTurn: yourTurn,
+    turnDeadline: turn,
+  );
+
+  test(
+    'connection and explicit microphone state outrank stale invitations',
+    () {
+      expect(state(listener: true).phase, RoomLiveActivityPhase.listening);
+      expect(state().phase, RoomLiveActivityPhase.muted);
+      expect(state(microphoneOn: true).phase, RoomLiveActivityPhase.speaking);
+      final reconnecting = state(
+        fresh: false,
+        listener: true,
+        microphoneOn: true,
+        invitation: 2000,
+      );
+      expect(reconnecting.phase, RoomLiveActivityPhase.reconnecting);
+      expect(reconnecting.deadlineMillis, isNull);
+      // Do not falsely claim the microphone stopped before LiveKit confirms.
+      expect(reconnecting.microphoneOn, isTrue);
+    },
+  );
+
+  test('only live targeted invites, timed seats and turns are surfaced', () {
+    expect(
+      state(listener: true, invitation: 2000).phase,
+      RoomLiveActivityPhase.stageInvite,
+    );
+    expect(
+      state(listener: true, invitation: 999).phase,
+      RoomLiveActivityPhase.listening,
+    );
+    expect(
+      state(invitation: 2000, microMic: 3000, yourTurn: true).phase,
+      RoomLiveActivityPhase.microMic,
+    );
+    expect(state(yourTurn: true, turn: 2000).deadlineMillis, 2000);
+    expect(
+      state(yourTurn: true, turn: 1000).phase,
+      RoomLiveActivityPhase.muted,
+    );
+  });
+
+  test(
+    'one private activity across updates, and links expire on leave',
+    () async {
+      final writes = <(String, Object?)>[];
+      final bridge = RoomLiveActivityBridge(
+        enabled: true,
+        send: (method, args) async => writes.add((method, args)),
+      );
+      addTearDown(bridge.dispose);
+      final owner = Object();
+      final otherAccount = Object();
+      void update(Object owner, RoomLiveActivityStatus status) =>
+          bridge.sync(owner, 'private-room', status, refresh: () {});
+      update(owner, state());
+      await bridge.settled;
+      final first = writes.single.$2 as Map;
+      expect(
+        first.keys,
+        unorderedEquals([
+          'token',
+          'startedAt',
+          'phase',
+          'microphoneOn',
+          'deadline',
+        ]),
+      );
+      final token = first['token'] as String;
+      expect(bridge.resolve(owner, token), 'private-room');
+      expect(bridge.resolve(otherAccount, token), isNull);
+      update(owner, state());
+      await bridge.settled;
+      expect(writes, hasLength(1));
+      update(owner, state(microphoneOn: true));
+      await bridge.settled;
+      expect((writes.last.$2 as Map)['token'], token);
+      expect((writes.last.$2 as Map)['startedAt'], first['startedAt']);
+      update(otherAccount, state());
+      await bridge.settled;
+      final newToken = (writes.last.$2 as Map)['token'] as String;
+      expect(newToken, isNot(token));
+      bridge.end(
+        owner,
+      ); // Disposing the old provider must not end the new room.
+      await bridge.settled;
+      expect(bridge.resolve(otherAccount, newToken), 'private-room');
+      expect(bridge.resolve(otherAccount, token), isNull);
+      bridge.end(otherAccount);
+      await bridge.settled;
+      expect(writes.last, ('end', null));
+      expect(bridge.resolve(otherAccount, newToken), isNull);
+    },
+  );
+
+  test(
+    'native writes serialize and ignore an obsolete queued update',
+    () async {
+      final writes = <String>[];
+      final started = Completer<void>();
+      final waiting = Completer<void>();
+      final bridge = RoomLiveActivityBridge(
+        enabled: true,
+        send: (method, arguments) async {
+          writes.add(method);
+          if (!started.isCompleted) {
+            started.complete();
+            await waiting.future;
+            throw PlatformException(code: 'disabled');
+          }
+        },
+      );
+      addTearDown(bridge.dispose);
+      final owner = Object();
+      bridge.sync(owner, 'room', state(), refresh: () {});
+      await started.future;
+      bridge.sync(owner, 'room', state(microphoneOn: true), refresh: () {});
+      bridge.end(owner);
+      waiting.complete();
+      await bridge.settled;
+      expect(writes, ['sync', 'end']);
+    },
+  );
+
+  test('unsupported platforms never invoke native channels', () async {
+    final bridge = RoomLiveActivityBridge(
+      enabled: false,
+      send: (_, _) async => fail('native Activity API must stay unused'),
+    );
+    bridge.sync(Object(), 'room', state(), refresh: () {});
+    bridge.dispose();
+    await bridge.settled;
+  });
+}

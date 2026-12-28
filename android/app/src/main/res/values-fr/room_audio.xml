@@ -2,4 +2,13 @@
     <string name="room_audio_channel">Salons audio en direct</string>
     <string name="room_audio_title">SadaFM audio en direct</string>
     <string name="room_audio_open">Appuyez pour revenir à SadaFM</string>
+    <string name="room_activity_listening">Écoute</string>
+    <string name="room_activity_mic_off">Micro coupé</string>
+    <string name="room_activity_mic_on">Micro actif</string>
+    <string name="room_activity_reconnecting">Reconnexion</string>
+    <string name="room_activity_invite">Invitation à parler</string>
+    <string name="room_activity_micro_mic">Micro-Mic</string>
+    <string name="room_activity_your_turn">À votre tour</string>
+    <string name="room_activity_leave">Quitter le salon</string>
+    <string name="room_activity_open">Ouvrir le salon</string>
 </resources>

@@ -46,8 +46,9 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_people.d
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_speakers.dart';
 
 class LiveRoomScreen extends ConsumerStatefulWidget {
-  const LiveRoomScreen(this.id, {super.key});
+  const LiveRoomScreen(this.id, {this.resumeOnly = false, super.key});
   final String id;
+  final bool resumeOnly;
 
   @override
   ConsumerState<LiveRoomScreen> createState() => _LiveRoomScreenState();
@@ -697,7 +698,9 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     final configuration = ref.watch(configurationProvider);
     final imageOrigin = Uri.parse(configuration.userOrigin);
     final details = ref.watch(roomDetailsProvider(id));
-    if (!_joinAttemptScheduled && details.asData?.value != null) {
+    if (!widget.resumeOnly &&
+        !_joinAttemptScheduled &&
+        details.asData?.value != null) {
       _joinAttemptScheduled = true;
       final requestedId = id;
       WidgetsBinding.instance.addPostFrameCallback((_) {

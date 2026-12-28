@@ -26,6 +26,18 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sadafm/room_live_activity")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "sync" -> {
+                        val state = RoomActivityState.parse(call.arguments)
+                        if (state == null) result.error("invalid_activity", null, null)
+                        else { RoomPlaybackService.updateActivity(state); result.success(null) }
+                    }
+                    "end" -> { RoomPlaybackService.updateActivity(null); result.success(null) }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sadafm/public_resources")
             .setMethodCallHandler { call, result ->
                 if (call.method != "open") {
@@ -180,6 +192,7 @@ class MainActivity : FlutterActivity() {
         roomAudioOutput = null
         RoomPlaybackService.stop(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sadafm/room_playback").setMethodCallHandler(null)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sadafm/room_live_activity").setMethodCallHandler(null)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sadafm/push_consent").setMethodCallHandler(null)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sadafm/public_resources").setMethodCallHandler(null)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sadafm/quiz_rotation").setMethodCallHandler(null)

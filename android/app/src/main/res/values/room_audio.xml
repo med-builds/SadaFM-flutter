@@ -2,4 +2,13 @@
     <string name="room_audio_channel">Live audio rooms</string>
     <string name="room_audio_title">SadaFM live audio</string>
     <string name="room_audio_open">Tap to return to SadaFM</string>
+    <string name="room_activity_listening">Listening</string>
+    <string name="room_activity_mic_off">Microphone muted</string>
+    <string name="room_activity_mic_on">Microphone on</string>
+    <string name="room_activity_reconnecting">Reconnecting</string>
+    <string name="room_activity_invite">Speaking invitation</string>
+    <string name="room_activity_micro_mic">Micro-Mic</string>
+    <string name="room_activity_your_turn">Your turn</string>
+    <string name="room_activity_leave">Leave room</string>
+    <string name="room_activity_open">Open room</string>
 </resources>

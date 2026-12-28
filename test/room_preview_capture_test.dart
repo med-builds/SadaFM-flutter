@@ -55,7 +55,7 @@ Future<void> captureRoom(
     try {
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       if (png == null) throw StateError('No PNG produced for $filename');
-      return File('${outputDirectory.path}/$filename.png').writeAsBytes(
+      return await File('${outputDirectory.path}/$filename.png').writeAsBytes(
         png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
       );
     } finally {

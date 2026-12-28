@@ -80,3 +80,10 @@ Quiz rotation uses a separate private platform channel and native SharedPreferen
 - [LiveKit Flutter SDK](https://docs.livekit.io/transport/sdk-platforms/flutter/)
 - [Apple App Store Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)
 - [Google Play account-deletion requirements](https://support.google.com/googleplay/android-developer/answer/13327111)
+
+## Native room Live Activities (2026-12-28)
+
+See [native room Live Activities](ROOM_LIVE_ACTIVITIES.md) for the conditional
+iOS ActivityKit extension, Android ongoing/eligible promoted notification,
+session-scoped deep links, privacy boundaries and actual device release gates.
+The background capture policy and demo fixtures remain unchanged.

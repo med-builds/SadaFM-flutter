@@ -2,4 +2,13 @@
     <string name="room_audio_channel">الغرف الصوتية المباشرة</string>
     <string name="room_audio_title">صوت SadaFM المباشر</string>
     <string name="room_audio_open">اضغط للعودة إلى SadaFM</string>
+    <string name="room_activity_listening">تستمع الآن</string>
+    <string name="room_activity_mic_off">الميكروفون مكتوم</string>
+    <string name="room_activity_mic_on">الميكروفون يعمل</string>
+    <string name="room_activity_reconnecting">إعادة الاتصال</string>
+    <string name="room_activity_invite">دعوة للتحدث</string>
+    <string name="room_activity_micro_mic">مايك مؤقت</string>
+    <string name="room_activity_your_turn">دورك</string>
+    <string name="room_activity_leave">مغادرة الغرفة</string>
+    <string name="room_activity_open">فتح الغرفة</string>
 </resources>

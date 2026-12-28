@@ -10,9 +10,12 @@ import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/core/platform/room_audio_gate.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/engagements/data/engagement_api.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_bluetooth_permission.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_live_activity.dart';
+import 'package:sadafm_mobile/features/rooms/presentation/providers/room_live_activity_provider.dart';
 import 'package:sadafm_mobile/features/settings/presentation/providers/account_preferences.dart';
 
 final liveVoiceProvider = Provider.autoDispose((ref) {
@@ -39,7 +42,25 @@ final liveVoiceProvider = Provider.autoDispose((ref) {
       );
     },
   );
-  ref.onDispose(session.dispose);
+  final activity = ref.watch(roomLiveActivityProvider);
+  void publish() {
+    if (!activity.enabled) return;
+    activity.sync(
+      session,
+      session.roomId,
+      session.roomLiveActivityStatus,
+      refresh: () {
+        if (ref.mounted) session.notifyActivityDeadline();
+      },
+    );
+  }
+
+  session.addListener(publish);
+  ref.onDispose(() {
+    session.removeListener(publish);
+    activity.end(session);
+    session.dispose();
+  });
   return session;
 });
 
@@ -237,6 +258,44 @@ class LiveVoice extends ChangeNotifier {
   bool get reconnecting =>
       _media?.connectionState == lk.ConnectionState.reconnecting;
   bool get refreshing => _fetching;
+
+  /// No speculative room title, role or activity content is exported.
+  RoomLiveActivityStatus? get roomLiveActivityStatus {
+    final current = joined;
+    final local = _media?.localParticipant;
+    if (roomId == null ||
+        current == null ||
+        current.room.id != roomId ||
+        (!connected && !reconnecting) ||
+        local == null) {
+      return null;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    int? localDeadline(Object? value) =>
+        value is int && value > 0 ? value - _serverClockOffsetMillis : null;
+    final microDeadline = local.attributes['seatMode'] == 'MICRO_MIC'
+        ? localDeadline(int.tryParse(local.attributes['softExpiresAt'] ?? ''))
+        : null;
+    final invitation =
+        microMicInvite?.expiresAt.millisecondsSinceEpoch ??
+        current.stageInviteExpiryFor(local.identity)?.millisecondsSinceEpoch;
+    final turn =
+        liveGameAttention(current, local.identity) ==
+        ActivityAttention.personalTurn;
+    return selectRoomLiveActivity(
+      fresh: fresh,
+      reconnecting: reconnecting,
+      listener: current.role == 'LISTENER',
+      microphoneOn: micOn,
+      nowMillis: now,
+      inviteDeadline: invitation,
+      microMicDeadline: microDeadline,
+      yourTurn: turn,
+      turnDeadline: localDeadline(current.activity?['endsAt']),
+    );
+  }
+
+  void notifyActivityDeadline() => notifyListeners();
   bool get micOn => _media?.localParticipant?.isMicrophoneEnabled() ?? false;
   bool get canSwitchAudioOutput => _audioOutput.canSwitch;
   bool get speakerOutputPreferred => _audioOutput.speakerPreferred;

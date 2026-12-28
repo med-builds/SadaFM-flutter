@@ -17,6 +17,9 @@ import UserNotifications
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     installNativeTabs(on: engineBridge)
+    if #available(iOS 16.2, *) {
+      _ = RoomActivityCoordinator(messenger: engineBridge.applicationRegistrar.messenger())
+    }
     voiceNoteAudio = VoiceNoteAudio(messenger: engineBridge.applicationRegistrar.messenger())
     let audioOutput = FlutterMethodChannel(name: "sadafm/room_audio_output",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())

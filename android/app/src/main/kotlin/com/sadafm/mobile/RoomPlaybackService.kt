@@ -10,6 +10,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import io.flutter.plugin.common.MethodChannel
 
 /**
@@ -25,6 +29,12 @@ class RoomPlaybackService : Service() {
         private var pendingStop: MethodChannel.Result? = null
         private var running = false
         private var stopAfterStart = false
+        private var instance: RoomPlaybackService? = null
+
+        fun updateActivity(state: RoomActivityState?) {
+            // Never start a service or audio from a Live Update.
+            instance?.updateNotification(state)
+        }
 
         fun start(context: Context, result: MethodChannel.Result) {
             if (pending != null || running || pendingStop != null) {
@@ -87,24 +97,7 @@ class RoomPlaybackService : Service() {
                 getString(R.string.room_audio_channel),
                 NotificationManager.IMPORTANCE_LOW,
             ))
-            val openApp = PendingIntent.getActivity(
-                this, 0,
-                Intent(this, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val notification = Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_room_audio_notification)
-                .setContentTitle(getString(R.string.room_audio_title))
-                .setContentText(getString(R.string.room_audio_open))
-                .setContentIntent(openApp)
-                .setVisibility(Notification.VISIBILITY_PRIVATE)
-                .setOngoing(true)
-                .setShowWhen(false)
-                .setOnlyAlertOnce(true)
-                .setCategory(Notification.CATEGORY_SERVICE)
-                .build()
+            val notification = buildNotification(null)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
@@ -112,6 +105,7 @@ class RoomPlaybackService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
             running = true
+            instance = this
             result.success(null)
             if (stopAfterStart) stopSelf(startId)
         } catch (_: Exception) {
@@ -121,7 +115,98 @@ class RoomPlaybackService : Service() {
         return START_NOT_STICKY
     }
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var expiry: Runnable? = null
+
+    private fun openIntent(state: RoomActivityState?, leave: Boolean = false): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (state != null) {
+                action = Intent.ACTION_VIEW
+                data = Uri.Builder().scheme("sadafm-live").authority("room")
+                    .appendPath("active-room").appendQueryParameter("session", state.token)
+                    .apply { if (leave) appendQueryParameter("action", "leave") }.build()
+            }
+        }
+        return PendingIntent.getActivity(this, if (leave) 2 else 1, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun buildNotification(state: RoomActivityState?): Notification {
+        val manager = getSystemService(NotificationManager::class.java)
+        val generic = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_room_audio_notification)
+            .setContentTitle(getString(R.string.room_audio_title))
+            .setContentText(getString(R.string.room_audio_open))
+            .setContentIntent(openIntent(state))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+        val publicVersion = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_room_audio_notification)
+            .setContentTitle(getString(R.string.room_audio_title))
+            .setContentText(getString(R.string.room_audio_open))
+            .setVisibility(Notification.VISIBILITY_PUBLIC).setShowWhen(false).build()
+        generic.setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion).setCategory(Notification.CATEGORY_SERVICE)
+        if (state != null) {
+            val label = getString(state.label)
+            val mic = getString(if (state.microphoneOn) R.string.room_activity_mic_on
+                else R.string.room_activity_mic_off)
+            generic.setContentText(if (state.phase == "refresh") label else if (state.phase in setOf("stageInvite", "microMic", "yourTurn", "reconnecting"))
+                "$label · $mic" else if (state.microphoneOn) mic else label)
+            generic.addAction(Notification.Action.Builder(null, getString(R.string.room_activity_open),
+                openIntent(state)).build())
+            generic.addAction(Notification.Action.Builder(null, getString(R.string.room_activity_leave),
+                openIntent(state, true)).build())
+            val deadline = state.deadline
+            if (deadline != null && deadline > System.currentTimeMillis()) {
+                generic.setWhen(deadline).setShowWhen(true)
+                    .setUsesChronometer(true).setChronometerCountDown(true)
+            } else if (state.phase !in setOf("reconnecting", "refresh")) {
+                generic.setWhen(state.startedAt).setShowWhen(true).setUsesChronometer(true)
+            }
+            // Only a user-initiated ongoing voice session is eligible, never
+            // a standalone invitation, chat or game notification. Android 16
+            // uses the documented extra; the OS/OEM/user controls promotion.
+            if (state.phase != "refresh" && Build.VERSION.SDK_INT >= 36 && manager.canPostPromotedNotifications()) {
+                generic.addExtras(Bundle().apply {
+                    putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+                })
+            }
+        }
+        return generic.build()
+    }
+
+    private fun updateNotification(state: RoomActivityState?) {
+        expiry?.let(handler::removeCallbacks)
+        expiry = null
+        if (!running) return
+        val manager = getSystemService(NotificationManager::class.java)
+        // Android may allow dismissing the foreground notification. Do not
+        // recreate a dismissed card merely because a room event arrives.
+        if (manager.activeNotifications.none { it.id == NOTIFICATION_ID }) return
+        try {
+            manager.notify(NOTIFICATION_ID, buildNotification(state))
+        } catch (_: SecurityException) {
+            // Foreground audio remains available even when notifications are denied.
+            return
+        }
+        state?.deadline?.let { deadline ->
+            val task = Runnable {
+                // A suspended Flutter process cannot keep an expired invite
+                // actionable. Downgrade to a neutral return-to-room surface.
+                updateNotification(state.copy(phase = "refresh", deadline = null))
+            }
+            expiry = task
+            handler.postDelayed(task, (deadline - System.currentTimeMillis()).coerceAtLeast(0))
+        }
+    }
+
     override fun onDestroy() {
+        expiry?.let(handler::removeCallbacks)
+        expiry = null
+        if (instance === this) instance = null
         pending?.error("room_audio_unavailable", null, null)
         pending = null
         stopForeground(STOP_FOREGROUND_REMOVE)

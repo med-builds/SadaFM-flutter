@@ -7,10 +7,13 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_session_s
 Future<bool> leaveLiveRoom(
   BuildContext context,
   LiveVoice voice,
-  String myId,
-) async {
+  String myId, {
+  bool Function()? stillCurrent,
+}) async {
   final roomId = voice.roomId;
-  if (roomId == null || voice.busy) return false;
+  if (roomId == null || voice.busy || stillCurrent?.call() == false) {
+    return false;
+  }
   final room = voice.joined;
   String? successor;
   if (room?.role == 'HOST') {
@@ -33,7 +36,12 @@ Future<bool> leaveLiveRoom(
     if (result == null) return false;
     successor = result.isEmpty ? null : result;
   }
-  if (!context.mounted || voice.roomId != roomId || voice.busy) return false;
+  if (!context.mounted ||
+      voice.roomId != roomId ||
+      voice.busy ||
+      stillCurrent?.call() == false) {
+    return false;
+  }
   await voice.leave(successor: successor);
   return voice.roomId == null;
 }

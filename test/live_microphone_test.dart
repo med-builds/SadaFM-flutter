@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/micro_mic_invite.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_live_activity.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_bluetooth_permission.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_speakers.dart';
@@ -320,6 +321,33 @@ void main() {
     await voice.connect('r');
   });
   tearDown(() => voice.dispose());
+
+  test(
+    'native room status follows actual media, role and reconnect state',
+    () async {
+      expect(voice.roomLiveActivityStatus?.phase, RoomLiveActivityPhase.muted);
+      await voice.microphone(true);
+      expect(
+        voice.roomLiveActivityStatus?.phase,
+        RoomLiveActivityPhase.speaking,
+      );
+      await voice.suspendMicrophone();
+      expect(voice.roomLiveActivityStatus?.phase, RoomLiveActivityPhase.muted);
+      role = 'LISTENER';
+      await voice.refresh();
+      expect(
+        voice.roomLiveActivityStatus?.phase,
+        RoomLiveActivityPhase.listening,
+      );
+      media.connectionState = lk.ConnectionState.reconnecting;
+      expect(
+        voice.roomLiveActivityStatus?.phase,
+        RoomLiveActivityPhase.reconnecting,
+      );
+      media.connectionState = lk.ConnectionState.disconnected;
+      expect(voice.roomLiveActivityStatus, isNull);
+    },
+  );
 
   test(
     'only new trusted hand raises cue a connected host, once per burst',
