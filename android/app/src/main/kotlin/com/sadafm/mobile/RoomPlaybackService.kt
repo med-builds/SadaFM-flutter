@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import java.util.Locale
+import android.text.BidiFormatter
 import io.flutter.plugin.common.MethodChannel
 
 /**
@@ -118,6 +119,7 @@ class RoomPlaybackService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var expiry: Runnable? = null
+    private var speakerExpiry: Runnable? = null
 
     private fun openIntent(state: RoomActivityState?, leave: Boolean = false,
                            turn: Boolean = false): PendingIntent {
@@ -158,7 +160,15 @@ class RoomPlaybackService : Service() {
             val label = getString(state.label)
             val mic = getString(if (state.microphoneOn) R.string.room_activity_mic_on
                 else R.string.room_activity_mic_off)
+            val speaker = state.speakerName?.takeIf {
+                (state.speakerExpiresAt ?: 0) > System.currentTimeMillis() &&
+                    state.phase !in setOf("refresh", "reconnecting")
+            }?.let {
+                getString(R.string.room_activity_now_speaking, BidiFormatter.getInstance().unicodeWrap(it))
+            }
+            val voice = state.phase in setOf("listening", "muted", "speaking")
             val context = buildList {
+                if (speaker != null) add(if (voice) label else speaker)
                 if (state.phase in setOf("stageInvite", "microMic", "yourTurn", "reconnecting") ||
                     (state.phase == "listening" && state.microphoneOn)) add(mic)
                 if (state.phase !in setOf("reconnecting", "refresh")) {
@@ -175,7 +185,8 @@ class RoomPlaybackService : Service() {
                     }
                 }
             }
-            generic.setContentTitle(if (state.phase == "refresh") getString(R.string.room_audio_title) else label)
+            generic.setContentTitle(if (state.phase == "refresh") getString(R.string.room_audio_title)
+                else if (voice && speaker != null) speaker else label)
             generic.setContentText(context.joinToString(" · ").ifEmpty { getString(R.string.room_audio_open) })
             // The OS owns the shape and hierarchy. A semantic accent is
             // allowed; a colorized/custom RemoteViews card is not promoted.
@@ -209,6 +220,8 @@ class RoomPlaybackService : Service() {
     private fun updateNotification(state: RoomActivityState?) {
         expiry?.let(handler::removeCallbacks)
         expiry = null
+        speakerExpiry?.let(handler::removeCallbacks)
+        speakerExpiry = null
         if (!running) return
         val manager = getSystemService(NotificationManager::class.java)
         // Android may allow dismissing the foreground notification. Do not
@@ -220,11 +233,18 @@ class RoomPlaybackService : Service() {
             // Foreground audio remains available even when notifications are denied.
             return
         }
+        if (state?.speakerName != null) {
+            val task = Runnable {
+                updateNotification(state.copy(speakerName = null, speakerExpiresAt = null))
+            }
+            speakerExpiry = task
+            handler.postDelayed(task, ((state.speakerExpiresAt ?: 0) - System.currentTimeMillis()).coerceAtLeast(0))
+        }
         state?.deadline?.let { deadline ->
             val task = Runnable {
                 // A suspended Flutter process cannot keep an expired invite
                 // actionable. Downgrade to a neutral return-to-room surface.
-                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null))
+                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null, speakerName = null, speakerExpiresAt = null))
             }
             expiry = task
             handler.postDelayed(task, (deadline - System.currentTimeMillis()).coerceAtLeast(0))
@@ -234,6 +254,8 @@ class RoomPlaybackService : Service() {
     override fun onDestroy() {
         expiry?.let(handler::removeCallbacks)
         expiry = null
+        speakerExpiry?.let(handler::removeCallbacks)
+        speakerExpiry = null
         if (instance === this) instance = null
         pending?.error("room_audio_unavailable", null, null)
         pending = null

@@ -24,4 +24,5 @@
     </plurals>
     <string name="room_activity_host">Host</string>
     <string name="room_activity_moderator">Moderator</string>
+    <string name="room_activity_now_speaking">Speaking: %1$s</string>
 </resources>

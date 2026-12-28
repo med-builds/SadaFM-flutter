@@ -115,9 +115,14 @@ struct RoomActivityWidget: Widget {
           }
         }
       } compactLeading: {
-        RoomActivityMark(presentation: presentation, island: true,
-                         brandForVoice: true)
-          .frame(maxWidth: 28, maxHeight: 28)
+        if !context.isStale, context.state.speakerName != nil,
+           context.state.deadline == nil, context.state.microphoneOn == true {
+          RoomMicrophoneSymbol(on: true)
+            .frame(maxWidth: 28, maxHeight: 28)
+        } else {
+          RoomActivityMark(presentation: presentation, island: true, brandForVoice: true)
+            .frame(maxWidth: 28, maxHeight: 28)
+        }
       } compactTrailing: {
         let now = Date()
         if context.isStale || context.state.phase == .ended {
@@ -131,6 +136,15 @@ struct RoomActivityWidget: Widget {
           }
           .frame(maxWidth: 48)
           .foregroundStyle(presentation.tone.ink(dark: true))
+        } else if let name = context.state.speakerName {
+          Text(verbatim: name)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .font(.caption.weight(.semibold))
+            .frame(maxWidth: 56)
+            .foregroundStyle(presentation.tone.ink(dark: true))
+            .privacySensitive()
+            .accessibilityLabel(Text("Speaking: \(name)"))
         } else if let mic = context.state.microphoneOn {
           RoomMicrophoneSymbol(on: mic)
         }
@@ -227,8 +241,25 @@ private struct RoomActivityHeading: View {
           }
         }
       }
-      Text(presentation.label)
-        .font(.headline.weight(.semibold))
+      let speaker = !context.isStale && context.state.phase != .ended &&
+        context.state.phase != .reconnecting ? context.state.speakerName : nil
+      let voice = context.state.phase == .listening || context.state.phase == .muted ||
+        context.state.phase == .speaking
+      if let name = speaker, voice {
+        Text("Speaking: \(name)")
+          .font(.headline.weight(.semibold))
+          .lineLimit(2)
+          .privacySensitive()
+        Text(presentation.label).font(.caption).foregroundStyle(.secondary)
+      } else {
+        Text(presentation.label).font(.headline.weight(.semibold))
+        if let name = speaker {
+          Label("Speaking: \(name)", systemImage: "waveform")
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .privacySensitive()
+        }
+      }
       if !context.isStale && context.state.phase != .ended &&
          context.state.phase != .reconnecting {
         HStack(spacing: 8) {

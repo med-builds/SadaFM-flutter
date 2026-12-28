@@ -15,6 +15,7 @@ void main() {
     int? microMic,
     bool yourTurn = false,
     int? turn,
+    String? speakerName,
   }) => selectRoomLiveActivity(
     fresh: fresh,
     reconnecting: reconnecting,
@@ -25,6 +26,7 @@ void main() {
     microMicDeadline: microMic,
     yourTurn: yourTurn,
     turnDeadline: turn,
+    speakerName: speakerName,
   );
 
   test(
@@ -120,6 +122,52 @@ void main() {
       RoomLiveActivityPhase.muted,
     );
   });
+
+  test('speaker name is bounded and removed when room state is stale', () {
+    expect(state(speakerName: '  أمينة  ').speakerName, 'أمينة');
+    expect(state(speakerName: '\u202eA\nmina').speakerName, 'Amina');
+    expect(state(speakerName: 'x' * 70).speakerName?.length, 48);
+    expect(state(fresh: false, speakerName: 'Amina').speakerName, isNull);
+    expect(state(reconnecting: true, speakerName: 'Amina').speakerName, isNull);
+  });
+
+  test(
+    'speaker changes publish once and silence clears the private label',
+    () async {
+      final writes = <Map>[];
+      final bridge = RoomLiveActivityBridge(
+        enabled: true,
+        send: (method, args) async {
+          if (method == 'sync') writes.add(args as Map);
+        },
+      );
+      addTearDown(bridge.dispose);
+      final owner = Object();
+      void sync(String? name) => bridge.sync(
+        owner,
+        'room',
+        state(listener: true, speakerName: name),
+        refresh: () {},
+      );
+      sync('Amina');
+      await bridge.settled;
+      expect(writes.single['speakerName'], 'Amina');
+      expect(
+        writes.single['speakerExpiresAt'],
+        greaterThan(DateTime.now().millisecondsSinceEpoch),
+      );
+      sync('Amina');
+      await bridge.settled;
+      expect(writes, hasLength(1));
+      sync('Sam');
+      await bridge.settled;
+      expect(writes.last['speakerName'], 'Sam');
+      sync(null);
+      await bridge.settled;
+      expect(writes.last.containsKey('speakerName'), isFalse);
+      expect(writes.last.containsKey('speakerExpiresAt'), isFalse);
+    },
+  );
 
   test(
     'one private activity across updates, and links expire on leave',

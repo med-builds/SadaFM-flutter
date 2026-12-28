@@ -54,7 +54,8 @@ class RoomLiveActivityBridge {
   String? _roomId, _token;
   int? _startedAt, _lastPublishedAt;
   RoomLiveActivityStatus? _status;
-  Timer? _deadline;
+  Timer? _deadline, _speakerRenewal;
+  void Function()? _refresh;
   Future<void> _pending = Future.value();
   int _revision = 0;
   bool _disposed = false;
@@ -78,6 +79,7 @@ class RoomLiveActivityBridge {
       end(owner);
       return;
     }
+    _refresh = refresh;
     final sameSession =
         identical(owner, _owner) && roomId == _roomId && _token != null;
     if (!sameSession) {
@@ -105,7 +107,11 @@ class RoomLiveActivityBridge {
     // a periodic network poll. Normal repeated speaker events are deduped.
     final recent =
         _lastPublishedAt != null &&
-        now - _lastPublishedAt! < const Duration(minutes: 10).inMilliseconds;
+        now - _lastPublishedAt! <
+            (status.speakerName == null
+                    ? const Duration(minutes: 10)
+                    : const Duration(seconds: 30))
+                .inMilliseconds;
     if (sameSession && _status == status && !remoteChanged && recent) return;
     _status = status;
     _lastPublishedAt = now;
@@ -124,20 +130,33 @@ class RoomLiveActivityBridge {
     _publish(status);
   }
 
-  void _publish(RoomLiveActivityStatus status) => _queue('sync', {
-    'token': _token,
-    'startedAt': _startedAt,
-    'phase': status.phase.name,
-    'microphoneOn': status.microphoneOn,
-    'deadline': status.deadlineMillis,
-    if (status.timerStartedAtMillis != null)
-      'timerStartedAt': status.timerStartedAtMillis,
-    if (status.roleBadge != null) 'roleBadge': status.roleBadge,
-    if (status.language != null) 'language': status.language,
-    if (status.participantCount != null)
-      'participantCount': status.participantCount,
-    if (_remote.canRequestToken) 'allowRemote': true,
-  });
+  void _publish(RoomLiveActivityStatus status) {
+    _speakerRenewal?.cancel();
+    // A single local recheck while a named speaker remains active. No HTTP
+    // poll, no microphone actions, and no per-second native updates.
+    if (status.speakerName != null && _refresh != null) {
+      _speakerRenewal = Timer(const Duration(seconds: 31), _refresh!);
+    }
+    _queue('sync', {
+      'token': _token,
+      'startedAt': _startedAt,
+      'phase': status.phase.name,
+      'microphoneOn': status.microphoneOn,
+      'deadline': status.deadlineMillis,
+      if (status.timerStartedAtMillis != null)
+        'timerStartedAt': status.timerStartedAtMillis,
+      if (status.roleBadge != null) 'roleBadge': status.roleBadge,
+      if (status.language != null) 'language': status.language,
+      if (status.participantCount != null)
+        'participantCount': status.participantCount,
+      if (status.speakerName != null) 'speakerName': status.speakerName,
+      if (status.speakerName != null)
+        'speakerExpiresAt': DateTime.now()
+            .add(const Duration(seconds: 45))
+            .millisecondsSinceEpoch,
+      if (_remote.canRequestToken) 'allowRemote': true,
+    });
+  }
 
   void resume(Object owner) {
     final status = _status;
@@ -150,6 +169,8 @@ class RoomLiveActivityBridge {
   void end(Object owner) {
     if (!identical(owner, _owner) || _token == null) return;
     _deadline?.cancel();
+    _speakerRenewal?.cancel();
+    _refresh = null;
     _remote.end();
     _owner = null;
     _roomId = null;

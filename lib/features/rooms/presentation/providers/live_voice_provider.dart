@@ -64,10 +64,12 @@ final liveVoiceProvider = Provider.autoDispose((ref) {
   }
 
   session.addListener(publish);
+  if (activity.enabled) session.onLiveActivityAudioChanged = publish;
   push?.addListener(publish);
   ref.onDispose(() {
     push?.removeListener(publish);
     session.removeListener(publish);
+    session.onLiveActivityAudioChanged = null;
     activity.end(session);
     session.dispose();
   });
@@ -198,6 +200,50 @@ class LiveVoice extends ChangeNotifier {
       _seatCountdown,
       _networkModeTimer;
   Timer? _activityPacingTimer;
+  Timer? _activityAudioUpdate;
+  String? _activitySpeakerId;
+  // Audio-level changes must not rebuild the whole room or hit the backend.
+  VoidCallback? onLiveActivityAudioChanged;
+
+  void _scheduleActivityAudioUpdate(lk.Room media) {
+    if (onLiveActivityAudioChanged == null || _closed || _media != media) {
+      return;
+    }
+    _activityAudioUpdate ??= Timer(const Duration(seconds: 1), () {
+      _activityAudioUpdate = null;
+      if (!_closed && _media == media) onLiveActivityAudioChanged?.call();
+    });
+  }
+
+  String? _confirmedSpeakingName(JoinedRoom current, lk.Room media) {
+    if (!fresh || !connected) {
+      _activitySpeakerId = null;
+      return null;
+    }
+    final roster = {
+      for (final speaker in current.speakers) speaker.id: speaker,
+    };
+    final active = <String>[];
+    for (final participant in media.activeSpeakers) {
+      final id = participant.identity;
+      if (!roster.containsKey(id) ||
+          current.hostMuted(id) ||
+          participant.isMuted ||
+          !participant.isMicrophoneEnabled() ||
+          (id != media.localParticipant?.identity &&
+              !media.remoteParticipants.containsKey(id))) {
+        continue;
+      }
+      active.add(id);
+    }
+    // LiveKit orders by loudness; keep the current speaker during overlap
+    // rather than changing the system surface for every audio-level shift.
+    if (!active.contains(_activitySpeakerId)) {
+      _activitySpeakerId = active.firstOrNull;
+    }
+    return roster[_activitySpeakerId]?.name;
+  }
+
   (String, String)? _pacedActivity;
   (String, int)? _attemptedDeadline;
   int _nextReactionId = 0;
@@ -314,6 +360,7 @@ class LiveVoice extends ChangeNotifier {
           : null,
       language: current.room.language,
       participantCount: current.room.count,
+      speakerName: _confirmedSpeakingName(current, _media!),
     );
   }
 
@@ -533,6 +580,14 @@ class LiveVoice extends ChangeNotifier {
     final media = _createMedia();
     _media = media;
     _events = media.createListener()
+      ..on<lk.ActiveSpeakersChangedEvent>(
+        (_) => _scheduleActivityAudioUpdate(media),
+      )
+      ..on<lk.TrackMutedEvent>((_) => _scheduleActivityAudioUpdate(media))
+      ..on<lk.TrackUnpublishedEvent>((_) => _scheduleActivityAudioUpdate(media))
+      ..on<lk.ParticipantDisconnectedEvent>(
+        (_) => _scheduleActivityAudioUpdate(media),
+      )
       ..on<lk.RoomReconnectingEvent>((_) {
         _roomElapsed.stop();
         fresh = false;
@@ -1662,6 +1717,9 @@ class LiveVoice extends ChangeNotifier {
     _clearMicroMicInvite();
     reactionBursts = [];
     final events = _events, media = _media, connecting = _connectingMedia;
+    _activityAudioUpdate?.cancel();
+    _activityAudioUpdate = null;
+    _activitySpeakerId = null;
     _events = null;
     _media = null;
     try {

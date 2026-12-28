@@ -28,4 +28,5 @@
     </plurals>
     <string name="room_activity_host">المضيف</string>
     <string name="room_activity_moderator">المشرف</string>
+    <string name="room_activity_now_speaking">يتحدث الآن: %1$s</string>
 </resources>

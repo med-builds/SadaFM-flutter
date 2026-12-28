@@ -20,9 +20,10 @@ terminal delivery is optional and disabled by default.
   without per-second IPC or HTTP. Repeated state notifications are deduplicated;
   a real room event may renew the local stale date after ten minutes.
 - Confirmed aggregate language, participant count and host/moderator role may
-  supplement the state, but no room title, individual participant identity,
-  room/account identifiers, invitation note, game prompt, chat or access token
-  is sent to the system surface. Android redacts
+  supplement the state, plus the transient display name of a currently confirmed speaking stage
+  participant. No room title, user/account identifiers, profile photo, invitation
+  note, game prompt, chat or access token is exported. The name is a private
+  preview, not an identifier used for deep links or backend registration. Android redacts
   even the status on private lock screens. English, French and Arabic resources
   use native localization and platform text layout.
 - Ocean marks ongoing voice, Coral marks a speaking invitation or timed seat,
@@ -30,6 +31,27 @@ terminal delivery is optional and disabled by default.
   compact return/deep-link and leave controls, and a full-width native progress
   track only for confirmed start/end intervals. Android retains system-controlled
   notification composition and native countdowns. Reconnecting is neutral.
+
+## Active speaker attribution
+
+- Use the existing LiveKit `ActiveSpeakersChangedEvent` list, filtered against
+  the current joined stage roster, microphone and mute state. A participant
+  that left or moved off stage cannot be selected from a delayed media event.
+  Keep the selected voice while it remains active during overlapping speech;
+  otherwise choose the first currently active, verified stage participant.
+- Coalesce frequent audio events for the system surface (one-second window);
+  no room-wide rebuild or additional network call. Identical state is
+  deduplicated; a single 31-second local recheck while a speaker is shown keeps
+  a continuous turn current. The native name expires after 45 seconds if the
+  process cannot refresh it. Reconnect, departure, mute, silence and leave
+  clear the name; a stale iOS activity retains only the existing neutral status.
+- Lock Screen and expanded Dynamic Island prioritize the live speaker when
+  there is no more urgent task. Compact Island can show a truncated name
+  alongside the indicator; invitation/game deadlines still take priority.
+  Android uses the standard notification title or secondary line. Names are
+  marked privacy-sensitive on iOS and never included in the Android public
+  notification version or short-critical chip label. No new push fields,
+  notification permissions or avatar downloads.
 
 ## Interaction and lifetime
 
@@ -69,6 +91,10 @@ before Live Service [draft #22](https://github.com/med-builds/SadaFM-live-commun
 only after integration and signed-device validation. Neither has been deployed.
 
 ## Official guidance
+
+- [LiveKit Flutter active speakers](https://docs.livekit.io/reference/client-sdk-flutter/livekit_client/ActiveSpeakersChangedEvent-class.html):
+  use the SDK's confirmed, audio-level ordered list; keep the user-facing
+  attribution stable during overlapping speech.
 
 - [Google Material 3 Expressive research](https://design.google/library/expressive-material-design-google-research):
   meaningful contrast, hierarchy and state-led color, not decorative effects.

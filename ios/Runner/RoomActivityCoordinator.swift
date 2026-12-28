@@ -65,10 +65,22 @@ final class RoomActivityCoordinator {
           let role = (values["roleBadge"] as? String).flatMap {
             ["host", "moderator"].contains($0) ? $0 : nil
           }
+          let speakerExpiry = (values["speakerExpiresAt"] as? NSNumber).map {
+            Date(timeIntervalSince1970: $0.doubleValue / 1000)
+          }
+          let speakerName = (values["speakerName"] as? String).flatMap { name -> String? in
+            guard !name.isEmpty, name.unicodeScalars.count <= 48,
+                  name.rangeOfCharacter(from: .controlCharacters) == nil,
+                  phase != .reconnecting,
+                  let expiry = speakerExpiry, expiry > Date(),
+                  expiry <= Date().addingTimeInterval(60) else { return nil }
+            return name
+          }
           await sync(token: token, startedAt: start, phase: phase,
                      microphoneOn: mic, deadline: deadline, timerStartedAt: timerStart,
                      roleBadge: role, language: language,
-                     participantCount: count, allowRemote: values["allowRemote"] as? Bool == true)
+                     participantCount: count, speakerName: speakerName, speakerExpiry: speakerExpiry,
+                     allowRemote: values["allowRemote"] as? Bool == true)
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
@@ -93,7 +105,8 @@ final class RoomActivityCoordinator {
                     phase: RoomActivityAttributes.ContentState.Phase,
                     microphoneOn: Bool, deadline: Date?, timerStartedAt: Date?,
                     roleBadge: String?, language: String?,
-                    participantCount: Int?, allowRemote: Bool) async {
+                    participantCount: Int?, speakerName: String?, speakerExpiry: Date?,
+                    allowRemote: Bool) async {
     if lastToken != token { await end() }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else {
       await end()
@@ -103,11 +116,12 @@ final class RoomActivityCoordinator {
     // Local ActivityKit cannot prove a killed process still has audio.
     // Show a neutral stale state after a bounded validity period, and
     // earlier when a server-provided invitation/turn expires.
-    let stale = min(deadline ?? .distantFuture, now.addingTimeInterval(900))
+    let stale = min(deadline ?? .distantFuture, now.addingTimeInterval(900),
+                    speakerName == nil ? .distantFuture : speakerExpiry ?? now)
     let state = RoomActivityAttributes.ContentState(
       phase: phase, microphoneOn: microphoneOn, deadline: deadline,
       timerStartedAt: timerStartedAt, roleBadge: roleBadge,
-      language: language, participantCount: participantCount)
+      language: language, participantCount: participantCount, speakerName: speakerName)
     let content = ActivityContent(state: state, staleDate: stale)
     if let current = activity {
       guard current.activityState != .dismissed, current.activityState != .ended else {

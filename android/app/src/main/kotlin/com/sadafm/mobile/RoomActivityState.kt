@@ -1,6 +1,6 @@
 package com.sadafm.mobile
 
-/** The channel carries no room title, identity, chat content or credentials. */
+/** One transient display name; no room titles, user IDs, chats or credentials. */
 data class RoomActivityState(
     val token: String,
     val startedAt: Long,
@@ -10,6 +10,8 @@ data class RoomActivityState(
     val language: String?,
     val participantCount: Int?,
     val roleBadge: String?,
+    val speakerName: String? = null,
+    val speakerExpiresAt: Long? = null,
 ) {
     val label: Int get() = when (phase) {
         "listening" -> R.string.room_activity_listening
@@ -66,7 +68,15 @@ data class RoomActivityState(
                 ?.takeIf { it in 1..10_000 }
             val role = (values["roleBadge"] as? String)
                 ?.takeIf { it == "host" || it == "moderator" }
-            return RoomActivityState(token, startedAt, phase, microphoneOn, deadline, language, count, role)
+            val speakerExpiry = (values["speakerExpiresAt"] as? Number)?.toLong()
+                ?.takeIf { it > now && it <= now + 60_000 }
+            val speaker = (values["speakerName"] as? String)
+                ?.takeIf { phase != "reconnecting" && speakerExpiry != null &&
+                    it.isNotBlank() && it.codePointCount(0, it.length) <= 48 &&
+                    it.none { c -> c.isISOControl() || c in '\u202a'..'\u202e' ||
+                        c in '\u2066'..'\u2069' } }
+            return RoomActivityState(token, startedAt, phase, microphoneOn, deadline, language, count, role,
+                speaker, speakerExpiry.takeIf { speaker != null })
         }
     }
 }

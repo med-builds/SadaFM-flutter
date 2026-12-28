@@ -82,7 +82,10 @@ class _RemoteParticipant extends Fake implements lk.RemoteParticipant {
   @override
   bool get isSpeaking => false;
   @override
-  bool get isMuted => false;
+  bool get isMuted => muted;
+  bool muted = false;
+  @override
+  bool isMicrophoneEnabled() => !muted;
   final Map<String, String> _attributes;
   @override
   UnmodifiableMapView<String, String> get attributes =>
@@ -346,6 +349,46 @@ void main() {
       );
       media.connectionState = lk.ConnectionState.disconnected;
       expect(voice.roomLiveActivityStatus, isNull);
+    },
+  );
+
+  test(
+    'native speaker follows confirmed stage audio and clears promptly',
+    () async {
+      role = 'HOST';
+      await voice.refresh();
+      final guest = _RemoteParticipant('guest', const {});
+      final outsider = _RemoteParticipant('outsider', const {});
+      media.remoteMembers.addAll({'guest': guest, 'outsider': outsider});
+      expect(voice.roomLiveActivityStatus?.speakerName, isNull);
+      media.activeSpeakerMembers = [outsider, guest];
+      expect(voice.roomLiveActivityStatus?.speakerName, 'Guest');
+      // A louder participant must not steal the label during overlap.
+      await voice.microphone(true);
+      media.activeSpeakerMembers = [media.localParticipant, guest];
+      expect(voice.roomLiveActivityStatus?.speakerName, 'Guest');
+      guest.muted = true;
+      expect(voice.roomLiveActivityStatus?.speakerName, 'Sam');
+      await voice.microphone(false);
+      expect(voice.roomLiveActivityStatus?.speakerName, isNull);
+      guest.muted = false;
+      var updates = 0;
+      voice.onLiveActivityAudioChanged = () => updates++;
+      media.activeSpeakerMembers = [guest];
+      // Real media event path, coalesced rather than rebuilding the room.
+      for (var i = 0; i < 3; i++) {
+        media.events.streamCtrl.add(
+          lk.ActiveSpeakersChangedEvent(speakers: [guest]),
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      expect(updates, 1);
+      expect(voice.roomLiveActivityStatus?.speakerName, 'Guest');
+      media.remoteMembers.remove('guest');
+      expect(voice.roomLiveActivityStatus?.speakerName, isNull);
+      media.remoteMembers['guest'] = guest;
+      media.connectionState = lk.ConnectionState.reconnecting;
+      expect(voice.roomLiveActivityStatus?.speakerName, isNull);
     },
   );
 

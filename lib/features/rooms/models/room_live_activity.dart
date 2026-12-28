@@ -1,6 +1,6 @@
 /// Only presentation state from the active, authenticated audio session.
-/// Only aggregate language/count may supplement the status. Titles, room IDs,
-/// participant identities, messages and prompts never leave Flutter.
+/// Only aggregate room context and a confirmed speaking display name may
+/// supplement the status. Room IDs, user IDs, messages and prompts stay private.
 enum RoomLiveActivityPhase {
   listening,
   muted,
@@ -19,6 +19,7 @@ typedef RoomLiveActivityStatus = ({
   String? roleBadge,
   String? language,
   int? participantCount,
+  String? speakerName,
 });
 
 final _activityLanguageCode = RegExp(r'^[a-z]{2,3}$');
@@ -38,6 +39,7 @@ RoomLiveActivityStatus selectRoomLiveActivity({
   String? roleBadge,
   String? language,
   int? participantCount,
+  String? speakerName,
 }) {
   int? future(int? value) => value != null && value > nowMillis ? value : null;
   final invite = future(inviteDeadline);
@@ -99,6 +101,18 @@ RoomLiveActivityStatus selectRoomLiveActivity({
             participantCount <= 10000
         ? participantCount
         : null,
+    speakerName: fresh && !reconnecting ? _safeSpeakerName(speakerName) : null,
     deadlineMillis: deadline,
   );
+}
+
+// Keep native payloads bounded and single-line; do not allow invisible
+// controls or direction overrides to masquerade as system status text.
+String? _safeSpeakerName(String? value) {
+  if (value == null) return null;
+  final visible = value
+      .replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]'), '')
+      .trim();
+  if (visible.isEmpty) return null;
+  return String.fromCharCodes(visible.runes.take(48));
 }

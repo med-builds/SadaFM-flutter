@@ -2,8 +2,8 @@ import ActivityKit
 import Foundation
 
 /// Shared with the extension; only the opaque, ephemeral session token is
-/// exported as identity; the dynamic state may include aggregate language/count.
-/// No room titles, user identities, media tokens or messages.
+/// exported as identity; the dynamic state may include aggregate context and
+/// one transient speaking display name. No room titles, user IDs or messages.
 @available(iOS 16.2, *)
 struct RoomActivityAttributes: ActivityAttributes {
   struct ContentState: Codable, Hashable {
@@ -17,6 +17,7 @@ struct RoomActivityAttributes: ActivityAttributes {
     let roleBadge: String?
     let language: String?
     let participantCount: Int?
+    let speakerName: String?
   }
 
   let token: String
