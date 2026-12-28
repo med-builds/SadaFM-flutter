@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/room_session_provider.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity.dart';
 
 import 'demo_room_scenarios_test.dart' show openPreviewRoom;
 
@@ -23,6 +24,19 @@ Future<void> loadCaptureFonts() async {
         '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
   );
   final data = ByteData.sublistView(await font.readAsBytes());
+  // Widget test engines do not automatically register the bundled Material
+  // glyph font; use the exact app asset, not substitute squares.
+  final materialIcons = FontLoader('MaterialIcons')
+    ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+  await materialIcons.load();
+  final emoji = File('/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf');
+  if (await emoji.exists()) {
+    final emojiData = ByteData.sublistView(await emoji.readAsBytes());
+    for (final family in ['Noto Color Emoji', 'Apple Color Emoji']) {
+      final loader = FontLoader(family)..addFont(Future.value(emojiData));
+      await loader.load();
+    }
+  }
   for (final family in [
     'Roboto',
     '.SF UI Text',
@@ -249,5 +263,39 @@ void main() {
       skip: !captureEnabled,
       variant: TargetPlatformVariant.only(platform),
     );
+  }
+  // Capture every supported engagement through the real host/demo room,
+  // using its actual stage, comments, composer and activity components.
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    for (final game in DemoActivity.values) {
+      testWidgets(
+        'capture ${platform.name} ${game.name} room activity',
+        (tester) async {
+          final key = GlobalKey();
+          final container = await openPreviewRoom(
+            tester,
+            'host-topic',
+            size: const Size(390, 844),
+            captureKey: key,
+            locale: const Locale('en'),
+            themeMode: ThemeMode.light,
+          );
+          final controller = container.read(roomSessionProvider.notifier);
+          controller.preview(game);
+          await tester.pumpAndSettle();
+          expect(
+            container.read(roomSessionProvider).activities,
+            contains(game),
+          );
+          // Capture the actual inline view, not force an unnecessary expanded
+          // workspace or keyboard for text activities.
+          final peek = find.byKey(const ValueKey('demo-room-activity-peek'));
+          expect(peek.hitTestable(), findsOneWidget);
+          await captureRoom(tester, key, '${platform.name}-390-${game.name}');
+        },
+        skip: !captureEnabled,
+        variant: TargetPlatformVariant.only(platform),
+      );
+    }
   }
 }

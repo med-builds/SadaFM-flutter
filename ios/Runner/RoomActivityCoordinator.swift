@@ -81,11 +81,18 @@ final class RoomActivityCoordinator {
           let energy = (values["speakerEnergy"] as? Int).flatMap {
             speakerName != nil && (1...4).contains($0) ? $0 : nil
           }
+          let kind = (values["activityKind"] as? String).flatMap {
+            ["quiz", "wordClue", "hotSeat", "twoTruths", "storyChain", "poll"].contains($0) &&
+              (phase == .yourTurn || (speakerName != nil &&
+                [.listening, .muted, .speaking].contains(phase))) ? $0 : nil
+          }
+          let stageMic = phase == .microMic && mic && speakerName != nil &&
+            (values["stageMic"] as? Bool) == true
           await sync(token: token, startedAt: start, phase: phase,
                      microphoneOn: mic, deadline: deadline, timerStartedAt: timerStart,
                      roleBadge: role, language: language,
                      participantCount: count, speakerName: speakerName, speakerExpiry: speakerExpiry,
-                     speakerPortrait: portrait, speakerEnergy: energy, allowRemote: values["allowRemote"] as? Bool == true)
+                     speakerPortrait: portrait, speakerEnergy: energy, activityKind: kind, stageMic: stageMic, allowRemote: values["allowRemote"] as? Bool == true)
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
@@ -134,7 +141,7 @@ final class RoomActivityCoordinator {
                     microphoneOn: Bool, deadline: Date?, timerStartedAt: Date?,
                     roleBadge: String?, language: String?,
                     participantCount: Int?, speakerName: String?, speakerExpiry: Date?,
-                    speakerPortrait: Data?, speakerEnergy: Int?,
+                    speakerPortrait: Data?, speakerEnergy: Int?, activityKind: String?, stageMic: Bool,
                     allowRemote: Bool) async {
     if lastToken != token { await end() }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -150,7 +157,8 @@ final class RoomActivityCoordinator {
     let state = RoomActivityAttributes.ContentState(
       phase: phase, microphoneOn: microphoneOn, deadline: deadline,
       timerStartedAt: timerStartedAt, roleBadge: roleBadge,
-      language: language, participantCount: participantCount, speakerName: speakerName, speakerPortrait: speakerPortrait, speakerEnergy: speakerEnergy)
+      language: language, participantCount: participantCount, speakerName: speakerName, speakerPortrait: speakerPortrait, speakerEnergy: speakerEnergy,
+      activityKind: activityKind, stageMic: stageMic ? true : nil)
     let content = ActivityContent(state: state, staleDate: stale)
     if let current = activity {
       guard current.activityState != .dismissed, current.activityState != .ended else {

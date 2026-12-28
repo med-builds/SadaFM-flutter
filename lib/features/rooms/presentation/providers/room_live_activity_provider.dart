@@ -204,6 +204,8 @@ class RoomLiveActivityBridge {
       if (status.speakerName != null) 'speakerName': status.speakerName,
       'speakerPortrait': ?_portraits[status.speakerAvatar],
       'speakerEnergy': ?status.speakerEnergy,
+      'activityKind': ?status.activityKind?.name,
+      if (status.stageMic) 'stageMic': true,
       if (status.speakerName != null)
         'speakerExpiresAt': DateTime.now()
             .add(const Duration(seconds: 45))

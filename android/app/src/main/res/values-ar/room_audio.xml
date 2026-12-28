@@ -29,4 +29,10 @@
     <string name="room_activity_host">المضيف</string>
     <string name="room_activity_moderator">المشرف</string>
     <string name="room_activity_now_speaking">يتحدث الآن: %1$s</string>
+    <string name="room_activity_game_quiz">اختبار سريع</string>
+    <string name="room_activity_game_wordclue">لغز الكلمات</string>
+    <string name="room_activity_game_hotseat">أسئلة سريعة</string>
+    <string name="room_activity_game_twotruths">حقيقتان</string>
+    <string name="room_activity_game_storychain">قصة جماعية</string>
+    <string name="room_activity_game_poll">استطلاع</string>
 </resources>

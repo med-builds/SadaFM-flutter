@@ -18,6 +18,8 @@ void main() {
     String? speakerName,
     String? speakerAvatar,
     int? speakerEnergy,
+    RoomLiveActivityKind? activityKind,
+    bool localSpeaker = false,
   }) => selectRoomLiveActivity(
     fresh: fresh,
     reconnecting: reconnecting,
@@ -31,6 +33,8 @@ void main() {
     speakerName: speakerName,
     speakerAvatar: speakerAvatar,
     speakerEnergy: speakerEnergy,
+    activityKind: activityKind,
+    localSpeaker: localSpeaker,
   );
 
   test(
@@ -395,6 +399,120 @@ void main() {
     sync(null, 4);
     await bridge.settled;
     expect(writes.last.containsKey('speakerEnergy'), isFalse);
+  });
+
+  test(
+    'all six activity categories are bounded voice context, never prompts',
+    () {
+      expect(
+        [
+          'QUIZ_ROUND',
+          'WORD_CHALLENGE',
+          'HOT_SEAT',
+          'TWO_TRUTHS',
+          'FINISH_SENTENCE',
+        ].map(liveActivityKindForType),
+        [
+          RoomLiveActivityKind.quiz,
+          RoomLiveActivityKind.wordClue,
+          RoomLiveActivityKind.hotSeat,
+          RoomLiveActivityKind.twoTruths,
+          RoomLiveActivityKind.storyChain,
+        ],
+      );
+      expect(liveActivityKindForType('private prompt'), isNull);
+      for (final kind in RoomLiveActivityKind.values) {
+        expect(
+          state(speakerName: 'Amina', activityKind: kind).activityKind,
+          kind,
+        );
+        expect(state(activityKind: kind).activityKind, isNull);
+        expect(
+          state(
+            fresh: false,
+            speakerName: 'Amina',
+            activityKind: kind,
+          ).activityKind,
+          isNull,
+        );
+        expect(
+          state(
+            microMic: 2000,
+            speakerName: 'Amina',
+            activityKind: kind,
+          ).activityKind,
+          isNull,
+        );
+        expect(
+          state(
+            listener: true,
+            invitation: 2000,
+            speakerName: 'Amina',
+            activityKind: kind,
+          ).activityKind,
+          isNull,
+        );
+      }
+      expect(
+        state(
+          yourTurn: true,
+          activityKind: RoomLiveActivityKind.hotSeat,
+        ).activityKind,
+        RoomLiveActivityKind.hotSeat,
+      );
+      expect(
+        state(
+          microMic: 2000,
+          speakerName: 'Sam',
+          microphoneOn: true,
+          localSpeaker: true,
+        ).stageMic,
+        isTrue,
+      );
+      expect(
+        state(
+          microMic: 2000,
+          speakerName: 'Amina',
+          microphoneOn: true,
+        ).stageMic,
+        isFalse,
+      );
+      expect(
+        state(microMic: 2000, speakerName: 'Sam', localSpeaker: true).stageMic,
+        isFalse,
+      );
+    },
+  );
+
+  test('native kind and stage mic use only validated current state', () async {
+    final writes = <Map>[];
+    final bridge = RoomLiveActivityBridge(
+      enabled: true,
+      send: (method, args) async {
+        if (method == 'sync') writes.add(args as Map);
+      },
+    );
+    addTearDown(bridge.dispose);
+    final owner = Object();
+    void sync(RoomLiveActivityStatus value) =>
+        bridge.sync(owner, 'room', value, refresh: () {});
+    sync(state(speakerName: 'Amina', activityKind: RoomLiveActivityKind.quiz));
+    await bridge.settled;
+    expect(writes.single['activityKind'], 'quiz');
+    sync(
+      state(
+        microMic: 2000,
+        speakerName: 'Sam',
+        microphoneOn: true,
+        localSpeaker: true,
+      ),
+    );
+    await bridge.settled;
+    expect(writes.last.containsKey('activityKind'), isFalse);
+    expect(writes.last['stageMic'], isTrue);
+    sync(state(reconnecting: true, speakerName: 'Sam', microphoneOn: true));
+    await bridge.settled;
+    expect(writes.last.containsKey('stageMic'), isFalse);
   });
 
   test('unsupported platforms never invoke native channels', () async {

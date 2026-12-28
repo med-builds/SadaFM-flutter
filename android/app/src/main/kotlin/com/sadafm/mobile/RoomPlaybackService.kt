@@ -189,7 +189,12 @@ class RoomPlaybackService : Service() {
                 }
             }
             val voice = state.phase in setOf("listening", "muted", "speaking")
+            val game = state.gameLabel?.takeIf {
+                state.phase == "yourTurn" || (voice && speaker != null)
+            }?.let { getString(it) }
             val context = buildList {
+                if (voice && speaker != null && game != null) add(game)
+                if (state.phase == "yourTurn" && game != null) add(label)
                 if (!voice && speaker != null) add(speaker)
                 if (state.phase in setOf("microMic", "yourTurn", "reconnecting")) add(mic)
                 // The speaking face and name are the headline. Show own mic
@@ -206,7 +211,8 @@ class RoomPlaybackService : Service() {
                 }
             }
             generic.setContentTitle(if (state.phase == "refresh") getString(R.string.room_audio_title)
-                else if (voice && speaker != null) speaker else label)
+                else if (voice && speaker != null) speaker
+                else if (state.phase == "yourTurn" && game != null) game else label)
             generic.setContentText(context.joinToString(" · ").takeIf { it.isNotEmpty() })
             // The OS owns the shape and hierarchy. A semantic accent is
             // allowed; a colorized/custom RemoteViews card is not promoted.
@@ -284,7 +290,8 @@ class RoomPlaybackService : Service() {
         }
         if (state?.speakerName != null) {
             val task = Runnable {
-                updateNotification(state.copy(speakerName = null, speakerExpiresAt = null, speakerPortrait = null, speakerEnergy = null))
+                updateNotification(state.copy(speakerName = null, speakerExpiresAt = null, speakerPortrait = null, speakerEnergy = null,
+                    activityKind = state.activityKind.takeIf { state.phase == "yourTurn" }))
             }
             speakerExpiry = task
             handler.postDelayed(task, ((state.speakerExpiresAt ?: 0) - System.currentTimeMillis()).coerceAtLeast(0))
@@ -293,7 +300,7 @@ class RoomPlaybackService : Service() {
             val task = Runnable {
                 // A suspended Flutter process cannot keep an expired invite
                 // actionable. Downgrade to a neutral return-to-room surface.
-                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null, speakerName = null, speakerExpiresAt = null, speakerPortrait = null, speakerEnergy = null))
+                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null, speakerName = null, speakerExpiresAt = null, speakerPortrait = null, speakerEnergy = null, activityKind = null))
             }
             expiry = task
             handler.postDelayed(task, (deadline - System.currentTimeMillis()).coerceAtLeast(0))

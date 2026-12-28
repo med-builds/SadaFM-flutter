@@ -353,9 +353,21 @@ class LiveVoice extends ChangeNotifier {
     final invitation =
         microMicInvite?.expiresAt.millisecondsSinceEpoch ??
         current.stageInviteExpiryFor(local.identity)?.millisecondsSinceEpoch;
-    final turn =
-        liveGameAttention(current, local.identity) ==
-        ActivityAttention.personalTurn;
+    final attention = liveGameAttention(current, local.identity);
+    final turn = attention == ActivityAttention.personalTurn;
+    final gameDeadline = localDeadline(current.activity?['endsAt']);
+    final pollDeadline = localDeadline(current.poll?['endsAt']);
+    final gameKind =
+        attention != ActivityAttention.idle &&
+            (gameDeadline == null || gameDeadline > now)
+        ? liveActivityKindForType(current.activity?['type'])
+        : null;
+    final kind =
+        gameKind ??
+        (livePollAttention(current) == ActivityAttention.respond &&
+                (pollDeadline == null || pollDeadline > now)
+            ? RoomLiveActivityKind.poll
+            : null);
     final speaker = _confirmedSpeaker(current, _media!);
     return selectRoomLiveActivity(
       fresh: fresh,
@@ -366,7 +378,7 @@ class LiveVoice extends ChangeNotifier {
       inviteDeadline: invitation,
       microMicDeadline: microDeadline,
       yourTurn: turn,
-      turnDeadline: localDeadline(current.activity?['endsAt']),
+      turnDeadline: gameDeadline,
       turnStartedAt: localDeadline(current.activity?['startedAt']),
       microMicStartedAt: localDeadline(
         int.tryParse(local.attributes['seatJoinedAt'] ?? ''),
@@ -381,6 +393,8 @@ class LiveVoice extends ChangeNotifier {
       speakerName: speaker?.name,
       speakerAvatar: speaker?.avatarUrl,
       speakerEnergy: _activitySpeakerEnergy,
+      activityKind: kind,
+      localSpeaker: _activitySpeakerId == local.identity,
     );
   }
 

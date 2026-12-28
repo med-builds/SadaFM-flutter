@@ -21,6 +21,8 @@ struct RoomActivityAttributes: ActivityAttributes {
     // Bounded JPEG supplied by the app; the extension never fetches images.
     let speakerPortrait: Data?
     let speakerEnergy: Int?
+    let activityKind: String?
+    let stageMic: Bool?
   }
 
   let token: String

@@ -14,6 +14,7 @@ data class RoomActivityState(
     val speakerExpiresAt: Long? = null,
     val speakerPortrait: ByteArray? = null,
     val speakerEnergy: Int? = null,
+    val activityKind: String? = null,
 ) {
     val label: Int get() = when (phase) {
         "listening" -> R.string.room_activity_listening
@@ -24,6 +25,16 @@ data class RoomActivityState(
         "microMic" -> R.string.room_activity_micro_mic
         "yourTurn" -> R.string.room_activity_your_turn
         else -> R.string.room_audio_open
+    }
+
+    val gameLabel: Int? get() = when (activityKind) {
+        "quiz" -> R.string.room_activity_game_quiz
+        "wordClue" -> R.string.room_activity_game_wordclue
+        "hotSeat" -> R.string.room_activity_game_hotseat
+        "twoTruths" -> R.string.room_activity_game_twotruths
+        "storyChain" -> R.string.room_activity_game_storychain
+        "poll" -> R.string.room_activity_game_poll
+        else -> null
     }
 
     val accent: Int get() = when (phase) {
@@ -80,7 +91,12 @@ data class RoomActivityState(
             return RoomActivityState(token, startedAt, phase, microphoneOn, deadline, language, count, role,
                 speaker, speakerExpiry.takeIf { speaker != null },
                 (values["speakerPortrait"] as? ByteArray)?.takeIf { speaker != null && it.size <= 40 * 1024 },
-                (values["speakerEnergy"] as? Int)?.takeIf { speaker != null && it in 1..4 })
+                (values["speakerEnergy"] as? Int)?.takeIf { speaker != null && it in 1..4 },
+                (values["activityKind"] as? String)?.takeIf {
+                    it in setOf("quiz", "wordClue", "hotSeat", "twoTruths", "storyChain", "poll") &&
+                        (phase == "yourTurn" || (speaker != null &&
+                            phase in setOf("listening", "muted", "speaking")))
+                })
         }
     }
 }

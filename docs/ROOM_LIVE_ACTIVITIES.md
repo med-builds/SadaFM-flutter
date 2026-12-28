@@ -49,7 +49,9 @@ terminal delivery is optional and disabled by default.
   symmetric waveform-inspired level bars visualize that sample, not a recording
   or random animation. Clear the level together with the speaker. Reduced
   Motion and reduced luminance keep the iOS visual cue static; Android
-  respects the global animation setting. No room-wide rebuild or
+  respects the global animation setting. On supported iOS versions the
+  radial shape interpolates its actual band and the bars use a short spring
+  on changes. No free-running loop, and the OS controls update delivery. No room-wide rebuild or
   additional room API call. Identical state is
   deduplicated; a single 31-second local recheck while a speaker is shown keeps
   a continuous turn current. The native name and portrait expire after 45 seconds if the
@@ -68,6 +70,15 @@ terminal delivery is optional and disabled by default.
   action and a fuller tonal level meter. Native date-relative progress stays
   linear: Apple documents a nil custom-style fraction for date intervals,
   so a fabricated wavy fill could no longer guarantee a live countdown.
+- The Speaking pill includes Live or one known active game category
+  (Quick quiz, Word clue, Hot seat, Two Truths, Story Chain or Poll).
+  Only the existing confirmed attention selector may add context, never
+  a prompt, answer or arbitrary game name. A true personal turn can name
+  its game and keeps its existing Play now deep link. A passive game does
+  not interrupt the voice surface or invent a personal timer; its label
+  disappears with stale speaker attribution, expiry, or higher-priority
+  Micro-Mic/invite. The Stage mic badge requires the pictured person to be
+  the local confirmed speaker on an unmuted timed seat.
 - Flutter resolves the same HTTPS or bundled stage avatar as the room UI,
   reusing the image cache, and sends only a cropped 96px PNG over the local
   channel. At most two loads and twelve session thumbnails are retained.
@@ -153,3 +164,12 @@ permission denied, iOS Live Activities disabled, leave/host handoff, expired
 invitation, reconnect and terminal room end, sign-out and process termination.
 Verify native VoiceOver/TalkBack, system text size, Arabic RTL, light/dark and
 privacy. Native compilation and source checks do not prove these device flows.
+
+## Engagement screenshot fixtures
+
+Run `flutter test --dart-define=SADA_ROOM_SCREENSHOTS=true test/room_preview_capture_test.dart --name "room activity"`
+to render all six real inline demo room activity routes on both platform
+variants. Material glyphs are loaded from the actual bundled font; system
+typefaces are substitutes and some emoji may differ. Artifacts are under
+`build/room-screenshots`. WidgetKit/Android OS Live Activity design previews
+are illustrative, not device screenshots.

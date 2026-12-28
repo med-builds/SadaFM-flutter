@@ -177,8 +177,13 @@ struct RoomActivityWidget: Widget {
 /// same confirmed level sample. The fixed symmetric envelope gives the ring
 /// a recognizable voice identity; no random/persistent animation.
 private struct RoomActivityVoiceRing: Shape {
-  let energy: Int
+  var energy: CGFloat
   let compact: Bool
+
+  var animatableData: CGFloat {
+    get { energy }
+    set { energy = newValue }
+  }
 
   func path(in rect: CGRect) -> Path {
     let count = compact ? 24 : 44
@@ -224,6 +229,8 @@ private struct RoomActivityVoiceMeter: View {
     .frame(height: compact ? 20 : 38)
     .accessibilityHidden(true)
     .privacySensitive()
+    .animation(reduceMotion || dimmed ? nil :
+      .spring(response: 0.42, dampingFraction: 0.82), value: level)
     .transaction { transaction in
       if reduceMotion || dimmed { transaction.animation = nil }
     }
@@ -237,6 +244,7 @@ private struct RoomActivitySpeakerPortrait: View {
   let size: CGFloat
   var island = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isLuminanceReduced) private var dimmed
@@ -248,24 +256,41 @@ private struct RoomActivitySpeakerPortrait: View {
       let tone = RoomActivityPresentation(phase: context.state.phase, stale: false).tone
       let ink = contrast == .increased || dimmed ? Color.primary : tone.ink(dark: dark)
       let energy = reduceMotion || dimmed ? 2 : context.state.speakerEnergy ?? 2
-      ZStack {
-        Group {
-          if let data = context.state.speakerPortrait, let image = UIImage(data: data) {
-            Image(uiImage: image).resizable().scaledToFill()
-          } else {
-            ZStack {
-              Circle().fill(tone.container(dark: dark))
-              Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.35, weight: .semibold))
-                .foregroundStyle(tone.onContainer(dark: dark))
+      ZStack(alignment: .bottom) {
+        ZStack {
+          Group {
+            if let data = context.state.speakerPortrait, let image = UIImage(data: data) {
+              Image(uiImage: image).resizable().scaledToFill()
+            } else {
+              ZStack {
+                Circle().fill(tone.container(dark: dark))
+                Text(String(name.prefix(1)).uppercased())
+                  .font(.system(size: size * 0.35, weight: .semibold))
+                  .foregroundStyle(tone.onContainer(dark: dark))
+              }
             }
           }
+          .frame(width: size * 0.72, height: size * 0.72)
+          .clipShape(Circle())
+          RoomActivityVoiceRing(energy: CGFloat(energy), compact: size < 40)
+            .stroke(ink, style: StrokeStyle(lineWidth: size < 40 ? 1 : 2, lineCap: .round))
+            .accessibilityHidden(true)
+            .animation(reduceMotion || dimmed ? nil :
+              .spring(response: 0.42, dampingFraction: 0.82), value: energy)
         }
-        .frame(width: size * 0.72, height: size * 0.72)
-        .clipShape(Circle())
-        RoomActivityVoiceRing(energy: energy, compact: size < 40)
-          .stroke(ink, style: StrokeStyle(lineWidth: size < 40 ? 1 : 2, lineCap: .round))
-          .accessibilityHidden(true)
+        if size >= 60, context.state.stageMic == true, !dynamicTypeSize.isAccessibilitySize {
+          Label("Stage mic", systemImage: "mic.fill")
+            .font(.caption2.weight(.semibold))
+            .textCase(.uppercase)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .foregroundStyle(dark ? Color.black : Color.white)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .frame(maxWidth: size)
+            .background(ink, in: Capsule())
+            .accessibilityHidden(true)
+        }
       }
       .frame(width: size, height: size)
       .privacySensitive()
@@ -348,6 +373,18 @@ private struct RoomActivityMark: View {
   }
 }
 
+private func activityKindLabel(_ kind: String?) -> LocalizedStringKey? {
+  switch kind {
+  case "quiz": return "Quick quiz"
+  case "wordClue": return "Word clue"
+  case "hotSeat": return "Hot seat"
+  case "twoTruths": return "Two Truths"
+  case "storyChain": return "Story Chain"
+  case "poll": return "Poll"
+  default: return nil
+  }
+}
+
 private struct RoomActivityHeading: View {
   let context: ActivityViewContext<RoomActivityAttributes>
   let presentation: RoomActivityPresentation
@@ -361,6 +398,8 @@ private struct RoomActivityHeading: View {
     let dark = island || scheme == .dark
     let custom = contrast != .increased && !dimmed
     let speaker = presentation.hasSpeaker(context.state) ? context.state.speakerName : nil
+    let game = !context.isStale && context.state.phase != .ended
+      ? activityKindLabel(context.state.activityKind) : nil
     let voice = context.state.phase == .listening || context.state.phase == .muted ||
       context.state.phase == .speaking
     VStack(alignment: .leading, spacing: 3) {
@@ -370,7 +409,14 @@ private struct RoomActivityHeading: View {
           .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
           .lineLimit(2)
           .privacySensitive()
-        Label("Speaking", systemImage: "waveform")
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 3) {
+            Label("Speaking", systemImage: "waveform")
+            Text("·")
+            Text(game ?? "Live")
+          }
+          Label("Speaking", systemImage: "waveform")
+        }
           .font(.caption.weight(.medium))
           .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
           .padding(.horizontal, 8)
@@ -379,17 +425,33 @@ private struct RoomActivityHeading: View {
                       in: Capsule())
           .privacySensitive()
       } else {
-        Text(presentation.label)
+        Text(context.state.phase == .yourTurn ? game ?? presentation.label : presentation.label)
           .font(.headline.weight(.bold))
           .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
           .lineLimit(2)
+          .accessibilityHint(context.state.phase == .yourTurn ? Text("Your turn") : Text(""))
+          .privacySensitive(context.state.phase == .yourTurn && game != nil)
         if let name = speaker {
-          Text(verbatim: name)
-            .font(.subheadline)
-            .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
-            .lineLimit(1)
-            .privacySensitive()
-            .accessibilityLabel(Text("Speaking: \(name)"))
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+              if context.state.phase == .yourTurn, game != nil {
+                Text("Your turn")
+                Text("·")
+                Image(systemName: "waveform")
+              }
+              Text(verbatim: name)
+            }
+            Text(verbatim: name)
+          }
+          .font(.subheadline)
+          .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
+          .lineLimit(1)
+          .privacySensitive()
+          .accessibilityLabel(context.state.phase == .yourTurn
+            ? Text("Your turn") + Text(", ") + Text("Speaking: \(name)")
+            : Text("Speaking: \(name)"))
+        } else if context.state.phase == .yourTurn, game != nil {
+          Text("Your turn").font(.caption).foregroundStyle(.secondary)
         }
       }
       // Aggregate context helps identify an idle room; don't repeat it while
@@ -453,7 +515,7 @@ private struct RoomActivityStatusAccessory: View {
           }
         }
       } else {
-        let tone = RoomActivityTone.ocean
+        let tone = RoomActivityPresentation(phase: context.state.phase, stale: context.isStale).tone
         let ink = contrast == .increased || dimmed ? Color.primary :
           tone.ink(dark: island || colorScheme == .dark)
         VStack(alignment: .trailing, spacing: 3) {

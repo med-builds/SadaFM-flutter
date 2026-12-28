@@ -11,6 +11,26 @@ enum RoomLiveActivityPhase {
   yourTurn,
 }
 
+/// Known server activity categories only; prompts and answers never leave
+/// the app. Context is secondary to a confirmed speaker or personal turn.
+enum RoomLiveActivityKind {
+  quiz,
+  wordClue,
+  hotSeat,
+  twoTruths,
+  storyChain,
+  poll,
+}
+
+RoomLiveActivityKind? liveActivityKindForType(Object? type) => switch (type) {
+  'QUIZ_ROUND' => RoomLiveActivityKind.quiz,
+  'WORD_CHALLENGE' => RoomLiveActivityKind.wordClue,
+  'HOT_SEAT' => RoomLiveActivityKind.hotSeat,
+  'TWO_TRUTHS' => RoomLiveActivityKind.twoTruths,
+  'FINISH_SENTENCE' => RoomLiveActivityKind.storyChain,
+  _ => null,
+};
+
 typedef RoomLiveActivityStatus = ({
   RoomLiveActivityPhase phase,
   bool microphoneOn,
@@ -22,6 +42,8 @@ typedef RoomLiveActivityStatus = ({
   String? speakerName,
   String? speakerAvatar,
   int? speakerEnergy,
+  RoomLiveActivityKind? activityKind,
+  bool stageMic,
 });
 
 final _activityLanguageCode = RegExp(r'^[a-z]{2,3}$');
@@ -44,6 +66,8 @@ RoomLiveActivityStatus selectRoomLiveActivity({
   String? speakerName,
   String? speakerAvatar,
   int? speakerEnergy,
+  RoomLiveActivityKind? activityKind,
+  bool localSpeaker = false,
 }) {
   int? future(int? value) => value != null && value > nowMillis ? value : null;
   final invite = future(inviteDeadline);
@@ -117,6 +141,23 @@ RoomLiveActivityStatus selectRoomLiveActivity({
             speakerEnergy <= 4
         ? speakerEnergy
         : null,
+    activityKind:
+        fresh &&
+            !reconnecting &&
+            (phase == RoomLiveActivityPhase.yourTurn ||
+                (confirmedName != null &&
+                    const {
+                      RoomLiveActivityPhase.listening,
+                      RoomLiveActivityPhase.muted,
+                      RoomLiveActivityPhase.speaking,
+                    }.contains(phase)))
+        ? activityKind
+        : null,
+    stageMic:
+        phase == RoomLiveActivityPhase.microMic &&
+        localSpeaker &&
+        microphoneOn &&
+        confirmedName != null,
     deadlineMillis: deadline,
   );
 }

@@ -25,4 +25,10 @@
     <string name="room_activity_host">Host</string>
     <string name="room_activity_moderator">Moderator</string>
     <string name="room_activity_now_speaking">Speaking: %1$s</string>
+    <string name="room_activity_game_quiz">Quick quiz</string>
+    <string name="room_activity_game_wordclue">Word clue</string>
+    <string name="room_activity_game_hotseat">Hot seat</string>
+    <string name="room_activity_game_twotruths">Two Truths</string>
+    <string name="room_activity_game_storychain">Story Chain</string>
+    <string name="room_activity_game_poll">Poll</string>
 </resources>
