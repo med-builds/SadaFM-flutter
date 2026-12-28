@@ -11,6 +11,13 @@ final class RoomActivityCoordinator {
   private var tokenObserver: Task<Void, Never>?
   private var stateObserver: Task<Void, Never>?
   private let channel: FlutterMethodChannel
+  // Foundation handles eviction; repeated level updates reuse the same JPEG.
+  private let portraits: NSCache<NSData, NSData> = {
+    let cache = NSCache<NSData, NSData>()
+    cache.countLimit = 12
+    cache.totalCostLimit = 512 * 1024
+    return cache
+  }()
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "sadafm/room_live_activity",
@@ -76,15 +83,21 @@ final class RoomActivityCoordinator {
                   expiry <= Date().addingTimeInterval(60) else { return nil }
             return name
           }
-          let portrait = speakerName == nil ? nil : Self.compactPortrait(
-            (values["speakerPortrait"] as? FlutterStandardTypedData)?.data)
+          let portrait = speakerName == nil ? nil :
+            (values["speakerPortrait"] as? FlutterStandardTypedData)?.data
           let energy = (values["speakerEnergy"] as? Int).flatMap {
             speakerName != nil && (1...4).contains($0) ? $0 : nil
           }
           let kind = (values["activityKind"] as? String).flatMap {
             ["quiz", "wordClue", "hotSeat", "twoTruths", "storyChain", "poll"].contains($0) &&
-              (phase == .yourTurn || (speakerName != nil &&
+              (phase == .yourTurn || phase == .activityResponse || (speakerName != nil &&
                 [.listening, .muted, .speaking].contains(phase))) ? $0 : nil
+          }
+          let actionExpiry = (values["actionExpiresAt"] as? NSNumber).flatMap {
+            let time = Date(timeIntervalSince1970: $0.doubleValue / 1000)
+            guard phase != .activityResponse ||
+              ["quiz", "wordClue", "twoTruths", "poll"].contains(kind ?? "") else { return nil }
+            return time > Date() && time <= Date().addingTimeInterval(60) ? time : nil
           }
           let stageMic = phase == .microMic && mic && speakerName != nil &&
             (values["stageMic"] as? Bool) == true
@@ -92,7 +105,7 @@ final class RoomActivityCoordinator {
                      microphoneOn: mic, deadline: deadline, timerStartedAt: timerStart,
                      roleBadge: role, language: language,
                      participantCount: count, speakerName: speakerName, speakerExpiry: speakerExpiry,
-                     speakerPortrait: portrait, speakerEnergy: energy, activityKind: kind, stageMic: stageMic, allowRemote: values["allowRemote"] as? Bool == true)
+                     speakerPortrait: portrait, speakerEnergy: energy, activityKind: kind, actionExpiry: actionExpiry, stageMic: stageMic, allowRemote: values["allowRemote"] as? Bool == true)
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
@@ -103,6 +116,7 @@ final class RoomActivityCoordinator {
 
   private func end() async {
     lastToken = nil
+    portraits.removeAllObjects()
     tokenObserver?.cancel()
     tokenObserver = nil
     stateObserver?.cancel()
@@ -115,8 +129,11 @@ final class RoomActivityCoordinator {
 
   // ActivityKit allows at most 4 KB of dynamic data. A single tiny portrait
   // leaves headroom for the state, JSON/base64 encoding, and localization.
-  private static func compactPortrait(_ data: Data?) -> Data? {
-    guard let data, data.count <= 40 * 1024, let image = UIImage(data: data),
+  private func compactPortrait(_ data: Data?) -> Data? {
+    guard let data, data.count <= 40 * 1024 else { return nil }
+    let key = data as NSData
+    if let cached = portraits.object(forKey: key) { return cached as Data }
+    guard let image = UIImage(data: data),
           image.size.width == 96, image.size.height == 96 else { return nil }
     for side in [72.0, 56.0, 40.0] {
       let format = UIGraphicsImageRendererFormat()
@@ -130,7 +147,10 @@ final class RoomActivityCoordinator {
       }
       for quality in [0.75, 0.5, 0.32] {
         if let jpeg = thumbnail.jpegData(compressionQuality: CGFloat(quality)),
-           jpeg.count <= 1_600 { return jpeg }
+           jpeg.count <= 1_600 {
+          portraits.setObject(jpeg as NSData, forKey: key, cost: data.count + jpeg.count)
+          return jpeg
+        }
       }
     }
     return nil
@@ -141,7 +161,7 @@ final class RoomActivityCoordinator {
                     microphoneOn: Bool, deadline: Date?, timerStartedAt: Date?,
                     roleBadge: String?, language: String?,
                     participantCount: Int?, speakerName: String?, speakerExpiry: Date?,
-                    speakerPortrait: Data?, speakerEnergy: Int?, activityKind: String?, stageMic: Bool,
+                    speakerPortrait: Data?, speakerEnergy: Int?, activityKind: String?, actionExpiry: Date?, stageMic: Bool,
                     allowRemote: Bool) async {
     if lastToken != token { await end() }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -153,11 +173,12 @@ final class RoomActivityCoordinator {
     // Show a neutral stale state after a bounded validity period, and
     // earlier when a server-provided invitation/turn expires.
     let stale = min(deadline ?? .distantFuture, now.addingTimeInterval(900),
-                    speakerName == nil ? .distantFuture : speakerExpiry ?? now)
+                    speakerName == nil ? .distantFuture : speakerExpiry ?? now,
+                    phase == .yourTurn || phase == .activityResponse ? actionExpiry ?? now : .distantFuture)
     let state = RoomActivityAttributes.ContentState(
       phase: phase, microphoneOn: microphoneOn, deadline: deadline,
       timerStartedAt: timerStartedAt, roleBadge: roleBadge,
-      language: language, participantCount: participantCount, speakerName: speakerName, speakerPortrait: speakerPortrait, speakerEnergy: speakerEnergy,
+      language: language, participantCount: participantCount, speakerName: speakerName, speakerPortrait: compactPortrait(speakerPortrait), speakerEnergy: speakerEnergy,
       activityKind: activityKind, stageMic: stageMic ? true : nil)
     let content = ActivityContent(state: state, staleDate: stale)
     if let current = activity {

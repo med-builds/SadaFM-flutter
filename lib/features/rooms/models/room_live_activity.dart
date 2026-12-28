@@ -9,6 +9,7 @@ enum RoomLiveActivityPhase {
   stageInvite,
   microMic,
   yourTurn,
+  activityResponse,
 }
 
 /// Known server activity categories only; prompts and answers never leave
@@ -30,6 +31,38 @@ RoomLiveActivityKind? liveActivityKindForType(Object? type) => switch (type) {
   'FINISH_SENTENCE' => RoomLiveActivityKind.storyChain,
   _ => null,
 };
+
+typedef RoomLiveResponse = ({
+  RoomLiveActivityKind kind,
+  int? deadline,
+  int? startedAt,
+});
+
+/// Personal turn precedence is handled separately. For ordinary responses,
+/// prefer the earliest real deadline; a tie consistently prefers the game.
+RoomLiveResponse? chooseRoomLiveResponse({
+  required int nowMillis,
+  RoomLiveResponse? game,
+  RoomLiveResponse? poll,
+}) {
+  bool valid(RoomLiveResponse? response) =>
+      response != null &&
+      const {
+        RoomLiveActivityKind.quiz,
+        RoomLiveActivityKind.wordClue,
+        RoomLiveActivityKind.twoTruths,
+        RoomLiveActivityKind.poll,
+      }.contains(response.kind) &&
+      (response.deadline == null || response.deadline! > nowMillis);
+  final a = valid(game) ? game : null;
+  final b = valid(poll) ? poll : null;
+  if (a == null) return b;
+  if (b == null) return a;
+  if (b.deadline != null && (a.deadline == null || b.deadline! < a.deadline!)) {
+    return b;
+  }
+  return a;
+}
 
 typedef RoomLiveActivityStatus = ({
   RoomLiveActivityPhase phase,
@@ -67,20 +100,27 @@ RoomLiveActivityStatus selectRoomLiveActivity({
   String? speakerAvatar,
   int? speakerEnergy,
   RoomLiveActivityKind? activityKind,
+  RoomLiveResponse? response,
   bool localSpeaker = false,
 }) {
   int? future(int? value) => value != null && value > nowMillis ? value : null;
   final invite = future(inviteDeadline);
   final microMic = future(microMicDeadline);
   final turn = future(turnDeadline);
+  final actionable = chooseRoomLiveResponse(
+    nowMillis: nowMillis,
+    game: response,
+  );
   final phase = !fresh || reconnecting
       ? RoomLiveActivityPhase.reconnecting
       : listener && invite != null
       ? RoomLiveActivityPhase.stageInvite
       : !listener && microMic != null
       ? RoomLiveActivityPhase.microMic
-      : yourTurn && (turnDeadline == null || turn != null)
+      : !listener && yourTurn && (turnDeadline == null || turn != null)
       ? RoomLiveActivityPhase.yourTurn
+      : actionable != null
+      ? RoomLiveActivityPhase.activityResponse
       : microphoneOn
       ? RoomLiveActivityPhase.speaking
       : listener
@@ -90,11 +130,13 @@ RoomLiveActivityStatus selectRoomLiveActivity({
     RoomLiveActivityPhase.stageInvite => invite,
     RoomLiveActivityPhase.microMic => microMic,
     RoomLiveActivityPhase.yourTurn => turn,
+    RoomLiveActivityPhase.activityResponse => actionable?.deadline,
     _ => null,
   };
   final start = switch (phase) {
     RoomLiveActivityPhase.microMic => microMicStartedAt,
     RoomLiveActivityPhase.yourTurn => turnStartedAt,
+    RoomLiveActivityPhase.activityResponse => actionable?.startedAt,
     _ => null,
   };
   final confirmedName = fresh && !reconnecting
@@ -141,16 +183,17 @@ RoomLiveActivityStatus selectRoomLiveActivity({
             speakerEnergy <= 4
         ? speakerEnergy
         : null,
-    activityKind:
-        fresh &&
-            !reconnecting &&
-            (phase == RoomLiveActivityPhase.yourTurn ||
-                (confirmedName != null &&
-                    const {
-                      RoomLiveActivityPhase.listening,
-                      RoomLiveActivityPhase.muted,
-                      RoomLiveActivityPhase.speaking,
-                    }.contains(phase)))
+    activityKind: phase == RoomLiveActivityPhase.activityResponse
+        ? actionable?.kind
+        : fresh &&
+              !reconnecting &&
+              (phase == RoomLiveActivityPhase.yourTurn ||
+                  (confirmedName != null &&
+                      const {
+                        RoomLiveActivityPhase.listening,
+                        RoomLiveActivityPhase.muted,
+                        RoomLiveActivityPhase.speaking,
+                      }.contains(phase)))
         ? activityKind
         : null,
     stageMic:

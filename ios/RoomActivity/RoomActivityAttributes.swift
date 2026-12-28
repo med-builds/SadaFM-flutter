@@ -8,7 +8,7 @@ import Foundation
 struct RoomActivityAttributes: ActivityAttributes {
   struct ContentState: Codable, Hashable {
     enum Phase: String, Codable {
-      case listening, muted, speaking, reconnecting, stageInvite, microMic, yourTurn, ended
+      case listening, muted, speaking, reconnecting, stageInvite, microMic, yourTurn, activityResponse, ended
     }
     let phase: Phase
     let microphoneOn: Bool?
@@ -28,8 +28,16 @@ struct RoomActivityAttributes: ActivityAttributes {
   let token: String
   let startedAt: Date
 
-  func url(leave: Bool = false, turn: Bool = false) -> URL {
+  func url(leave: Bool = false, turn: Bool = false, kind: String? = nil) -> URL {
     // token is validated by the app before the activity is created.
-    URL(string: "sadafm-live://room/active-room?session=\(token)\(leave ? "&action=leave" : turn ? "&action=turn" : "")")!
+    var components = URLComponents(string: "sadafm-live://room/active-room")!
+    var items = [URLQueryItem(name: "session", value: token)]
+    if leave { items.append(URLQueryItem(name: "action", value: "leave")) }
+    else if turn {
+      items.append(URLQueryItem(name: "action", value: kind == nil ? "turn" : "activity"))
+      if let kind { items.append(URLQueryItem(name: "kind", value: kind)) }
+    }
+    components.queryItems = items
+    return components.url!
   }
 }

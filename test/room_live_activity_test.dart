@@ -19,6 +19,7 @@ void main() {
     String? speakerAvatar,
     int? speakerEnergy,
     RoomLiveActivityKind? activityKind,
+    RoomLiveResponse? response,
     bool localSpeaker = false,
   }) => selectRoomLiveActivity(
     fresh: fresh,
@@ -34,6 +35,7 @@ void main() {
     speakerAvatar: speakerAvatar,
     speakerEnergy: speakerEnergy,
     activityKind: activityKind,
+    response: response,
     localSpeaker: localSpeaker,
   );
 
@@ -513,6 +515,132 @@ void main() {
     sync(state(reconnecting: true, speakerName: 'Sam', microphoneOn: true));
     await bridge.settled;
     expect(writes.last.containsKey('stageMic'), isFalse);
+  });
+
+  test('ordinary activities prioritize the earliest confirmed deadline and never expired work', () {
+    final quiz = (
+      kind: RoomLiveActivityKind.quiz,
+      deadline: 3000,
+      startedAt: 500,
+    );
+    final poll = (
+      kind: RoomLiveActivityKind.poll,
+      deadline: 2000,
+      startedAt: 800,
+    );
+    expect(
+      chooseRoomLiveResponse(nowMillis: 1000, game: quiz, poll: poll),
+      poll,
+    );
+    expect(
+      chooseRoomLiveResponse(nowMillis: 2000, game: quiz, poll: poll),
+      quiz,
+    );
+    expect(
+      chooseRoomLiveResponse(nowMillis: 3000, game: quiz, poll: poll),
+      isNull,
+    );
+    expect(
+      chooseRoomLiveResponse(
+        nowMillis: 1000,
+        game: (kind: quiz.kind, deadline: null, startedAt: null),
+        poll: poll,
+      ),
+      poll,
+    );
+    expect(
+      chooseRoomLiveResponse(
+        nowMillis: 1000,
+        game: (kind: quiz.kind, deadline: 2000, startedAt: 500),
+        poll: poll,
+      )?.kind,
+      quiz.kind,
+    );
+  });
+
+  test('response surfaces work without a speaker, respect higher priority and clear on stale data', () {
+    final poll = (
+      kind: RoomLiveActivityKind.poll,
+      deadline: 2000,
+      startedAt: 500,
+    );
+    final response = state(listener: true, response: poll);
+    expect(response.phase, RoomLiveActivityPhase.activityResponse);
+    expect(response.activityKind, RoomLiveActivityKind.poll);
+    expect(response.deadlineMillis, 2000);
+    expect(response.timerStartedAtMillis, 500);
+    expect(response.speakerName, isNull);
+    expect(
+      state(listener: true, invitation: 3000, response: poll).phase,
+      RoomLiveActivityPhase.stageInvite,
+    );
+    expect(
+      state(microMic: 3000, response: poll).phase,
+      RoomLiveActivityPhase.microMic,
+    );
+    expect(
+      state(
+        yourTurn: true,
+        turn: 3000,
+        response: poll,
+        activityKind: RoomLiveActivityKind.hotSeat,
+      ).activityKind,
+      RoomLiveActivityKind.hotSeat,
+    );
+    expect(state(fresh: false, response: poll).activityKind, isNull);
+    expect(
+      state(reconnecting: true, response: poll).phase,
+      RoomLiveActivityPhase.reconnecting,
+    );
+    expect(
+      state(
+        listener: true,
+        response: (kind: poll.kind, deadline: 999, startedAt: 500),
+      ).phase,
+      RoomLiveActivityPhase.listening,
+    );
+    expect(
+      state(response: (kind: poll.kind, deadline: null, startedAt: 500))
+          .timerStartedAtMillis,
+      isNull,
+    );
+  });
+
+  test('action context expiry and real timer travel with the selected response, disappear after completion', () async {
+    final writes = <Map>[];
+    final bridge = RoomLiveActivityBridge(
+      enabled: true,
+      send: (method, args) async {
+        if (method == 'sync') writes.add(args as Map);
+      },
+    );
+    addTearDown(bridge.dispose);
+    final owner = Object();
+    void sync(RoomLiveActivityStatus value) =>
+        bridge.sync(owner, 'room', value, refresh: () {});
+    sync(
+      state(
+        listener: true,
+        response: (
+          kind: RoomLiveActivityKind.wordClue,
+          deadline: null,
+          startedAt: null,
+        ),
+      ),
+    );
+    await bridge.settled;
+    expect(writes.single['phase'], 'activityResponse');
+    expect(writes.single['activityKind'], 'wordClue');
+    expect(writes.single['deadline'], isNull);
+    expect(
+      writes.single['actionExpiresAt'],
+      greaterThan(DateTime.now().millisecondsSinceEpoch),
+    );
+    sync(state(listener: true));
+    await bridge.settled;
+    expect(writes.last['phase'], 'listening');
+    expect(writes.last.containsKey('activityKind'), isFalse);
+    expect(writes.last.containsKey('actionExpiresAt'), isFalse);
   });
 
   test('unsupported platforms never invoke native channels', () async {

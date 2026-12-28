@@ -15,7 +15,7 @@ terminal delivery is optional and disabled by default.
   user's settings. No additional foreground service or custom RemoteViews.
 - One session, one opaque per-connection token. The system surface shows only
   listening, microphone state, reconnecting, a targeted speaking invitation,
-  timed Micro-Mic seat or a confirmed personal activity turn. Deadlines are
+  timed Micro-Mic seat, confirmed personal activity turn or pending response. Deadlines are
   converted from the room's existing server clock; native clocks render them
   without per-second IPC or HTTP. Repeated state notifications are deduplicated;
   a real room event may renew the local stale date after ten minutes.
@@ -26,8 +26,12 @@ terminal delivery is optional and disabled by default.
   preview, not an identifier used for deep links or backend registration. Android redacts
   even the status on private lock screens. English, French and Arabic resources
   use native localization and platform text layout.
-- Ocean marks ongoing voice, Coral marks a speaking invitation or timed seat,
-  and Iris marks a personal game turn. The iOS layout uses one glanceable tonal
+- Ocean marks ongoing voice, Coral marks a speaking invitation or timed seat.
+  Actionable games use the exact in-app SadaAccent roles: Quick quiz Lavender,
+  Word clue Ocean, Hot seat Coral, Two Truths Rose, Story Chain Periwinkle and
+  Poll Amber. Confirmed response action uses the appropriate Answer, Guess,
+  Vote or Play now label. After a server-confirmed response, the next eligible
+  task or an ordinary Ocean voice card replaces it. The iOS layout uses one glanceable tonal
   surface, a portrait and name as the primary voice content, one filled return
   action and a separate leave icon. A dominant countdown and native progress
   track appear only for confirmed time-sensitive tasks; elapsed session time,
@@ -53,14 +57,15 @@ terminal delivery is optional and disabled by default.
   radial shape interpolates its actual band and the bars use a short spring
   on changes. No free-running loop, and the OS controls update delivery. No room-wide rebuild or
   additional room API call. Identical state is
-  deduplicated; a single 31-second local recheck while a speaker is shown keeps
-  a continuous turn current. The native name and portrait expire after 45 seconds if the
+  deduplicated; a 31-second local recheck while a speaker or personal action
+  is shown keeps the state current. Speaker identity and actionable state
+  each expire after 45 seconds if the
   process cannot refresh it. Reconnect, departure, mute, silence and leave
   clear the speaker and portrait; a stale iOS activity retains only the existing neutral status.
 - Lock Screen and expanded Dynamic Island prioritize the live speaker when
   there is no more urgent task. A circular portrait with a radial Ocean
-  speaking ring identifies the active person (Coral for Micro-Mic, Iris for a
-  personal game turn); the compact/minimal Island uses a small face
+  speaking ring identifies the active person (Coral for Micro-Mic, the
+  current confirmed activity accent for a game action); the compact/minimal Island uses a small face
   and a truncated name or countdown. Android uses the native large icon plus
   the standard title or secondary line, preserving promoted eligibility.
   The radial mark on the Android portrait is drawn from the same level.
@@ -73,10 +78,13 @@ terminal delivery is optional and disabled by default.
 - The Speaking pill includes Live or one known active game category
   (Quick quiz, Word clue, Hot seat, Two Truths, Story Chain or Poll).
   Only the existing confirmed attention selector may add context, never
-  a prompt, answer or arbitrary game name. A true personal turn can name
-  its game and keeps its existing Play now deep link. A passive game does
-  not interrupt the voice surface or invent a personal timer; its label
-  disappears with stale speaker attribution, expiry, or higher-priority
+  a prompt, answer or arbitrary game name. A true personal turn outranks
+  ordinary responses. Between a pending game response and a pending poll
+  vote, the earlier valid deadline wins; a tie prefers the game. Unknown,
+  completed, answered and expired tasks do not appear as actionable.
+  An untimed response may still be opened, but has no invented countdown.
+  A passive game does not interrupt the voice surface and its context
+  disappears with stale speaker attribution, expiry or higher-priority
   Micro-Mic/invite. The Stage mic badge requires the pictured person to be
   the local confirmed speaker on an unmuted timed seat.
 - Flutter resolves the same HTTPS or bundled stage avatar as the room UI,
@@ -106,8 +114,12 @@ terminal delivery is optional and disabled by default.
 - Native timers downgrade expired state even if Dart is suspended. iOS sets a
   bounded stale date (earlier for timed states); it also clears surviving
   activities on cold launch. No activity is restarted after user dismissal.
-- A personal turn opens the currently confirmed activity, not a stale game;
-  opening the room never accepts an invitation or unmutes the microphone.
+- The card and action on a personal turn or pending response open only the
+  currently confirmed activity category (poll or game). Revalidate the opaque
+  room token and current action at tap time; an outdated category returns to
+  the room, not an unrelated activity. The selected poll is opened directly
+  even when both activities are active, without submitting anything, clearing
+  the comment draft, accepting an invitation or unmuting the microphone.
 - Local ActivityKit works without the backend extension. Optional remote dismissal
   requires `SADAFM_REMOTE_LIVE_ACTIVITIES=true`, an already confirmed opted-in
   iOS push device and the deployed authenticated routes below. It is off by
@@ -173,3 +185,26 @@ variants. Material glyphs are loaded from the actual bundled font; system
 typefaces are substitutes and some emoji may differ. Artifacts are under
 `build/room-screenshots`. WidgetKit/Android OS Live Activity design previews
 are illustrative, not device screenshots.
+
+## Framework-first implementation boundaries
+
+- Dart uses the existing LiveKit active-speaker event and sampled audio level,
+  existing room attention/publication state, records, `Timer`, and
+  `MethodChannel`. There is no second audio engine, polling transport,
+  background service or synthetic waveform.
+- Flutter's `ImageProvider`, standard image cache and `paintImage` perform
+  image resolution and BoxFit.cover painting. The remaining bounded bitmap
+  encoding exists only to fit ActivityKit state; iOS uses
+  `UIGraphicsImageRenderer`, `UIImage.jpegData` and Foundation `NSCache`
+  for repeated portrait updates. The cache is cleared at room end.
+- Native SwiftUI uses `ActivityConfiguration`, `DynamicIsland`,
+  `Text(timerInterval:)`, `ProgressView(timerInterval:)`, semantic
+  `Label`/`Link`, environment accessibility values and standard spring
+  transitions. One typed game table supplies the icon, action and theme role.
+  A small radial Shape and scalar level bars remain custom solely because
+  the requested SadaFM voice ring has no native equivalent.
+- Android uses the platform `Notification.Builder`, foreground playback
+  service, chronometer, native actions, drawable color resources and one
+  `Handler` expiry callback. The typed game table and pure expiry function
+  keep the action deadline/speaker freshness rule in one place. The only
+  custom drawing is the voice ring on the standard large-icon bitmap.

@@ -34,6 +34,7 @@ class LiveRoomMainContent extends StatefulWidget {
     this.composingActivity = false,
     this.interactionInProgress = false,
     this.onCloseActivityComposer,
+    this.initialPoll,
     super.key,
   });
 
@@ -49,6 +50,7 @@ class LiveRoomMainContent extends StatefulWidget {
   final bool splitLayout;
   final VoidCallback? onComposeActivity;
   final bool composingActivity, interactionInProgress;
+  final bool? initialPoll;
   final VoidCallback? onCloseActivityComposer;
 
   @override
@@ -58,6 +60,7 @@ class LiveRoomMainContent extends StatefulWidget {
 class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
   bool? _compactConversationStage;
   bool _preferPoll = false;
+  late bool? _requestedPoll = widget.initialPoll;
   bool _explicitActivity = false;
   (Object?, Object?)? _activityPair;
   (ActivityAttention, ActivityAttention) _observedAttention = (
@@ -68,6 +71,14 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
   final _activityKey = GlobalKey();
   final _conversationKey = GlobalKey();
   final _commentsKey = GlobalKey();
+
+  @override
+  void didUpdateWidget(covariant LiveRoomMainContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialPoll != oldWidget.initialPoll) {
+      _requestedPoll = widget.initialPoll;
+    }
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -108,6 +119,15 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
           _preferPoll =
               hasPoll &&
               (!hasGame || pollAttention.index > gameAttention.index);
+        }
+      }
+      // A native action can choose the exact poll or game once, even if
+      // both are open. Do not override later explicit browsing or drafts.
+      if (_requestedPoll case final requested?) {
+        _requestedPoll = null;
+        if (hasActivity && activityFocus && !widget.composingActivity) {
+          _preferPoll = hasPoll && (requested || !hasGame);
+          _explicitActivity = true;
         }
       }
       // A contextual text editor always belongs to the game, never the poll.

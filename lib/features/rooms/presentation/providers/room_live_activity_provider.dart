@@ -119,9 +119,9 @@ class RoomLiveActivityBridge {
     final recent =
         _lastPublishedAt != null &&
         now - _lastPublishedAt! <
-            (status.speakerName == null
-                    ? const Duration(minutes: 10)
-                    : const Duration(seconds: 30))
+            (_contextNeedsRenewal(status)
+                    ? const Duration(seconds: 30)
+                    : const Duration(minutes: 10))
                 .inMilliseconds;
     if (sameSession && _status == status && !remoteChanged && recent) {
       _preparePortrait(status);
@@ -182,11 +182,18 @@ class RoomLiveActivityBridge {
     }());
   }
 
+  bool _actionable(RoomLiveActivityStatus status) =>
+      status.phase == RoomLiveActivityPhase.yourTurn ||
+      status.phase == RoomLiveActivityPhase.activityResponse;
+
+  bool _contextNeedsRenewal(RoomLiveActivityStatus status) =>
+      status.speakerName != null || _actionable(status);
+
   void _publish(RoomLiveActivityStatus status) {
     _speakerRenewal?.cancel();
     // A single local recheck while a named speaker remains active. No HTTP
     // poll, no microphone actions, and no per-second native updates.
-    if (status.speakerName != null && _refresh != null) {
+    if (_contextNeedsRenewal(status) && _refresh != null) {
       _speakerRenewal = Timer(const Duration(seconds: 31), _refresh!);
     }
     _queue('sync', {
@@ -208,6 +215,10 @@ class RoomLiveActivityBridge {
       if (status.stageMic) 'stageMic': true,
       if (status.speakerName != null)
         'speakerExpiresAt': DateTime.now()
+            .add(const Duration(seconds: 45))
+            .millisecondsSinceEpoch,
+      if (_actionable(status))
+        'actionExpiresAt': DateTime.now()
             .add(const Duration(seconds: 45))
             .millisecondsSinceEpoch,
       if (_remote.canRequestToken) 'allowRemote': true,

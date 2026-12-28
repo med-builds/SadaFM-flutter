@@ -368,6 +368,23 @@ class LiveVoice extends ChangeNotifier {
                 (pollDeadline == null || pollDeadline > now)
             ? RoomLiveActivityKind.poll
             : null);
+    final response = chooseRoomLiveResponse(
+      nowMillis: now,
+      game: attention == ActivityAttention.respond && gameKind != null
+          ? (
+              kind: gameKind,
+              deadline: gameDeadline,
+              startedAt: localDeadline(current.activity?['startedAt']),
+            )
+          : null,
+      poll: livePollAttention(current) == ActivityAttention.respond
+          ? (
+              kind: RoomLiveActivityKind.poll,
+              deadline: pollDeadline,
+              startedAt: localDeadline(current.poll?['startedAt']),
+            )
+          : null,
+    );
     final speaker = _confirmedSpeaker(current, _media!);
     return selectRoomLiveActivity(
       fresh: fresh,
@@ -394,6 +411,7 @@ class LiveVoice extends ChangeNotifier {
       speakerAvatar: speaker?.avatarUrl,
       speakerEnergy: _activitySpeakerEnergy,
       activityKind: kind,
+      response: response,
       localSpeaker: _activitySpeakerId == local.identity,
     );
   }

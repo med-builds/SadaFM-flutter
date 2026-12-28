@@ -192,6 +192,7 @@ void main() {
   late List<bool> muteWrites;
   late bool hostMuted, rejectMute;
   late String role;
+  late Map<String, dynamic> activityFixture;
   late bool rejectKeepalive;
   late int keepaliveCalls;
   late int handRaiseCues;
@@ -212,6 +213,7 @@ void main() {
     hostMuted = false;
     rejectMute = false;
     role = 'SPEAKER';
+    activityFixture = {};
     rejectKeepalive = false;
     keepaliveCalls = 0;
     handRaiseCues = 0;
@@ -302,8 +304,10 @@ void main() {
               'moderators': [],
               'pendingInvites': [],
               'handRaiseQueue': [],
+              'chat': {'muted': false, 'comments': []},
               'engagement': {
                 'serverNow': DateTime.now().millisecondsSinceEpoch,
+                ...activityFixture,
               },
             },
           }),
@@ -355,6 +359,65 @@ void main() {
       expect(voice.roomLiveActivityStatus, isNull);
     },
   );
+
+  test('confirmed poll and game responses advance automatically after server acknowledgments', () async {
+    role = 'LISTENER';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    activityFixture = {
+      'activity': {
+        'id': 'q',
+        'type': 'QUIZ_ROUND',
+        'options': ['A', 'B'],
+        'startedAt': now,
+        'endsAt': now + 60000,
+      },
+      'poll': {
+        'id': 'p',
+        'status': 'OPEN',
+        'optionA': 'Travel',
+        'optionB': 'Music',
+        'startedAt': now,
+        'endsAt': now + 20000,
+      },
+    };
+    await voice.refresh();
+    expect(
+      voice.roomLiveActivityStatus?.phase,
+      RoomLiveActivityPhase.activityResponse,
+    );
+    expect(
+      voice.roomLiveActivityStatus?.activityKind,
+      RoomLiveActivityKind.poll,
+    );
+    expect(voice.roomLiveActivityStatus?.speakerName, isNull);
+    activityFixture['myPollVote'] = 'A';
+    await voice.refresh();
+    expect(
+      voice.roomLiveActivityStatus?.activityKind,
+      RoomLiveActivityKind.quiz,
+    );
+    activityFixture['myGuess'] = 0;
+    await voice.refresh();
+    expect(
+      voice.roomLiveActivityStatus?.phase,
+      RoomLiveActivityPhase.listening,
+    );
+    expect(voice.roomLiveActivityStatus?.activityKind, isNull);
+    role = 'SPEAKER';
+    activityFixture['activity'] = {
+      'id': 's',
+      'type': 'FINISH_SENTENCE',
+      'status': 'ACTIVE',
+      'speakerUserId': 'speaker',
+    };
+    await voice.refresh();
+    expect(voice.roomLiveActivityStatus?.phase, RoomLiveActivityPhase.yourTurn);
+    expect(
+      voice.roomLiveActivityStatus?.activityKind,
+      RoomLiveActivityKind.storyChain,
+    );
+    expect(voice.roomLiveActivityStatus?.deadlineMillis, isNull);
+  });
 
   test(
     'native speaker follows confirmed stage audio and clears promptly',

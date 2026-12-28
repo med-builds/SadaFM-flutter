@@ -35,4 +35,7 @@
     <string name="room_activity_game_twotruths">حقيقتان</string>
     <string name="room_activity_game_storychain">قصة جماعية</string>
     <string name="room_activity_game_poll">استطلاع</string>
+    <string name="room_activity_answer">أجب</string>
+    <string name="room_activity_guess">خمن</string>
+    <string name="room_activity_vote">صوّت</string>
 </resources>

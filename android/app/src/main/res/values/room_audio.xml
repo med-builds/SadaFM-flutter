@@ -31,4 +31,7 @@
     <string name="room_activity_game_twotruths">Two Truths</string>
     <string name="room_activity_game_storychain">Story Chain</string>
     <string name="room_activity_game_poll">Poll</string>
+    <string name="room_activity_answer">Answer</string>
+    <string name="room_activity_guess">Guess</string>
+    <string name="room_activity_vote">Vote</string>
 </resources>

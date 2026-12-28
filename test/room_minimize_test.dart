@@ -155,6 +155,8 @@ Widget _roomApp({
   required LiveVoice voice,
   Locale locale = const Locale('en'),
   double textScale = 1,
+  bool openActivity = false,
+  bool openPoll = false,
 }) => ProviderScope(
   overrides: [
     roomClientProvider.overrideWithValue(api),
@@ -181,7 +183,11 @@ Widget _roomApp({
                 .copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
-    home: const LiveRoomScreen('room'),
+    home: LiveRoomScreen(
+      'room',
+      openActivity: openActivity,
+      openPoll: openPoll,
+    ),
   ),
 );
 
@@ -1927,6 +1933,55 @@ void main() {
       expect(writes, [
         {'id': 'poll-named', 'choice': 'A'},
       ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'native poll action selects the poll directly when a quiz is also live',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final data = _joinedRoomJson(
+        role: 'LISTENER',
+        activity: {
+          'id': 'quiz',
+          'type': 'QUIZ_ROUND',
+          'prompt': 'Which expression?',
+          'options': ['Break the ice', 'Hit the road'],
+        },
+      );
+      (data['snapshot']['engagement'] as Map)['poll'] = {
+        'id': 'poll-1',
+        'status': 'OPEN',
+        'question': 'Which topic next?',
+        'optionA': 'Travel',
+        'optionB': 'Music',
+        'countA': 0,
+        'countB': 0,
+      };
+      final api = ApiClient(
+        origin: Uri.https('rooms.test'),
+        client: MockClient(
+          (request) async => http.Response(jsonEncode(data), 200),
+        ),
+        accessToken: () async => 'token',
+      );
+      addTearDown(api.client.close);
+      final voice = _ConnectedVoice(RoomApi(api))
+        ..roomId = 'room'
+        ..fresh = true
+        ..joined = JoinedRoom.fromJson(data)
+        ..draft = 'keep my conversation draft';
+      addTearDown(voice.dispose);
+      await tester.pumpWidget(
+        _roomApp(api: api, voice: voice, openActivity: true, openPoll: true),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('room-expanded-poll')), findsOneWidget);
+      expect(find.text('Which topic next?'), findsWidgets);
+      expect(voice.draft, 'keep my conversation draft');
       expect(tester.takeException(), isNull);
     },
   );

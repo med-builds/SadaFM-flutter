@@ -127,7 +127,6 @@ class RoomPlaybackService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var expiry: Runnable? = null
-    private var speakerExpiry: Runnable? = null
 
     private fun openIntent(state: RoomActivityState?, leave: Boolean = false,
                            turn: Boolean = false): PendingIntent {
@@ -139,7 +138,11 @@ class RoomPlaybackService : Service() {
                     .appendPath("active-room").appendQueryParameter("session", state.token)
                     .apply {
                         if (leave) appendQueryParameter("action", "leave")
-                        else if (turn) appendQueryParameter("action", "turn")
+                        else if (turn) {
+                            val kind = state.activityKind
+                            appendQueryParameter("action", if (kind == null) "turn" else "activity")
+                            kind?.let { appendQueryParameter("kind", it) }
+                        }
                     }.build()
             }
         }
@@ -153,7 +156,7 @@ class RoomPlaybackService : Service() {
             .setSmallIcon(R.drawable.ic_room_audio_notification)
             .setContentTitle(getString(R.string.room_audio_title))
             .setContentText(getString(R.string.room_audio_open))
-            .setContentIntent(openIntent(state))
+            .setContentIntent(openIntent(state, turn = state?.actionable == true))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
@@ -190,13 +193,14 @@ class RoomPlaybackService : Service() {
             }
             val voice = state.phase in setOf("listening", "muted", "speaking")
             val game = state.gameLabel?.takeIf {
-                state.phase == "yourTurn" || (voice && speaker != null)
+                state.actionable || (voice && speaker != null)
             }?.let { getString(it) }
             val context = buildList {
                 if (voice && speaker != null && game != null) add(game)
                 if (state.phase == "yourTurn" && game != null) add(label)
                 if (!voice && speaker != null) add(speaker)
-                if (state.phase in setOf("microMic", "yourTurn", "reconnecting")) add(mic)
+                if (state.phase in setOf("microMic", "yourTurn", "reconnecting") ||
+                    (state.phase == "activityResponse" && state.microphoneOn)) add(mic)
                 // The speaking face and name are the headline. Show own mic
                 // only where it matters; avoid duplicating the title.
                 if (voice && speaker != null && state.phase != "listening") add(mic)
@@ -212,13 +216,13 @@ class RoomPlaybackService : Service() {
             }
             generic.setContentTitle(if (state.phase == "refresh") getString(R.string.room_audio_title)
                 else if (voice && speaker != null) speaker
-                else if (state.phase == "yourTurn" && game != null) game else label)
+                else if (state.actionable && game != null) game else label)
             generic.setContentText(context.joinToString(" · ").takeIf { it.isNotEmpty() })
             // The OS owns the shape and hierarchy. A semantic accent is
             // allowed; a colorized/custom RemoteViews card is not promoted.
             generic.setColor(getColor(state.accent))
             generic.addAction(Notification.Action.Builder(null, getString(state.primaryAction),
-                openIntent(state, turn = state.phase == "yourTurn")).build())
+                openIntent(state, turn = state.actionable)).build())
             generic.addAction(Notification.Action.Builder(null, getString(R.string.room_activity_leave),
                 openIntent(state, true)).build())
             val deadline = state.deadline
@@ -275,33 +279,22 @@ class RoomPlaybackService : Service() {
     private fun updateNotification(state: RoomActivityState?) {
         expiry?.let(handler::removeCallbacks)
         expiry = null
-        speakerExpiry?.let(handler::removeCallbacks)
-        speakerExpiry = null
         if (!running) return
         val manager = getSystemService(NotificationManager::class.java)
-        // Android may allow dismissing the foreground notification. Do not
-        // recreate a dismissed card merely because a room event arrives.
+        // Do not recreate a notification the user has already dismissed.
         if (manager.activeNotifications.none { it.id == NOTIFICATION_ID }) return
+        val now = System.currentTimeMillis()
+        val current = state?.expire(now)
         try {
-            manager.notify(NOTIFICATION_ID, buildNotification(state))
+            manager.notify(NOTIFICATION_ID, buildNotification(current))
         } catch (_: SecurityException) {
-            // Foreground audio remains available even when notifications are denied.
+            // Audio remains available when notifications are denied.
             return
         }
-        if (state?.speakerName != null) {
-            val task = Runnable {
-                updateNotification(state.copy(speakerName = null, speakerExpiresAt = null, speakerPortrait = null, speakerEnergy = null,
-                    activityKind = state.activityKind.takeIf { state.phase == "yourTurn" }))
-            }
-            speakerExpiry = task
-            handler.postDelayed(task, ((state.speakerExpiresAt ?: 0) - System.currentTimeMillis()).coerceAtLeast(0))
-        }
-        state?.deadline?.let { deadline ->
-            val task = Runnable {
-                // A suspended Flutter process cannot keep an expired invite
-                // actionable. Downgrade to a neutral return-to-room surface.
-                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null, speakerName = null, speakerExpiresAt = null, speakerPortrait = null, speakerEnergy = null, activityKind = null))
-            }
+        // One standard Handler callback tracks whichever boundary is first.
+        // The system chronometer renders the countdown; no per-second timer.
+        current?.nextExpiry()?.let { deadline ->
+            val task = Runnable { updateNotification(current) }
             expiry = task
             handler.postDelayed(task, (deadline - System.currentTimeMillis()).coerceAtLeast(0))
         }
@@ -310,8 +303,6 @@ class RoomPlaybackService : Service() {
     override fun onDestroy() {
         expiry?.let(handler::removeCallbacks)
         expiry = null
-        speakerExpiry?.let(handler::removeCallbacks)
-        speakerExpiry = null
         if (instance === this) instance = null
         pending?.error("room_audio_unavailable", null, null)
         pending = null

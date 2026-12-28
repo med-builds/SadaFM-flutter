@@ -4,4 +4,7 @@
   <color name="room_activity_coral">#FFB49F</color>
   <color name="room_activity_iris">#D1BFFF</color>
   <color name="room_activity_neutral">#B0C7CA</color>
+  <color name="room_activity_rose">#F8B3D0</color>
+  <color name="room_activity_periwinkle">#BAC6FF</color>
+  <color name="room_activity_amber">#FBC566</color>
 </resources>

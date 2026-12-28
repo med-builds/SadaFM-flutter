@@ -104,7 +104,10 @@ final liveRouterProvider = Provider((ref) {
               resumeOnly:
                   s.uri.queryParameters['resume'] == '1' ||
                   s.extra is _RoomEntry,
-              openActivity: s.extra == _RoomEntry.resumeActivity,
+              openActivity:
+                  s.extra == _RoomEntry.resumeActivity ||
+                  s.extra == _RoomEntry.resumePoll,
+              openPoll: s.extra == _RoomEntry.resumePoll,
             ),
           ),
           GoRoute(
@@ -112,7 +115,13 @@ final liveRouterProvider = Provider((ref) {
             builder: (c, s) => _LiveActivityEntry(
               token: s.uri.queryParameters['session'],
               leave: s.uri.queryParameters['action'] == 'leave',
-              openActivity: s.uri.queryParameters['action'] == 'turn',
+              openActivity: const {
+                'turn',
+                'activity',
+              }.contains(s.uri.queryParameters['action']),
+              requestedKind: s.uri.queryParameters['action'] == 'activity'
+                  ? s.uri.queryParameters['kind'] ?? ''
+                  : null,
               key: ValueKey(s.uri),
             ),
           ),
@@ -162,7 +171,7 @@ final liveRouterProvider = Provider((ref) {
   return router;
 });
 
-enum _RoomEntry { resumeOnly, resumeActivity }
+enum _RoomEntry { resumeOnly, resumeActivity, resumePoll }
 
 /// An expired or externally constructed URL can never join, unmute or end a
 /// room. The session token resolves only against the currently owned audio.
@@ -171,9 +180,10 @@ class _LiveActivityEntry extends ConsumerStatefulWidget {
     required this.token,
     required this.leave,
     required this.openActivity,
+    this.requestedKind,
     super.key,
   });
-  final String? token;
+  final String? token, requestedKind;
   final bool leave, openActivity;
   @override
   ConsumerState<_LiveActivityEntry> createState() => _LiveActivityEntryState();
@@ -215,13 +225,24 @@ class _LiveActivityEntryState extends ConsumerState<_LiveActivityEntry> {
     }
     if (!mounted) return;
     if (activeId() == id) {
+      final status = voice.roomLiveActivityStatus;
+      // Old turn links keep their original behavior. Typed links can only
+      // focus the same currently confirmed actionable kind, never mutate it.
+      final matches =
+          widget.openActivity &&
+          status != null &&
+          (widget.requestedKind == null
+              ? status.phase == RoomLiveActivityPhase.yourTurn
+              : (status.phase == RoomLiveActivityPhase.yourTurn ||
+                        status.phase ==
+                            RoomLiveActivityPhase.activityResponse) &&
+                    status.activityKind?.name == widget.requestedKind);
       context.go(
         '/room/${Uri.encodeComponent(id)}?resume=1',
-        extra:
-            widget.openActivity &&
-                voice.roomLiveActivityStatus?.phase ==
-                    RoomLiveActivityPhase.yourTurn
-            ? _RoomEntry.resumeActivity
+        extra: matches
+            ? status.activityKind == RoomLiveActivityKind.poll
+                  ? _RoomEntry.resumePoll
+                  : _RoomEntry.resumeActivity
             : _RoomEntry.resumeOnly,
       );
     } else {

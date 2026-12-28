@@ -38,6 +38,7 @@ class _Voice extends LiveVoice {
   _Voice(super.api);
   int joins = 0;
   bool active = false;
+  RoomLiveActivityKind? responseKind;
   @override
   bool get connected => active;
   @override
@@ -48,7 +49,10 @@ class _Voice extends LiveVoice {
           listener: false,
           microphoneOn: false,
           nowMillis: 1000,
-          yourTurn: true,
+          yourTurn: responseKind == null,
+          response: responseKind == null
+              ? null
+              : (kind: responseKind!, deadline: 5000, startedAt: 500),
         )
       : null;
   @override
@@ -112,83 +116,113 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a current turn opens the game in a resume-only route', (
-    tester,
-  ) async {
-    final api = ApiClient(
-      origin: Uri.https('service.test'),
-      client: MockClient((request) async => http.Response('{}', 404)),
-      accessToken: () async => 'fixture',
-    );
-    final voice = _Voice(RoomApi(api))
-      ..active = true
-      ..roomId = 'room';
-    final writes = <Map>[];
-    final activity = RoomLiveActivityBridge(
-      enabled: true,
-      send: (method, args) async {
-        if (method == 'sync') writes.add(args! as Map);
-      },
-    );
-    addTearDown(activity.dispose);
-    activity.sync(voice, 'room', voice.roomLiveActivityStatus, refresh: () {});
-    await tester.pump();
-    await activity.settled;
-    final token = writes.single['token'];
-    addTearDown(voice.dispose);
-    final container = ProviderContainer(
-      overrides: [
-        configurationProvider.overrideWithValue(
-          const MobileConfiguration(
-            'auth.test',
-            'fixture',
-            'https://service.test',
-            'https://service.test',
-            'https://rooms.test',
+  for (final (name, kind, action, expectedActivity, expectedPoll) in [
+    ('current turn', null, 'turn', true, false),
+    (
+      'current poll response',
+      RoomLiveActivityKind.poll,
+      'activity&kind=poll',
+      true,
+      true,
+    ),
+    (
+      'current quiz response',
+      RoomLiveActivityKind.quiz,
+      'activity&kind=quiz',
+      true,
+      false,
+    ),
+    (
+      'stale other activity',
+      RoomLiveActivityKind.quiz,
+      'activity&kind=poll',
+      false,
+      false,
+    ),
+  ]) {
+    testWidgets('$name uses the safe resume-only route', (tester) async {
+      final api = ApiClient(
+        origin: Uri.https('service.test'),
+        client: MockClient((request) async => http.Response('{}', 404)),
+        accessToken: () async => 'fixture',
+      );
+      final voice = _Voice(RoomApi(api))
+        ..active = true
+        ..responseKind = kind
+        ..roomId = 'room';
+      final writes = <Map>[];
+      final activity = RoomLiveActivityBridge(
+        enabled: true,
+        send: (method, args) async {
+          if (method == 'sync') writes.add(args! as Map);
+        },
+      );
+      addTearDown(activity.dispose);
+      activity.sync(
+        voice,
+        'room',
+        voice.roomLiveActivityStatus,
+        refresh: () {},
+      );
+      await tester.pump();
+      await activity.settled;
+      final token = writes.single['token'];
+      addTearDown(voice.dispose);
+      final container = ProviderContainer(
+        overrides: [
+          configurationProvider.overrideWithValue(
+            const MobileConfiguration(
+              'auth.test',
+              'fixture',
+              'https://service.test',
+              'https://service.test',
+              'https://rooms.test',
+            ),
+          ),
+          sessionProvider.overrideWith(_Session.new),
+          memberProfileProvider.overrideWith(_Viewer.new),
+          userClientProvider.overrideWithValue(api),
+          roomClientProvider.overrideWithValue(api),
+          liveVoiceProvider.overrideWithValue(voice),
+          roomLiveActivityProvider.overrideWithValue(activity),
+          inboxEventsProvider.overrideWith((_) => const Stream.empty()),
+          unreadCountProvider.overrideWith((_) async => 0),
+          dmUnreadProvider.overrideWith((_) async => 0),
+          liveDirectoryProvider.overrideWith((_, _) => const Stream.empty()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final router = container.read(liveRouterProvider);
+      router.go('sadafm-live://room/active-room?session=$token&action=$action');
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            routerConfig: router,
+            theme: SadaTheme.light,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
           ),
         ),
-        sessionProvider.overrideWith(_Session.new),
-        memberProfileProvider.overrideWith(_Viewer.new),
-        userClientProvider.overrideWithValue(api),
-        roomClientProvider.overrideWithValue(api),
-        liveVoiceProvider.overrideWithValue(voice),
-        roomLiveActivityProvider.overrideWithValue(activity),
-        inboxEventsProvider.overrideWith((_) => const Stream.empty()),
-        unreadCountProvider.overrideWith((_) async => 0),
-        dmUnreadProvider.overrideWith((_) async => 0),
-        liveDirectoryProvider.overrideWith((_, _) => const Stream.empty()),
-      ],
-    );
-    addTearDown(container.dispose);
-    final router = container.read(liveRouterProvider);
-    router.go('sadafm-live://room/active-room?session=$token&action=turn');
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          routerConfig: router,
-          theme: SadaTheme.light,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump();
-    expect(router.routeInformationProvider.value.uri.path, '/room/room');
-    expect(
-      router.routeInformationProvider.value.uri.queryParameters['resume'],
-      '1',
-    );
-    expect(voice.joins, 0);
-    expect(voice.roomId, 'room');
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump();
-    final screen = tester.widget<LiveRoomScreen>(find.byType(LiveRoomScreen));
-    expect(screen.resumeOnly, isTrue);
-    expect(screen.openActivity, isTrue);
-    await tester.pumpWidget(const SizedBox.shrink());
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      expect(router.routeInformationProvider.value.uri.path, '/room/room');
+      expect(
+        router.routeInformationProvider.value.uri.queryParameters['resume'],
+        '1',
+      );
+      expect(voice.joins, 0);
+      expect(voice.roomId, 'room');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+      final screen = tester.widget<LiveRoomScreen>(find.byType(LiveRoomScreen));
+      expect(screen.resumeOnly, isTrue);
+      expect(screen.openActivity, expectedActivity);
+      expect(screen.openPoll, expectedPoll);
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

@@ -30,3 +30,7 @@
 "Poll" = "Sondage";
 "Live" = "En direct";
 "Stage mic" = "Micro sur scène";
+
+"Answer" = "Répondre";
+"Guess" = "Deviner";
+"Vote" = "Voter";

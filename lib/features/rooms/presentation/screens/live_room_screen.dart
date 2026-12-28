@@ -50,10 +50,11 @@ class LiveRoomScreen extends ConsumerStatefulWidget {
     this.id, {
     this.resumeOnly = false,
     this.openActivity = false,
+    this.openPoll = false,
     super.key,
   });
   final String id;
-  final bool resumeOnly, openActivity;
+  final bool resumeOnly, openActivity, openPoll;
 
   @override
   ConsumerState<LiveRoomScreen> createState() => _LiveRoomScreenState();
@@ -254,7 +255,8 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
       _reactionsOpen = false;
       _activityInputKey = null;
       _offeredStoryTurn = null;
-    } else if (widget.openActivity && !oldWidget.openActivity) {
+    } else if (widget.openActivity &&
+        (!oldWidget.openActivity || widget.openPoll != oldWidget.openPoll)) {
       _focus = LiveRoomFocus.activity;
     }
   }
@@ -1348,6 +1350,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: Space.sm),
                 child: LiveRoomMainContent(
+                  initialPoll: widget.openActivity ? widget.openPoll : null,
                   key: ValueKey(room.room.id),
                   voice: voice,
                   room: room,

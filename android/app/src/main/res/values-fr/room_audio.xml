@@ -31,4 +31,7 @@
     <string name="room_activity_game_twotruths">Deux vérités</string>
     <string name="room_activity_game_storychain">Histoire collective</string>
     <string name="room_activity_game_poll">Sondage</string>
+    <string name="room_activity_answer">Répondre</string>
+    <string name="room_activity_guess">Deviner</string>
+    <string name="room_activity_vote">Voter</string>
 </resources>

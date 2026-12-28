@@ -30,3 +30,7 @@
 "Poll" = "Poll";
 "Live" = "Live";
 "Stage mic" = "Stage mic";
+
+"Answer" = "Answer";
+"Guess" = "Guess";
+"Vote" = "Vote";

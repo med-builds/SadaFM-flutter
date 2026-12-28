@@ -50,18 +50,13 @@ Future<Uint8List?> loadRoomActivityPortrait(String value, Uri? origin) async {
     if (info == null) return null;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    final photo = info.image;
-    final source =
-        Offset.zero & Size(photo.width.toDouble(), photo.height.toDouble());
-    final crop = Alignment.center.inscribe(
-      applyBoxFit(BoxFit.cover, source.size, const Size.square(96)).source,
-      source,
-    );
-    canvas.drawImageRect(
-      photo,
-      crop,
-      const Rect.fromLTWH(0, 0, 96, 96),
-      Paint()..filterQuality = FilterQuality.medium,
+    // Flutter owns BoxFit/center alignment, filtering and scaling.
+    paintImage(
+      canvas: canvas,
+      rect: const Rect.fromLTWH(0, 0, 96, 96),
+      image: info.image,
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.medium,
     );
     final picture = recorder.endRecording();
     try {

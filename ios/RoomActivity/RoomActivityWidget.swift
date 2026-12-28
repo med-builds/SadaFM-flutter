@@ -6,13 +6,16 @@ import WidgetKit
 /// Native semantic roles mirrored from SadaTheme's Ocean & Coral color pairs.
 /// The OS owns the surrounding surface, contrast, layout and presentation.
 private enum RoomActivityTone {
-  case ocean, coral, iris, neutral
+  case ocean, coral, iris, rose, periwinkle, amber, neutral
 
   func ink(dark: Bool) -> Color {
     switch self {
     case .ocean: return color(dark ? 0x9aeaf5 : 0x005c66)
     case .coral: return color(dark ? 0xffb49f : 0xb54e3e)
     case .iris: return color(dark ? 0xd1bfff : 0x65549b)
+    case .rose: return color(dark ? 0xf8b3d0 : 0x934264)
+    case .periwinkle: return color(dark ? 0xbac6ff : 0x485ba3)
+    case .amber: return color(dark ? 0xfbc566 : 0x795400)
     case .neutral: return .secondary
     }
   }
@@ -22,6 +25,9 @@ private enum RoomActivityTone {
     case .ocean: return color(dark ? 0x16434b : 0xd3f4f6)
     case .coral: return color(dark ? 0x66382e : 0xffe1d9)
     case .iris: return color(dark ? 0x413563 : 0xeeeaff)
+    case .rose: return color(dark ? 0x68304a : 0xffdae8)
+    case .periwinkle: return color(dark ? 0x344682 : 0xdee4ff)
+    case .amber: return color(dark ? 0x5b4000 : 0xffe1a5)
     case .neutral: return .secondary.opacity(0.12)
     }
   }
@@ -31,6 +37,9 @@ private enum RoomActivityTone {
     case .ocean: return color(dark ? 0xc0f1f6 : 0x004850)
     case .coral: return color(dark ? 0xffd9ce : 0x84342b)
     case .iris: return color(dark ? 0xf1e8ff : 0x4f387c)
+    case .rose: return color(dark ? 0xffdae8 : 0x42192d)
+    case .periwinkle: return color(dark ? 0xdee4ff : 0x17285f)
+    case .amber: return color(dark ? 0xffe1a5 : 0x3a2a00)
     case .neutral: return .primary
     }
   }
@@ -42,9 +51,60 @@ private enum RoomActivityTone {
   }
 }
 
+/// Typed, local presentation metadata mirrors the app's SadaAccent mapping.
+private enum RoomActivityGame: String {
+  case quiz, wordClue, hotSeat, twoTruths, storyChain, poll
+
+  var label: LocalizedStringKey {
+    switch self {
+    case .quiz: return "Quick quiz"
+    case .wordClue: return "Word clue"
+    case .hotSeat: return "Hot seat"
+    case .twoTruths: return "Two Truths"
+    case .storyChain: return "Story Chain"
+    case .poll: return "Poll"
+    }
+  }
+
+  var symbol: String {
+    switch self {
+    case .quiz: return "bolt.fill"
+    case .wordClue: return "character.bubble.fill"
+    case .hotSeat: return "flame.fill"
+    case .twoTruths: return "theatermasks.fill"
+    case .storyChain: return "book.fill"
+    case .poll: return "chart.bar.fill"
+    }
+  }
+
+  var tone: RoomActivityTone {
+    switch self {
+    case .quiz: return .iris
+    case .wordClue: return .ocean
+    case .hotSeat: return .coral
+    case .twoTruths: return .rose
+    case .storyChain: return .periwinkle
+    case .poll: return .amber
+    }
+  }
+
+  var responseAction: LocalizedStringKey {
+    switch self {
+    case .poll: return "Vote"
+    case .wordClue: return "Guess"
+    case .quiz, .twoTruths: return "Answer"
+    case .hotSeat, .storyChain: return "Play now"
+    }
+  }
+}
+
 private struct RoomActivityPresentation {
   let phase: RoomActivityAttributes.ContentState.Phase
   let stale: Bool
+  var kind: String? = nil
+  var game: RoomActivityGame? { kind.flatMap(RoomActivityGame.init(rawValue:)) }
+
+  var actionable: Bool { !stale && (phase == .yourTurn || phase == .activityResponse) }
 
   func hasSpeaker(_ state: RoomActivityAttributes.ContentState) -> Bool {
     !stale && phase != .ended && phase != .reconnecting && state.speakerName != nil
@@ -61,8 +121,26 @@ private struct RoomActivityPresentation {
     case .stageInvite: return "Speaking invitation"
     case .microMic: return "Micro-Mic"
     case .yourTurn: return "Your turn"
+    case .activityResponse: return responseAction
     case .ended: return "Room ended"
     }
+  }
+
+  var responseAction: LocalizedStringKey { game?.responseAction ?? "Open room" }
+
+  var primaryAction: LocalizedStringKey {
+    if stale { return "Open room" }
+    switch phase {
+    case .stageInvite: return "View invitation"
+    case .microMic: return "Return to stage"
+    case .yourTurn: return "Play now"
+    case .activityResponse: return responseAction
+    default: return "Open room"
+    }
+  }
+
+  var actionTone: RoomActivityTone {
+    stale || phase == .reconnecting || phase == .ended ? .ocean : tone
   }
 
   var symbol: String {
@@ -75,7 +153,7 @@ private struct RoomActivityPresentation {
     case .reconnecting: return "arrow.triangle.2.circlepath"
     case .stageInvite: return "hand.raised.fill"
     case .microMic: return "timer"
-    case .yourTurn: return "gamecontroller.fill"
+    case .yourTurn, .activityResponse: return game?.symbol ?? "gamecontroller.fill"
     case .ended: return "checkmark"
     }
   }
@@ -84,7 +162,7 @@ private struct RoomActivityPresentation {
     if stale || phase == .ended { return .neutral }
     switch phase {
     case .stageInvite, .microMic: return .coral
-    case .yourTurn: return .iris
+    case .yourTurn, .activityResponse: return game?.tone ?? .iris
     case .reconnecting: return .neutral
     default: return .ocean
     }
@@ -95,10 +173,12 @@ private struct RoomActivityPresentation {
 struct RoomActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: RoomActivityAttributes.self) { context in
+      let presentation = RoomActivityPresentation(phase: context.state.phase, stale: context.isStale, kind: context.state.activityKind)
       RoomActivityLockCard(context: context)
-        .widgetURL(context.state.phase == .ended ? nil : context.attributes.url())
+        .widgetURL(context.state.phase == .ended ? nil :
+          context.attributes.url(turn: presentation.actionable, kind: context.state.activityKind))
     } dynamicIsland: { context in
-      let presentation = RoomActivityPresentation(phase: context.state.phase, stale: context.isStale)
+      let presentation = RoomActivityPresentation(phase: context.state.phase, stale: context.isStale, kind: context.state.activityKind)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           if presentation.hasSpeaker(context.state) {
@@ -140,6 +220,12 @@ struct RoomActivityWidget: Widget {
           }
           .frame(maxWidth: 48)
           .foregroundStyle(presentation.tone.ink(dark: true))
+        } else if presentation.actionable {
+          Text(presentation.phase == .yourTurn ? "Your turn" : presentation.responseAction)
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .frame(maxWidth: 64)
+            .foregroundStyle(presentation.tone.ink(dark: true))
         } else if let name = context.state.speakerName {
           ViewThatFits(in: .horizontal) {
             HStack(spacing: 3) {
@@ -168,7 +254,8 @@ struct RoomActivityWidget: Widget {
         }
       }
       .keylineTint(presentation.tone.ink(dark: true))
-      .widgetURL(context.state.phase == .ended ? nil : context.attributes.url())
+      .widgetURL(context.state.phase == .ended ? nil :
+        context.attributes.url(turn: presentation.actionable, kind: context.state.activityKind))
     }
   }
 }
@@ -253,7 +340,7 @@ private struct RoomActivitySpeakerPortrait: View {
     if !context.isStale, context.state.phase != .ended,
        context.state.phase != .reconnecting, let name = context.state.speakerName {
       let dark = island || scheme == .dark
-      let tone = RoomActivityPresentation(phase: context.state.phase, stale: false).tone
+      let tone = RoomActivityPresentation(phase: context.state.phase, stale: false, kind: context.state.activityKind).tone
       let ink = contrast == .increased || dimmed ? Color.primary : tone.ink(dark: dark)
       let energy = reduceMotion || dimmed ? 2 : context.state.speakerEnergy ?? 2
       ZStack(alignment: .bottom) {
@@ -309,7 +396,7 @@ private struct RoomActivityLockCard: View {
   @Environment(\.isLuminanceReduced) private var dimmed
 
   var body: some View {
-    let presentation = RoomActivityPresentation(phase: context.state.phase, stale: context.isStale)
+    let presentation = RoomActivityPresentation(phase: context.state.phase, stale: context.isStale, kind: context.state.activityKind)
     let dark = colorScheme == .dark
     let toned = contrast != .increased && !dimmed
     VStack(alignment: .leading, spacing: 6) {
@@ -363,25 +450,26 @@ private struct RoomActivityMark: View {
     let dark = island || colorScheme == .dark
     let strongContrast = contrast == .increased || dimmed
     let voiceState = presentation.phase == .speaking || presentation.phase == .muted
-    Image(systemName: brandForVoice && voiceState && !presentation.stale
-          ? "waveform" : presentation.symbol)
-      .font(.system(size: island ? 15 : 20, weight: .semibold))
-      .foregroundStyle(strongContrast ? Color.primary :
-        island ? presentation.tone.ink(dark: dark) : presentation.tone.onContainer(dark: dark))
+    let symbol = brandForVoice && voiceState && !presentation.stale
+      ? "waveform" : presentation.symbol
+    Group {
+      if presentation.actionable && !island {
+        Image(systemName: symbol)
+          .font(.system(size: 25, weight: .semibold))
+          .foregroundStyle(strongContrast ? Color.primary : dark ? Color.black : Color.white)
+          .frame(width: 48, height: 48)
+          .background(strongContrast ? Color.secondary.opacity(0.12) :
+            presentation.tone.ink(dark: dark),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+      } else {
+        Image(systemName: symbol)
+          .font(.system(size: island ? 15 : 20, weight: .semibold))
+          .foregroundStyle(strongContrast ? Color.primary :
+            island ? presentation.tone.ink(dark: dark) : presentation.tone.onContainer(dark: dark))
+      }
+    }
       .accessibilityLabel(Text(presentation.label))
       .accessibilityHidden(!island)
-  }
-}
-
-private func activityKindLabel(_ kind: String?) -> LocalizedStringKey? {
-  switch kind {
-  case "quiz": return "Quick quiz"
-  case "wordClue": return "Word clue"
-  case "hotSeat": return "Hot seat"
-  case "twoTruths": return "Two Truths"
-  case "storyChain": return "Story Chain"
-  case "poll": return "Poll"
-  default: return nil
   }
 }
 
@@ -399,7 +487,7 @@ private struct RoomActivityHeading: View {
     let custom = contrast != .increased && !dimmed
     let speaker = presentation.hasSpeaker(context.state) ? context.state.speakerName : nil
     let game = !context.isStale && context.state.phase != .ended
-      ? activityKindLabel(context.state.activityKind) : nil
+      ? presentation.game?.label : nil
     let voice = context.state.phase == .listening || context.state.phase == .muted ||
       context.state.phase == .speaking
     VStack(alignment: .leading, spacing: 3) {
@@ -425,20 +513,20 @@ private struct RoomActivityHeading: View {
                       in: Capsule())
           .privacySensitive()
       } else {
-        Text(context.state.phase == .yourTurn ? game ?? presentation.label : presentation.label)
+        Text(presentation.actionable ? game ?? presentation.label : presentation.label)
           .font(.headline.weight(.bold))
           .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
           .lineLimit(2)
           .accessibilityHint(context.state.phase == .yourTurn ? Text("Your turn") : Text(""))
-          .privacySensitive(context.state.phase == .yourTurn && game != nil)
+          .privacySensitive(presentation.actionable && game != nil)
         if let name = speaker {
           ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
               if context.state.phase == .yourTurn, game != nil {
                 Text("Your turn")
                 Text("·")
-                Image(systemName: "waveform")
               }
+              if presentation.actionable { Image(systemName: "waveform") }
               Text(verbatim: name)
             }
             Text(verbatim: name)
@@ -498,7 +586,7 @@ private struct RoomActivityStatusAccessory: View {
     let now = Date()
     if !context.isStale && context.state.phase != .ended && context.state.phase != .reconnecting {
       if let deadline = context.state.deadline, deadline > now {
-        let tone = RoomActivityPresentation(phase: context.state.phase, stale: false).tone
+        let tone = RoomActivityPresentation(phase: context.state.phase, stale: false, kind: context.state.activityKind).tone
         let dark = island || colorScheme == .dark
         VStack(alignment: .trailing, spacing: 3) {
           Text(timerInterval: now...deadline, countsDown: true)
@@ -515,7 +603,7 @@ private struct RoomActivityStatusAccessory: View {
           }
         }
       } else {
-        let tone = RoomActivityPresentation(phase: context.state.phase, stale: context.isStale).tone
+        let tone = RoomActivityPresentation(phase: context.state.phase, stale: context.isStale, kind: context.state.activityKind).tone
         let ink = contrast == .increased || dimmed ? Color.primary :
           tone.ink(dark: island || colorScheme == .dark)
         VStack(alignment: .trailing, spacing: 3) {
@@ -547,7 +635,7 @@ private struct RoomActivityProgress: View {
     if !context.isStale, context.state.phase != .ended,
        let start = context.state.timerStartedAt, let deadline = context.state.deadline,
        start < deadline, deadline > Date() {
-      let tone = RoomActivityPresentation(phase: context.state.phase, stale: false).tone
+      let tone = RoomActivityPresentation(phase: context.state.phase, stale: false, kind: context.state.activityKind).tone
       let dark = island || colorScheme == .dark
       ProgressView(timerInterval: start...deadline, countsDown: true) {
         EmptyView()
@@ -572,35 +660,17 @@ private struct RoomActivityActions: View {
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isLuminanceReduced) private var dimmed
 
-  private var actionLabel: LocalizedStringKey {
-    if presentation.stale { return "Open room" }
-    switch presentation.phase {
-    case .stageInvite: return "View invitation"
-    case .microMic: return "Return to stage"
-    case .yourTurn: return "Play now"
-    default: return "Open room"
-    }
-  }
-
-  private var actionTone: RoomActivityTone {
-    if presentation.stale { return .ocean }
-    switch presentation.phase {
-    case .stageInvite, .microMic: return .coral
-    case .yourTurn: return .iris
-    default: return .ocean
-    }
-  }
-
   private var primary: some View {
     let dark = island || colorScheme == .dark
     let custom = contrast != .increased && !dimmed
     return Link(destination: context.attributes.url(
-      turn: presentation.phase == .yourTurn && !presentation.stale)) {
-      Label(actionLabel, systemImage: "arrow.up.forward")
+      turn: presentation.actionable,
+      kind: presentation.actionable ? context.state.activityKind : nil)) {
+      Label(presentation.primaryAction, systemImage: "arrow.up.forward")
         .frame(minHeight: 44)
         .padding(.horizontal, 14)
         .foregroundStyle(custom ? (dark ? Color.black : Color.white) : Color.primary)
-        .background(custom ? actionTone.ink(dark: dark) : Color.secondary.opacity(0.12),
+        .background(custom ? presentation.actionTone.ink(dark: dark) : Color.secondary.opacity(0.12),
                     in: Capsule())
     }
     .buttonStyle(.plain)
@@ -613,8 +683,8 @@ private struct RoomActivityActions: View {
       Image(systemName: "rectangle.portrait.and.arrow.right")
         .font(.body.weight(.medium))
         .frame(width: 44, height: 44)
-        .foregroundStyle(custom ? actionTone.ink(dark: dark) : Color.primary)
-        .background(custom ? actionTone.ink(dark: dark).opacity(0.13) : Color.secondary.opacity(0.12),
+        .foregroundStyle(custom ? presentation.actionTone.ink(dark: dark) : Color.primary)
+        .background(custom ? presentation.actionTone.ink(dark: dark).opacity(0.13) : Color.secondary.opacity(0.12),
                     in: Circle())
         .accessibilityLabel("Leave room")
     }
