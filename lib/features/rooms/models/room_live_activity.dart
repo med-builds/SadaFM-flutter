@@ -1,5 +1,5 @@
 /// Only presentation state from the active, authenticated audio session.
-/// Only aggregate room context and a confirmed speaking display name may
+/// Only aggregate room context and a confirmed speaking identity may
 /// supplement the status. Room IDs, user IDs, messages and prompts stay private.
 enum RoomLiveActivityPhase {
   listening,
@@ -20,6 +20,7 @@ typedef RoomLiveActivityStatus = ({
   String? language,
   int? participantCount,
   String? speakerName,
+  String? speakerAvatar,
 });
 
 final _activityLanguageCode = RegExp(r'^[a-z]{2,3}$');
@@ -40,6 +41,7 @@ RoomLiveActivityStatus selectRoomLiveActivity({
   String? language,
   int? participantCount,
   String? speakerName,
+  String? speakerAvatar,
 }) {
   int? future(int? value) => value != null && value > nowMillis ? value : null;
   final invite = future(inviteDeadline);
@@ -102,6 +104,10 @@ RoomLiveActivityStatus selectRoomLiveActivity({
         ? participantCount
         : null,
     speakerName: fresh && !reconnecting ? _safeSpeakerName(speakerName) : null,
+    speakerAvatar:
+        fresh && !reconnecting && _safeSpeakerName(speakerName) != null
+        ? speakerAvatar
+        : null,
     deadlineMillis: deadline,
   );
 }

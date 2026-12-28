@@ -54,6 +54,7 @@ final liveVoiceProvider = Provider.autoDispose((ref) {
       session.roomId,
       session.roomLiveActivityStatus,
       remoteApi: session.api,
+      imageOrigin: Uri.tryParse(ref.read(configurationProvider).userOrigin),
       confirmedFcmToken: session.localRoomUserId == null
           ? null
           : push?.confirmedIosToken(session.localRoomUserId!),
@@ -215,7 +216,7 @@ class LiveVoice extends ChangeNotifier {
     });
   }
 
-  String? _confirmedSpeakingName(JoinedRoom current, lk.Room media) {
+  RoomSpeaker? _confirmedSpeaker(JoinedRoom current, lk.Room media) {
     if (!fresh || !connected) {
       _activitySpeakerId = null;
       return null;
@@ -241,7 +242,7 @@ class LiveVoice extends ChangeNotifier {
     if (!active.contains(_activitySpeakerId)) {
       _activitySpeakerId = active.firstOrNull;
     }
-    return roster[_activitySpeakerId]?.name;
+    return roster[_activitySpeakerId];
   }
 
   (String, String)? _pacedActivity;
@@ -339,6 +340,7 @@ class LiveVoice extends ChangeNotifier {
     final turn =
         liveGameAttention(current, local.identity) ==
         ActivityAttention.personalTurn;
+    final speaker = _confirmedSpeaker(current, _media!);
     return selectRoomLiveActivity(
       fresh: fresh,
       reconnecting: reconnecting,
@@ -360,7 +362,8 @@ class LiveVoice extends ChangeNotifier {
           : null,
       language: current.room.language,
       participantCount: current.room.count,
-      speakerName: _confirmedSpeakingName(current, _media!),
+      speakerName: speaker?.name,
+      speakerAvatar: speaker?.avatarUrl,
     );
   }
 

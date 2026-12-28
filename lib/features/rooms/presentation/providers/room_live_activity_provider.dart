@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sadafm_mobile/features/rooms/models/room_live_activity.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/room_live_activity_registration.dart';
+import 'package:sadafm_mobile/features/rooms/presentation/providers/room_activity_portrait.dart';
 
 final roomLiveActivityProvider = Provider((ref) {
   final bridge = RoomLiveActivityBridge(
@@ -27,7 +28,9 @@ class RoomLiveActivityBridge {
     required this.enabled,
     this.remoteEnabled = false,
     Future<void> Function(String, Object?)? send,
-  }) : _send = send ?? _nativeSend {
+    Future<Uint8List?> Function(String, Uri?)? loadPortrait,
+  }) : _send = send ?? _nativeSend,
+       _loadPortrait = loadPortrait ?? loadRoomActivityPortrait {
     if (remoteEnabled) _channel.setMethodCallHandler(_nativeEvent);
   }
 
@@ -45,6 +48,10 @@ class RoomLiveActivityBridge {
   }
 
   final Future<void> Function(String, Object?) _send;
+  final Future<Uint8List?> Function(String, Uri?) _loadPortrait;
+  final _portraits = <String, Uint8List?>{};
+  final _loading = <String>{};
+  Uri? _imageOrigin;
   static const _channel = MethodChannel('sadafm/room_live_activity');
 
   static Future<void> _nativeSend(String method, Object? args) =>
@@ -72,6 +79,7 @@ class RoomLiveActivityBridge {
     RoomLiveActivityStatus? status, {
     required void Function() refresh,
     RoomApi? remoteApi,
+    Uri? imageOrigin,
     String? confirmedFcmToken,
   }) {
     if (!enabled || _disposed) return;
@@ -83,6 +91,8 @@ class RoomLiveActivityBridge {
     final sameSession =
         identical(owner, _owner) && roomId == _roomId && _token != null;
     if (!sameSession) {
+      _portraits.clear();
+      _loading.clear();
       _owner = owner;
       _roomId = roomId;
       final random = Random.secure();
@@ -92,6 +102,7 @@ class RoomLiveActivityBridge {
       ).join();
       _startedAt = DateTime.now().millisecondsSinceEpoch;
     }
+    _imageOrigin = imageOrigin;
     final allowedBefore = _remote.canRequestToken;
     if (remoteEnabled) {
       _remote.bind(
@@ -112,7 +123,10 @@ class RoomLiveActivityBridge {
                     ? const Duration(minutes: 10)
                     : const Duration(seconds: 30))
                 .inMilliseconds;
-    if (sameSession && _status == status && !remoteChanged && recent) return;
+    if (sameSession && _status == status && !remoteChanged && recent) {
+      _preparePortrait(status);
+      return;
+    }
     _status = status;
     _lastPublishedAt = now;
     _deadline?.cancel();
@@ -128,6 +142,44 @@ class RoomLiveActivityBridge {
       );
     }
     _publish(status);
+    _preparePortrait(status);
+  }
+
+  void _preparePortrait(RoomLiveActivityStatus status) {
+    final key = status.speakerAvatar;
+    final token = _token;
+    if (key == null ||
+        token == null ||
+        _portraits.containsKey(key) ||
+        _loading.length >= 2 ||
+        !_loading.add(key)) {
+      return;
+    }
+    unawaited(() async {
+      Uint8List? image;
+      try {
+        image = await _loadPortrait(key, _imageOrigin);
+      } catch (_) {
+        /* A missing photo keeps the initials fallback. */
+      }
+      if (_token != token || _disposed) return;
+      _loading.remove(key);
+      if (_portraits.length >= 12) _portraits.remove(_portraits.keys.first);
+      _portraits[key] = image != null && image.length <= 40 * 1024
+          ? image
+          : null;
+      final current = _status;
+      if (current != null &&
+          current.speakerAvatar == key &&
+          _portraits[key] != null &&
+          DateTime.now().millisecondsSinceEpoch - (_lastPublishedAt ?? 0) <
+              30 * 1000) {
+        _publish(current);
+      }
+      if (current != null && current.speakerAvatar != key) {
+        _preparePortrait(current);
+      }
+    }());
   }
 
   void _publish(RoomLiveActivityStatus status) {
@@ -150,6 +202,7 @@ class RoomLiveActivityBridge {
       if (status.participantCount != null)
         'participantCount': status.participantCount,
       if (status.speakerName != null) 'speakerName': status.speakerName,
+      'speakerPortrait': ?_portraits[status.speakerAvatar],
       if (status.speakerName != null)
         'speakerExpiresAt': DateTime.now()
             .add(const Duration(seconds: 45))
@@ -171,6 +224,8 @@ class RoomLiveActivityBridge {
     _deadline?.cancel();
     _speakerRenewal?.cancel();
     _refresh = null;
+    _portraits.clear();
+    _loading.clear();
     _remote.end();
     _owner = null;
     _roomId = null;

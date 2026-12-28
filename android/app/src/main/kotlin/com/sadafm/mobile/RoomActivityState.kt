@@ -1,6 +1,6 @@
 package com.sadafm.mobile
 
-/** One transient display name; no room titles, user IDs, chats or credentials. */
+/** One transient display name and bounded portrait; no room titles, user IDs, chats or credentials. */
 data class RoomActivityState(
     val token: String,
     val startedAt: Long,
@@ -12,6 +12,7 @@ data class RoomActivityState(
     val roleBadge: String?,
     val speakerName: String? = null,
     val speakerExpiresAt: Long? = null,
+    val speakerPortrait: ByteArray? = null,
 ) {
     val label: Int get() = when (phase) {
         "listening" -> R.string.room_activity_listening
@@ -76,7 +77,8 @@ data class RoomActivityState(
                     it.none { c -> c.isISOControl() || c in '\u202a'..'\u202e' ||
                         c in '\u2066'..'\u2069' } }
             return RoomActivityState(token, startedAt, phase, microphoneOn, deadline, language, count, role,
-                speaker, speakerExpiry.takeIf { speaker != null })
+                speaker, speakerExpiry.takeIf { speaker != null },
+                (values["speakerPortrait"] as? ByteArray)?.takeIf { speaker != null && it.size <= 40 * 1024 })
         }
     }
 }

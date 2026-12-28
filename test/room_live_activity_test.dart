@@ -16,6 +16,7 @@ void main() {
     bool yourTurn = false,
     int? turn,
     String? speakerName,
+    String? speakerAvatar,
   }) => selectRoomLiveActivity(
     fresh: fresh,
     reconnecting: reconnecting,
@@ -27,6 +28,7 @@ void main() {
     yourTurn: yourTurn,
     turnDeadline: turn,
     speakerName: speakerName,
+    speakerAvatar: speakerAvatar,
   );
 
   test(
@@ -248,6 +250,89 @@ void main() {
       waiting.complete();
       await bridge.settled;
       expect(writes, ['sync', 'end']);
+    },
+  );
+
+  test('portrait is never exported as a URL; late portraits cannot replace the speaker', () async {
+    final writes = <Map>[];
+    final first = Completer<Uint8List?>();
+    final second = Completer<Uint8List?>();
+    final bridge = RoomLiveActivityBridge(
+      enabled: true,
+      send: (method, args) async {
+        if (method == 'sync') writes.add(args as Map);
+      },
+      loadPortrait: (url, _) => url == 'first' ? first.future : second.future,
+    );
+    addTearDown(bridge.dispose);
+    final owner = Object();
+    void sync(String? name, String? url) => bridge.sync(
+      owner,
+      'room',
+      state(speakerName: name, speakerAvatar: url),
+      refresh: () {},
+    );
+    sync('Amina', 'first');
+    await bridge.settled;
+    sync('Sam', 'second');
+    await bridge.settled;
+    first.complete(Uint8List.fromList([1, 2]));
+    await Future<void>.delayed(Duration.zero);
+    await bridge.settled;
+    expect(writes.last['speakerName'], 'Sam');
+    expect(writes.last.containsKey('speakerPortrait'), isFalse);
+    expect(writes.last.containsKey('speakerAvatar'), isFalse);
+    second.complete(Uint8List.fromList([3, 4]));
+    await Future<void>.delayed(Duration.zero);
+    await bridge.settled;
+    expect(writes.last['speakerPortrait'], [3, 4]);
+    sync(null, null);
+    await bridge.settled;
+    expect(writes.last.containsKey('speakerPortrait'), isFalse);
+    sync('Amina', 'first');
+    await bridge.settled;
+    expect(writes.last['speakerPortrait'], [1, 2]);
+    bridge.end(owner);
+    await bridge.settled;
+    expect(
+      state(
+        fresh: false,
+        speakerName: 'Sam',
+        speakerAvatar: 'second',
+      ).speakerAvatar,
+      isNull,
+    );
+  });
+
+  test(
+    'portrait request from previous session cannot publish to a new room',
+    () async {
+      final pending = Completer<Uint8List?>();
+      final writes = <Map>[];
+      final bridge = RoomLiveActivityBridge(
+        enabled: true,
+        send: (method, args) async {
+          if (method == 'sync') writes.add(args as Map);
+        },
+        loadPortrait: (_, _) => pending.future,
+      );
+      addTearDown(bridge.dispose);
+      final owner = Object();
+      bridge.sync(
+        owner,
+        'old',
+        state(speakerName: 'Amina', speakerAvatar: 'a'),
+        refresh: () {},
+      );
+      await bridge.settled;
+      bridge.sync(owner, 'new', state(speakerName: 'Sam'), refresh: () {});
+      await bridge.settled;
+      pending.complete(Uint8List.fromList([1]));
+      await Future<void>.delayed(Duration.zero);
+      await bridge.settled;
+      expect(writes, hasLength(2));
+      expect(writes.last['speakerName'], 'Sam');
+      expect(writes.last.containsKey('speakerPortrait'), isFalse);
     },
   );
 

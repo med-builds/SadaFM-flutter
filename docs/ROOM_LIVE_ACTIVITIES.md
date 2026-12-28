@@ -21,15 +21,18 @@ terminal delivery is optional and disabled by default.
   a real room event may renew the local stale date after ten minutes.
 - Confirmed aggregate language, participant count and host/moderator role may
   supplement the state, plus the transient display name of a currently confirmed speaking stage
-  participant. No room title, user/account identifiers, profile photo, invitation
+  participant and their existing profile portrait. No room title, user/account identifiers, invitation
   note, game prompt, chat or access token is exported. The name is a private
   preview, not an identifier used for deep links or backend registration. Android redacts
   even the status on private lock screens. English, French and Arabic resources
   use native localization and platform text layout.
 - Ocean marks ongoing voice, Coral marks a speaking invitation or timed seat,
-  and Iris marks a personal game turn. The iOS layout uses one glanceable tonal status surface, a dominant timer,
-  compact return/deep-link and leave controls, and a full-width native progress
-  track only for confirmed start/end intervals. Android retains system-controlled
+  and Iris marks a personal game turn. The iOS layout uses one glanceable tonal
+  surface, a portrait and name as the primary voice content, one filled return
+  action and a separate leave icon. A dominant countdown and native progress
+  track appear only for confirmed time-sensitive tasks; elapsed session time,
+  repeated brand/role labels and aggregate counts do not compete with the face.
+  Quiet room context can appear when no one is speaking. Android retains system-controlled
   notification composition and native countdowns. Reconnecting is neutral.
 
 ## Active speaker attribution
@@ -40,18 +43,27 @@ terminal delivery is optional and disabled by default.
   Keep the selected voice while it remains active during overlapping speech;
   otherwise choose the first currently active, verified stage participant.
 - Coalesce frequent audio events for the system surface (one-second window);
-  no room-wide rebuild or additional network call. Identical state is
+  no room-wide rebuild or additional room API call. Identical state is
   deduplicated; a single 31-second local recheck while a speaker is shown keeps
-  a continuous turn current. The native name expires after 45 seconds if the
+  a continuous turn current. The native name and portrait expire after 45 seconds if the
   process cannot refresh it. Reconnect, departure, mute, silence and leave
-  clear the name; a stale iOS activity retains only the existing neutral status.
+  clear the speaker and portrait; a stale iOS activity retains only the existing neutral status.
 - Lock Screen and expanded Dynamic Island prioritize the live speaker when
-  there is no more urgent task. Compact Island can show a truncated name
-  alongside the indicator; invitation/game deadlines still take priority.
-  Android uses the standard notification title or secondary line. Names are
-  marked privacy-sensitive on iOS and never included in the Android public
-  notification version or short-critical chip label. No new push fields,
-  notification permissions or avatar downloads.
+  there is no more urgent task. A circular portrait with an Ocean speaking ring
+  identifies the active person; the compact/minimal Island uses a small face
+  and a truncated name or countdown. Android uses the native large icon plus
+  the standard title or secondary line, preserving promoted eligibility.
+- Flutter resolves the same HTTPS or bundled stage avatar as the room UI,
+  reusing the image cache, and sends only a cropped 96px PNG over the local
+  channel. At most two loads and twelve session thumbnails are retained.
+  Late responses cannot replace a different speaker or room. The iOS host
+  compresses that image to a JPEG of at most 1,600 bytes, leaving headroom
+  for the 4 KB ActivityKit state limit; the extension has no network access.
+  Missing or unreadable photos fall back to initials on iOS and the standard
+  app icon on Android. No new entitlements or image URL in ActivityKit state.
+- Names/photos are privacy-sensitive on iOS and absent in the Android public
+  notification version and critical chip. No new push fields or permission.
+  The OS may coalesce activity updates; this is not a frame-rate audio meter.
 
 ## Interaction and lifetime
 
@@ -103,6 +115,8 @@ only after integration and signed-device validation. Neither has been deployed.
 
 - [Apple Live Activities HIG](https://developer.apple.com/design/human-interface-guidelines/live-activities):
   one glanceable activity, useful controls, no duplicate alerts.
+- [ActivityKit ContentState size limit](https://developer.apple.com/documentation/activitykit/activityattributes/contentstate):
+  bounded portrait bytes leave margin below the 4 KB maximum.
 - [ActivityKit display and lifecycle](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities):
   SwiftUI extension, native clock, stale date, immediate dismissal.
 - [Android Live Updates](https://developer.android.com/develop/ui/views/notifications/live-update):

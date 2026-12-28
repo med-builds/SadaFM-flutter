@@ -76,11 +76,13 @@ final class RoomActivityCoordinator {
                   expiry <= Date().addingTimeInterval(60) else { return nil }
             return name
           }
+          let portrait = speakerName == nil ? nil : Self.compactPortrait(
+            (values["speakerPortrait"] as? FlutterStandardTypedData)?.data)
           await sync(token: token, startedAt: start, phase: phase,
                      microphoneOn: mic, deadline: deadline, timerStartedAt: timerStart,
                      roleBadge: role, language: language,
                      participantCount: count, speakerName: speakerName, speakerExpiry: speakerExpiry,
-                     allowRemote: values["allowRemote"] as? Bool == true)
+                     speakerPortrait: portrait, allowRemote: values["allowRemote"] as? Bool == true)
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
@@ -101,11 +103,35 @@ final class RoomActivityCoordinator {
     }
   }
 
+  // ActivityKit allows at most 4 KB of dynamic data. A single tiny portrait
+  // leaves headroom for the state, JSON/base64 encoding, and localization.
+  private static func compactPortrait(_ data: Data?) -> Data? {
+    guard let data, data.count <= 40 * 1024, let image = UIImage(data: data),
+          image.size.width == 96, image.size.height == 96 else { return nil }
+    for side in [72.0, 56.0, 40.0] {
+      let format = UIGraphicsImageRendererFormat()
+      format.scale = 1
+      format.opaque = true
+      let size = CGSize(width: CGFloat(side), height: CGFloat(side))
+      let thumbnail = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        UIColor.white.setFill()
+        UIRectFill(CGRect(origin: .zero, size: size))
+        image.draw(in: CGRect(origin: .zero, size: size))
+      }
+      for quality in [0.75, 0.5, 0.32] {
+        if let jpeg = thumbnail.jpegData(compressionQuality: CGFloat(quality)),
+           jpeg.count <= 1_600 { return jpeg }
+      }
+    }
+    return nil
+  }
+
   private func sync(token: String, startedAt: Date,
                     phase: RoomActivityAttributes.ContentState.Phase,
                     microphoneOn: Bool, deadline: Date?, timerStartedAt: Date?,
                     roleBadge: String?, language: String?,
                     participantCount: Int?, speakerName: String?, speakerExpiry: Date?,
+                    speakerPortrait: Data?,
                     allowRemote: Bool) async {
     if lastToken != token { await end() }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -121,7 +147,7 @@ final class RoomActivityCoordinator {
     let state = RoomActivityAttributes.ContentState(
       phase: phase, microphoneOn: microphoneOn, deadline: deadline,
       timerStartedAt: timerStartedAt, roleBadge: roleBadge,
-      language: language, participantCount: participantCount, speakerName: speakerName)
+      language: language, participantCount: participantCount, speakerName: speakerName, speakerPortrait: speakerPortrait)
     let content = ActivityContent(state: state, staleDate: stale)
     if let current = activity {
       guard current.activityState != .dismissed, current.activityState != .ended else {

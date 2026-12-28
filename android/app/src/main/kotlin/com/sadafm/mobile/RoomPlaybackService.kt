@@ -1,5 +1,12 @@
 package com.sadafm.mobile
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -166,16 +173,28 @@ class RoomPlaybackService : Service() {
             }?.let {
                 getString(R.string.room_activity_now_speaking, BidiFormatter.getInstance().unicodeWrap(it))
             }
+            // A standard large icon keeps the OS notification layout and
+            // promotion eligibility; never include it in the public version.
+            if (speaker != null) {
+                state.speakerPortrait?.let { data ->
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+                    if (bounds.outWidth == 96 && bounds.outHeight == 96) {
+                        BitmapFactory.decodeByteArray(data, 0, data.size)?.let { source ->
+                            generic.setLargeIcon(speakingPortrait(source))
+                            source.recycle()
+                        }
+                    }
+                }
+            }
             val voice = state.phase in setOf("listening", "muted", "speaking")
             val context = buildList {
-                if (speaker != null) add(if (voice) label else speaker)
-                if (state.phase in setOf("stageInvite", "microMic", "yourTurn", "reconnecting") ||
-                    (state.phase == "listening" && state.microphoneOn)) add(mic)
-                if (state.phase !in setOf("reconnecting", "refresh")) {
-                    when (state.roleBadge) {
-                        "host" -> add(getString(R.string.room_activity_host))
-                        "moderator" -> add(getString(R.string.room_activity_moderator))
-                    }
+                if (!voice && speaker != null) add(speaker)
+                if (state.phase in setOf("microMic", "yourTurn", "reconnecting")) add(mic)
+                // The speaking face and name are the headline. Show own mic
+                // only where it matters; avoid duplicating the title.
+                if (voice && speaker != null && state.phase != "listening") add(mic)
+                if (speaker == null && voice) {
                     state.language?.let {
                         val locale = Locale.forLanguageTag(it)
                         add(locale.getDisplayLanguage(resources.configuration.locales[0]))
@@ -187,7 +206,7 @@ class RoomPlaybackService : Service() {
             }
             generic.setContentTitle(if (state.phase == "refresh") getString(R.string.room_audio_title)
                 else if (voice && speaker != null) speaker else label)
-            generic.setContentText(context.joinToString(" · ").ifEmpty { getString(R.string.room_audio_open) })
+            generic.setContentText(context.joinToString(" · ").takeIf { it.isNotEmpty() })
             // The OS owns the shape and hierarchy. A semantic accent is
             // allowed; a colorized/custom RemoteViews card is not promoted.
             generic.setColor(getColor(state.accent))
@@ -199,8 +218,6 @@ class RoomPlaybackService : Service() {
             if (deadline != null && deadline > System.currentTimeMillis()) {
                 generic.setWhen(deadline).setShowWhen(true)
                     .setUsesChronometer(true).setChronometerCountDown(true)
-            } else if (state.phase !in setOf("reconnecting", "refresh")) {
-                generic.setWhen(state.startedAt).setShowWhen(true).setUsesChronometer(true)
             }
             // Only a user-initiated ongoing voice session is eligible, never
             // a standalone invitation, chat or game notification. Android 16
@@ -215,6 +232,25 @@ class RoomPlaybackService : Service() {
             }
         }
         return generic.build()
+    }
+
+    private fun speakingPortrait(source: Bitmap): Bitmap {
+        val result = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        shader.setLocalMatrix(Matrix().apply {
+            setScale(86f / source.width, 86f / source.height)
+            postTranslate(5f, 5f)
+        })
+        paint.shader = shader
+        canvas.drawCircle(48f, 48f, 43f, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 4f
+        paint.color = getColor(R.color.room_activity_ocean)
+        canvas.drawCircle(48f, 48f, 46f, paint)
+        return result
     }
 
     private fun updateNotification(state: RoomActivityState?) {
@@ -235,7 +271,7 @@ class RoomPlaybackService : Service() {
         }
         if (state?.speakerName != null) {
             val task = Runnable {
-                updateNotification(state.copy(speakerName = null, speakerExpiresAt = null))
+                updateNotification(state.copy(speakerName = null, speakerExpiresAt = null, speakerPortrait = null))
             }
             speakerExpiry = task
             handler.postDelayed(task, ((state.speakerExpiresAt ?: 0) - System.currentTimeMillis()).coerceAtLeast(0))
@@ -244,7 +280,7 @@ class RoomPlaybackService : Service() {
             val task = Runnable {
                 // A suspended Flutter process cannot keep an expired invite
                 // actionable. Downgrade to a neutral return-to-room surface.
-                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null, speakerName = null, speakerExpiresAt = null))
+                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null, speakerName = null, speakerExpiresAt = null, speakerPortrait = null))
             }
             expiry = task
             handler.postDelayed(task, (deadline - System.currentTimeMillis()).coerceAtLeast(0))
