@@ -78,11 +78,14 @@ final class RoomActivityCoordinator {
           }
           let portrait = speakerName == nil ? nil : Self.compactPortrait(
             (values["speakerPortrait"] as? FlutterStandardTypedData)?.data)
+          let energy = (values["speakerEnergy"] as? Int).flatMap {
+            speakerName != nil && (1...4).contains($0) ? $0 : nil
+          }
           await sync(token: token, startedAt: start, phase: phase,
                      microphoneOn: mic, deadline: deadline, timerStartedAt: timerStart,
                      roleBadge: role, language: language,
                      participantCount: count, speakerName: speakerName, speakerExpiry: speakerExpiry,
-                     speakerPortrait: portrait, allowRemote: values["allowRemote"] as? Bool == true)
+                     speakerPortrait: portrait, speakerEnergy: energy, allowRemote: values["allowRemote"] as? Bool == true)
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
@@ -131,7 +134,7 @@ final class RoomActivityCoordinator {
                     microphoneOn: Bool, deadline: Date?, timerStartedAt: Date?,
                     roleBadge: String?, language: String?,
                     participantCount: Int?, speakerName: String?, speakerExpiry: Date?,
-                    speakerPortrait: Data?,
+                    speakerPortrait: Data?, speakerEnergy: Int?,
                     allowRemote: Bool) async {
     if lastToken != token { await end() }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -147,7 +150,7 @@ final class RoomActivityCoordinator {
     let state = RoomActivityAttributes.ContentState(
       phase: phase, microphoneOn: microphoneOn, deadline: deadline,
       timerStartedAt: timerStartedAt, roleBadge: roleBadge,
-      language: language, participantCount: participantCount, speakerName: speakerName, speakerPortrait: speakerPortrait)
+      language: language, participantCount: participantCount, speakerName: speakerName, speakerPortrait: speakerPortrait, speakerEnergy: speakerEnergy)
     let content = ActivityContent(state: state, staleDate: stale)
     if let current = activity {
       guard current.activityState != .dismissed, current.activityState != .ended else {

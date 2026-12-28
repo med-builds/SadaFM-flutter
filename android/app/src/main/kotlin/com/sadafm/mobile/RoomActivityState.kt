@@ -13,6 +13,7 @@ data class RoomActivityState(
     val speakerName: String? = null,
     val speakerExpiresAt: Long? = null,
     val speakerPortrait: ByteArray? = null,
+    val speakerEnergy: Int? = null,
 ) {
     val label: Int get() = when (phase) {
         "listening" -> R.string.room_activity_listening
@@ -78,7 +79,8 @@ data class RoomActivityState(
                         c in '\u2066'..'\u2069' } }
             return RoomActivityState(token, startedAt, phase, microphoneOn, deadline, language, count, role,
                 speaker, speakerExpiry.takeIf { speaker != null },
-                (values["speakerPortrait"] as? ByteArray)?.takeIf { speaker != null && it.size <= 40 * 1024 })
+                (values["speakerPortrait"] as? ByteArray)?.takeIf { speaker != null && it.size <= 40 * 1024 },
+                (values["speakerEnergy"] as? Int)?.takeIf { speaker != null && it in 1..4 })
         }
     }
 }

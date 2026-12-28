@@ -17,6 +17,7 @@ void main() {
     int? turn,
     String? speakerName,
     String? speakerAvatar,
+    int? speakerEnergy,
   }) => selectRoomLiveActivity(
     fresh: fresh,
     reconnecting: reconnecting,
@@ -29,6 +30,7 @@ void main() {
     turnDeadline: turn,
     speakerName: speakerName,
     speakerAvatar: speakerAvatar,
+    speakerEnergy: speakerEnergy,
   );
 
   test(
@@ -335,6 +337,65 @@ void main() {
       expect(writes.last.containsKey('speakerPortrait'), isFalse);
     },
   );
+
+  test('voice level bands are bounded and require a confirmed speaker', () {
+    expect([0.0, .12, .3, .6, 1.0].map(quantizeRoomVoiceEnergy), [
+      1,
+      2,
+      3,
+      4,
+      4,
+    ]);
+    for (final invalid in [double.nan, double.infinity, -0.1, 1.1]) {
+      expect(quantizeRoomVoiceEnergy(invalid), isNull);
+    }
+    expect(state(speakerName: 'Amina', speakerEnergy: 4).speakerEnergy, 4);
+    expect(state(speakerName: 'Amina', speakerEnergy: 9).speakerEnergy, isNull);
+    expect(state(speakerEnergy: 3).speakerEnergy, isNull);
+    expect(
+      state(speakerName: 'Amina', fresh: false, speakerEnergy: 3).speakerEnergy,
+      isNull,
+    );
+    expect(
+      state(
+        speakerName: 'Amina',
+        reconnecting: true,
+        speakerEnergy: 3,
+      ).speakerEnergy,
+      isNull,
+    );
+  });
+
+  test('only the coarse active voice band crosses the native bridge, clears on silence', () async {
+    final writes = <Map>[];
+    final bridge = RoomLiveActivityBridge(
+      enabled: true,
+      send: (method, args) async {
+        if (method == 'sync') writes.add(args as Map);
+      },
+    );
+    addTearDown(bridge.dispose);
+    final owner = Object();
+    void sync(String? name, int? energy) => bridge.sync(
+      owner,
+      'room',
+      state(speakerName: name, speakerEnergy: energy),
+      refresh: () {},
+    );
+    sync('Amina', 2);
+    await bridge.settled;
+    expect(writes.single['speakerEnergy'], 2);
+    sync('Amina', 2);
+    await bridge.settled;
+    expect(writes, hasLength(1));
+    sync('Jilali', 4);
+    await bridge.settled;
+    expect(writes.last['speakerName'], 'Jilali');
+    expect(writes.last['speakerEnergy'], 4);
+    sync(null, 4);
+    await bridge.settled;
+    expect(writes.last.containsKey('speakerEnergy'), isFalse);
+  });
 
   test('unsupported platforms never invoke native channels', () async {
     final bridge = RoomLiveActivityBridge(

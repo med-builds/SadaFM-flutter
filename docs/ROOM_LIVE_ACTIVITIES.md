@@ -43,16 +43,31 @@ terminal delivery is optional and disabled by default.
   Keep the selected voice while it remains active during overlapping speech;
   otherwise choose the first currently active, verified stage participant.
 - Coalesce frequent audio events for the system surface (one-second window);
-  no room-wide rebuild or additional room API call. Identical state is
+  confirmed speaker identity still changes promptly. Sample the selected
+  speaker's actual LiveKit `audioLevel` (0–1) into four bounded bands, at most
+  once per four seconds for the same speaker. The radial voice ring and
+  symmetric waveform-inspired level bars visualize that sample, not a recording
+  or random animation. Clear the level together with the speaker. Reduced
+  Motion and reduced luminance keep the iOS visual cue static; Android
+  respects the global animation setting. No room-wide rebuild or
+  additional room API call. Identical state is
   deduplicated; a single 31-second local recheck while a speaker is shown keeps
   a continuous turn current. The native name and portrait expire after 45 seconds if the
   process cannot refresh it. Reconnect, departure, mute, silence and leave
   clear the speaker and portrait; a stale iOS activity retains only the existing neutral status.
 - Lock Screen and expanded Dynamic Island prioritize the live speaker when
-  there is no more urgent task. A circular portrait with an Ocean speaking ring
-  identifies the active person; the compact/minimal Island uses a small face
+  there is no more urgent task. A circular portrait with a radial Ocean
+  speaking ring identifies the active person (Coral for Micro-Mic, Iris for a
+  personal game turn); the compact/minimal Island uses a small face
   and a truncated name or countdown. Android uses the native large icon plus
   the standard title or secondary line, preserving promoted eligibility.
+  The radial mark on the Android portrait is drawn from the same level.
+  Platform controls determine notification arrangement, tint and buttons;
+  a custom full-width waveform would require forbidden RemoteViews for a
+  promoted notification. iOS uses a pill return action, a circular leave
+  action and a fuller tonal level meter. Native date-relative progress stays
+  linear: Apple documents a nil custom-style fraction for date intervals,
+  so a fabricated wavy fill could no longer guarantee a live countdown.
 - Flutter resolves the same HTTPS or bundled stage avatar as the room UI,
   reusing the image cache, and sends only a cropped 96px PNG over the local
   channel. At most two loads and twelve session thumbnails are retained.
@@ -104,12 +119,16 @@ only after integration and signed-device validation. Neither has been deployed.
 
 ## Official guidance
 
+- [LiveKit Flutter audioLevel](https://docs.livekit.io/reference/client-sdk-flutter/livekit_client/Participant/audioLevel.html):
+  normalized level in four coarse bands.
 - [LiveKit Flutter active speakers](https://docs.livekit.io/reference/client-sdk-flutter/livekit_client/ActiveSpeakersChangedEvent-class.html):
   use the SDK's confirmed, audio-level ordered list; keep the user-facing
   attribution stable during overlapping speech.
 
 - [Google Material 3 Expressive research](https://design.google/library/expressive-material-design-google-research):
   meaningful contrast, hierarchy and state-led color, not decorative effects.
+- [SwiftUI progress style fraction](https://developer.apple.com/documentation/swiftui/progressviewstyleconfiguration/fractioncompleted):
+  nil for date-relative intervals; preserve the native timer.
 - [SwiftUI timed ProgressView](https://developer.apple.com/documentation/swiftui/progressview/init(timerinterval:countsdown:label:currentvaluelabel:)):
   use native time-based progress with a confirmed interval.
 

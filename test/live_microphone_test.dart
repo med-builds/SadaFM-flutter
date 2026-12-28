@@ -35,6 +35,8 @@ class _Participant extends Fake implements lk.LocalParticipant {
   @override
   bool get isSpeaking => false;
   @override
+  double audioLevel = 0;
+  @override
   bool get isMuted => false;
   @override
   UnmodifiableMapView<String, String> get attributes =>
@@ -81,6 +83,8 @@ class _RemoteParticipant extends Fake implements lk.RemoteParticipant {
   final String identity;
   @override
   bool get isSpeaking => false;
+  @override
+  double audioLevel = 0;
   @override
   bool get isMuted => muted;
   bool muted = false;
@@ -357,20 +361,27 @@ void main() {
     () async {
       role = 'HOST';
       await voice.refresh();
-      final guest = _RemoteParticipant('guest', const {});
+      final guest = _RemoteParticipant('guest', const {})..audioLevel = .25;
       final outsider = _RemoteParticipant('outsider', const {});
       media.remoteMembers.addAll({'guest': guest, 'outsider': outsider});
       expect(voice.roomLiveActivityStatus?.speakerName, isNull);
       media.activeSpeakerMembers = [outsider, guest];
       expect(voice.roomLiveActivityStatus?.speakerName, 'Guest');
+      expect(voice.roomLiveActivityStatus?.speakerEnergy, 2);
+      guest.audioLevel = .8;
       // A louder participant must not steal the label during overlap.
       await voice.microphone(true);
+      media.localParticipant.audioLevel = .8;
       media.activeSpeakerMembers = [media.localParticipant, guest];
       expect(voice.roomLiveActivityStatus?.speakerName, 'Guest');
+      // A changing level alone cannot trigger an immediate system refresh.
+      expect(voice.roomLiveActivityStatus?.speakerEnergy, 2);
       guest.muted = true;
       expect(voice.roomLiveActivityStatus?.speakerName, 'Sam');
+      expect(voice.roomLiveActivityStatus?.speakerEnergy, 4);
       await voice.microphone(false);
       expect(voice.roomLiveActivityStatus?.speakerName, isNull);
+      expect(voice.roomLiveActivityStatus?.speakerEnergy, isNull);
       guest.muted = false;
       var updates = 0;
       voice.onLiveActivityAudioChanged = () => updates++;
@@ -384,6 +395,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 1100));
       expect(updates, 1);
       expect(voice.roomLiveActivityStatus?.speakerName, 'Guest');
+      expect(voice.roomLiveActivityStatus?.speakerEnergy, 4);
       media.remoteMembers.remove('guest');
       expect(voice.roomLiveActivityStatus?.speakerName, isNull);
       media.remoteMembers['guest'] = guest;

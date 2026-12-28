@@ -203,6 +203,9 @@ class LiveVoice extends ChangeNotifier {
   Timer? _activityPacingTimer;
   Timer? _activityAudioUpdate;
   String? _activitySpeakerId;
+  int? _activitySpeakerEnergy;
+  int _activityEnergyAt = 0;
+  final _activityEnergyClock = Stopwatch()..start();
   // Audio-level changes must not rebuild the whole room or hit the backend.
   VoidCallback? onLiveActivityAudioChanged;
 
@@ -219,12 +222,13 @@ class LiveVoice extends ChangeNotifier {
   RoomSpeaker? _confirmedSpeaker(JoinedRoom current, lk.Room media) {
     if (!fresh || !connected) {
       _activitySpeakerId = null;
+      _activitySpeakerEnergy = null;
       return null;
     }
     final roster = {
       for (final speaker in current.speakers) speaker.id: speaker,
     };
-    final active = <String>[];
+    final active = <String, double>{};
     for (final participant in media.activeSpeakers) {
       final id = participant.identity;
       if (!roster.containsKey(id) ||
@@ -235,12 +239,24 @@ class LiveVoice extends ChangeNotifier {
               !media.remoteParticipants.containsKey(id))) {
         continue;
       }
-      active.add(id);
+      active[id] = participant.audioLevel;
     }
     // LiveKit orders by loudness; keep the current speaker during overlap
     // rather than changing the system surface for every audio-level shift.
-    if (!active.contains(_activitySpeakerId)) {
-      _activitySpeakerId = active.firstOrNull;
+    final previous = _activitySpeakerId;
+    if (!active.containsKey(previous)) {
+      _activitySpeakerId = active.keys.firstOrNull;
+    }
+    final sample = active[_activitySpeakerId];
+    final now = _activityEnergyClock.elapsedMilliseconds;
+    if (sample == null) {
+      _activitySpeakerEnergy = null;
+    } else if (previous != _activitySpeakerId ||
+        now - _activityEnergyAt >= 4000) {
+      // A change of speaker is immediate; amplitude alone is intentionally
+      // sampled at most every four seconds for the OS surface.
+      _activitySpeakerEnergy = quantizeRoomVoiceEnergy(sample);
+      _activityEnergyAt = now;
     }
     return roster[_activitySpeakerId];
   }
@@ -364,6 +380,7 @@ class LiveVoice extends ChangeNotifier {
       participantCount: current.room.count,
       speakerName: speaker?.name,
       speakerAvatar: speaker?.avatarUrl,
+      speakerEnergy: _activitySpeakerEnergy,
     );
   }
 

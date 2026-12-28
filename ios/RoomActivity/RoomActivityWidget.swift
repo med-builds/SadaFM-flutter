@@ -102,7 +102,7 @@ struct RoomActivityWidget: Widget {
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           if presentation.hasSpeaker(context.state) {
-            RoomActivitySpeakerPortrait(context: context, size: 44, island: true)
+            RoomActivitySpeakerPortrait(context: context, size: 48, island: true)
           } else {
             RoomActivityMark(presentation: presentation, island: true)
           }
@@ -112,7 +112,7 @@ struct RoomActivityWidget: Widget {
         }
         DynamicIslandExpandedRegion(.bottom) {
           VStack(alignment: .leading, spacing: 4) {
-            RoomActivityHeading(context: context, presentation: presentation)
+            RoomActivityHeading(context: context, presentation: presentation, island: true)
             RoomActivityProgress(context: context, island: true)
             if context.state.phase != .ended {
               RoomActivityActions(context: context, presentation: presentation, island: true)
@@ -141,14 +141,20 @@ struct RoomActivityWidget: Widget {
           .frame(maxWidth: 48)
           .foregroundStyle(presentation.tone.ink(dark: true))
         } else if let name = context.state.speakerName {
-          Text(verbatim: name)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .font(.caption.weight(.semibold))
-            .frame(maxWidth: 56)
-            .foregroundStyle(presentation.tone.ink(dark: true))
-            .privacySensitive()
-            .accessibilityLabel(Text("Speaking: \(name)"))
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 3) {
+              Text(verbatim: name).lineLimit(1)
+              if let level = context.state.speakerEnergy {
+                RoomActivityVoiceMeter(energy: level, ink: presentation.tone.ink(dark: true), compact: true)
+              }
+            }
+            Text(verbatim: name).lineLimit(1).truncationMode(.tail)
+          }
+          .font(.caption.weight(.semibold))
+          .frame(maxWidth: 60)
+          .foregroundStyle(presentation.tone.ink(dark: true))
+          .privacySensitive()
+          .accessibilityLabel(Text("Speaking: \(name)"))
         } else if let mic = context.state.microphoneOn {
           RoomMicrophoneSymbol(on: mic)
         }
@@ -167,12 +173,70 @@ struct RoomActivityWidget: Widget {
   }
 }
 
+/// A radial level mark, not a fabricated recording. Each spoke grows from the
+/// same confirmed level sample. The fixed symmetric envelope gives the ring
+/// a recognizable voice identity; no random/persistent animation.
+private struct RoomActivityVoiceRing: Shape {
+  let energy: Int
+  let compact: Bool
+
+  func path(in rect: CGRect) -> Path {
+    let count = compact ? 24 : 44
+    let center = CGPoint(x: rect.midX, y: rect.midY)
+    let radius = min(rect.width, rect.height) / 2
+    let base = radius * 0.77
+    let strength = CGFloat(min(4, max(1, energy))) / 4
+    var path = Path()
+    for index in 0..<count {
+      let angle = Double(index) * 2 * Double.pi / Double(count) - Double.pi / 2
+      let envelope = CGFloat(0.45 + 0.55 * abs(cos(angle * 3)))
+      let end = base + (radius - base - 1) * (0.34 + 0.66 * strength * envelope)
+      let x = CGFloat(cos(angle)), y = CGFloat(sin(angle))
+      path.move(to: CGPoint(x: center.x + x * base, y: center.y + y * base))
+      path.addLine(to: CGPoint(x: center.x + x * end, y: center.y + y * end))
+    }
+    return path
+  }
+}
+
+/// Symmetric bars visualize the latest quantized level. The bars are
+/// noninteractive and intentionally unavailable when the speaker is stale.
+private struct RoomActivityVoiceMeter: View {
+  let energy: Int
+  let ink: Color
+  let compact: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.isLuminanceReduced) private var dimmed
+
+  var body: some View {
+    let envelope: [CGFloat] = compact ? [0.28, 0.64, 1, 0.64, 0.28] :
+      [0.24, 0.46, 0.3, 0.66, 0.42, 0.88, 0.6, 1, 0.6, 0.88, 0.42, 0.66, 0.3, 0.46, 0.24]
+    let level = CGFloat(reduceMotion || dimmed ? 2 : min(4, max(1, energy))) / 4
+    HStack(alignment: .center, spacing: compact ? 1.5 : 2.5) {
+      ForEach(envelope.indices, id: \.self) { index in
+        Capsule()
+          .fill(ink.opacity(contrast == .increased || dimmed ? 1 : 0.58 + 0.42 * Double(envelope[index])))
+          .frame(width: compact ? 2 : 3.5,
+                 height: max(3, (compact ? 17 : 34) * envelope[index] * (0.34 + 0.66 * level)))
+      }
+    }
+    .frame(height: compact ? 20 : 38)
+    .accessibilityHidden(true)
+    .privacySensitive()
+    .transaction { transaction in
+      if reduceMotion || dimmed { transaction.animation = nil }
+    }
+  }
+}
+
 /// A face is the voice's identity, not a decorative badge. The ring and
 /// waveform only appear for confirmed, fresh speaking state.
 private struct RoomActivitySpeakerPortrait: View {
   let context: ActivityViewContext<RoomActivityAttributes>
   let size: CGFloat
   var island = false
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isLuminanceReduced) private var dimmed
@@ -181,9 +245,10 @@ private struct RoomActivitySpeakerPortrait: View {
     if !context.isStale, context.state.phase != .ended,
        context.state.phase != .reconnecting, let name = context.state.speakerName {
       let dark = island || scheme == .dark
-      let tone = RoomActivityTone.ocean
+      let tone = RoomActivityPresentation(phase: context.state.phase, stale: false).tone
       let ink = contrast == .increased || dimmed ? Color.primary : tone.ink(dark: dark)
-      ZStack(alignment: .bottomTrailing) {
+      let energy = reduceMotion || dimmed ? 2 : context.state.speakerEnergy ?? 2
+      ZStack {
         Group {
           if let data = context.state.speakerPortrait, let image = UIImage(data: data) {
             Image(uiImage: image).resizable().scaledToFill()
@@ -191,27 +256,23 @@ private struct RoomActivitySpeakerPortrait: View {
             ZStack {
               Circle().fill(tone.container(dark: dark))
               Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.38, weight: .semibold))
+                .font(.system(size: size * 0.35, weight: .semibold))
                 .foregroundStyle(tone.onContainer(dark: dark))
             }
           }
         }
-        .frame(width: size - 6, height: size - 6)
+        .frame(width: size * 0.72, height: size * 0.72)
         .clipShape(Circle())
-        .padding(3)
-        .overlay(Circle().strokeBorder(ink, lineWidth: 2))
-        if size >= 40 {
-          Image(systemName: "waveform")
-            .font(.system(size: 10, weight: .bold))
-            .foregroundStyle(tone.onContainer(dark: dark))
-            .frame(width: 20, height: 20)
-            .background(tone.container(dark: dark), in: Circle())
-            .overlay(Circle().strokeBorder(ink, lineWidth: 1))
-        }
+        RoomActivityVoiceRing(energy: energy, compact: size < 40)
+          .stroke(ink, style: StrokeStyle(lineWidth: size < 40 ? 1 : 2, lineCap: .round))
+          .accessibilityHidden(true)
       }
       .frame(width: size, height: size)
       .privacySensitive()
       .accessibilityLabel(Text("Speaking: \(name)"))
+      .transaction { transaction in
+        if reduceMotion || dimmed { transaction.animation = nil }
+      }
     }
   }
 }
@@ -257,7 +318,7 @@ private struct RoomActivityLockCard: View {
   private func speakerOrMark(_ presentation: RoomActivityPresentation) -> some View {
     if !context.isStale, context.state.speakerName != nil,
        context.state.phase != .ended, context.state.phase != .reconnecting {
-      RoomActivitySpeakerPortrait(context: context, size: 60)
+      RoomActivitySpeakerPortrait(context: context, size: 72)
         .accessibilityHidden(true)
     } else {
       RoomActivityMark(presentation: presentation, island: false)
@@ -290,28 +351,42 @@ private struct RoomActivityMark: View {
 private struct RoomActivityHeading: View {
   let context: ActivityViewContext<RoomActivityAttributes>
   let presentation: RoomActivityPresentation
+  var island = false
+  @Environment(\.colorScheme) private var scheme
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.isLuminanceReduced) private var dimmed
 
   var body: some View {
+    let tone = presentation.tone
+    let dark = island || scheme == .dark
+    let custom = contrast != .increased && !dimmed
     let speaker = presentation.hasSpeaker(context.state) ? context.state.speakerName : nil
     let voice = context.state.phase == .listening || context.state.phase == .muted ||
       context.state.phase == .speaking
     VStack(alignment: .leading, spacing: 3) {
       if let name = speaker, voice {
         Text(verbatim: name)
-          .font(.title2.weight(.semibold))
+          .font(.title2.weight(.bold))
+          .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
           .lineLimit(2)
           .privacySensitive()
-        Text("Speaking")
+        Label("Speaking", systemImage: "waveform")
           .font(.caption.weight(.medium))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
+          .padding(.horizontal, 8)
+          .padding(.vertical, 3)
+          .background(custom ? tone.ink(dark: dark).opacity(0.13) : Color.secondary.opacity(0.12),
+                      in: Capsule())
           .privacySensitive()
       } else {
         Text(presentation.label)
-          .font(.headline.weight(.semibold))
+          .font(.headline.weight(.bold))
+          .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
           .lineLimit(2)
         if let name = speaker {
           Text(verbatim: name)
             .font(.subheadline)
+            .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
             .lineLimit(1)
             .privacySensitive()
             .accessibilityLabel(Text("Speaking: \(name)"))
@@ -352,6 +427,7 @@ private struct RoomMicrophoneSymbol: View {
 private struct RoomActivityStatusAccessory: View {
   let context: ActivityViewContext<RoomActivityAttributes>
   var island = false
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.colorSchemeContrast) private var contrast
   @Environment(\.isLuminanceReduced) private var dimmed
@@ -376,11 +452,21 @@ private struct RoomActivityStatusAccessory: View {
               .foregroundStyle(.secondary)
           }
         }
-      } else if context.state.phase != .listening,
-                let mic = context.state.microphoneOn {
-        RoomMicrophoneSymbol(on: mic)
-          .font(.body.weight(.medium))
-          .foregroundStyle(.secondary)
+      } else {
+        let tone = RoomActivityTone.ocean
+        let ink = contrast == .increased || dimmed ? Color.primary :
+          tone.ink(dark: island || colorScheme == .dark)
+        VStack(alignment: .trailing, spacing: 3) {
+          if !dynamicTypeSize.isAccessibilitySize, context.state.speakerName != nil,
+             let level = context.state.speakerEnergy {
+            RoomActivityVoiceMeter(energy: level, ink: ink, compact: island)
+          }
+          if context.state.phase != .listening, let mic = context.state.microphoneOn {
+            RoomMicrophoneSymbol(on: mic)
+              .font(.caption.weight(.medium))
+              .foregroundStyle(.secondary)
+          }
+        }
       }
     }
   }
@@ -407,6 +493,8 @@ private struct RoomActivityProgress: View {
         EmptyView()
       }
       .progressViewStyle(.linear)
+      .scaleEffect(x: 1, y: 1.4, anchor: .center)
+      .padding(.vertical, 3)
       .tint(contrast == .increased || dimmed ? Color.primary :
         island ? tone.ink(dark: dark) : tone.onContainer(dark: dark))
       .accessibilityHidden(true) // The adjacent native countdown gives the exact value.
@@ -451,17 +539,21 @@ private struct RoomActivityActions: View {
         .padding(.horizontal, 14)
         .foregroundStyle(custom ? (dark ? Color.black : Color.white) : Color.primary)
         .background(custom ? actionTone.ink(dark: dark) : Color.secondary.opacity(0.12),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    in: Capsule())
     }
     .buttonStyle(.plain)
   }
 
   private var leave: some View {
-    Link(destination: context.attributes.url(leave: true)) {
+    let dark = island || colorScheme == .dark
+    let custom = contrast != .increased && !dimmed
+    return Link(destination: context.attributes.url(leave: true)) {
       Image(systemName: "rectangle.portrait.and.arrow.right")
         .font(.body.weight(.medium))
         .frame(width: 44, height: 44)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(custom ? actionTone.ink(dark: dark) : Color.primary)
+        .background(custom ? actionTone.ink(dark: dark).opacity(0.13) : Color.secondary.opacity(0.12),
+                    in: Circle())
         .accessibilityLabel("Leave room")
     }
     .buttonStyle(.plain)

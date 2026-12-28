@@ -1,5 +1,6 @@
 package com.sadafm.mobile
 
+import android.animation.ValueAnimator
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -181,7 +182,7 @@ class RoomPlaybackService : Service() {
                     BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
                     if (bounds.outWidth == 96 && bounds.outHeight == 96) {
                         BitmapFactory.decodeByteArray(data, 0, data.size)?.let { source ->
-                            generic.setLargeIcon(speakingPortrait(source))
+                            generic.setLargeIcon(speakingPortrait(source, state.speakerEnergy, state.accent))
                             source.recycle()
                         }
                     }
@@ -234,22 +235,34 @@ class RoomPlaybackService : Service() {
         return generic.build()
     }
 
-    private fun speakingPortrait(source: Bitmap): Bitmap {
+    private fun speakingPortrait(source: Bitmap, energy: Int?, accent: Int): Bitmap {
         val result = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         shader.setLocalMatrix(Matrix().apply {
-            setScale(86f / source.width, 86f / source.height)
-            postTranslate(5f, 5f)
+            setScale(70f / source.width, 70f / source.height)
+            postTranslate(13f, 13f)
         })
         paint.shader = shader
-        canvas.drawCircle(48f, 48f, 43f, paint)
+        canvas.drawCircle(48f, 48f, 35f, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 4f
-        paint.color = getColor(R.color.room_activity_ocean)
-        canvas.drawCircle(48f, 48f, 46f, paint)
+        paint.strokeWidth = 2.6f
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = getColor(accent)
+        val level = if (ValueAnimator.areAnimatorsEnabled()) energy ?: 2 else 2
+        val strength = level.coerceIn(1, 4) / 4f
+        repeat(40) { index ->
+            val angle = index * 2.0 * Math.PI / 40 - Math.PI / 2
+            val envelope = 0.45f + 0.55f * kotlin.math.abs(kotlin.math.cos(angle * 3)).toFloat()
+            val inner = 37f
+            val outer = inner + 9f * (0.34f + 0.66f * strength * envelope)
+            val x = kotlin.math.cos(angle).toFloat()
+            val y = kotlin.math.sin(angle).toFloat()
+            canvas.drawLine(48f + x * inner, 48f + y * inner,
+                48f + x * outer, 48f + y * outer, paint)
+        }
         return result
     }
 
@@ -271,7 +284,7 @@ class RoomPlaybackService : Service() {
         }
         if (state?.speakerName != null) {
             val task = Runnable {
-                updateNotification(state.copy(speakerName = null, speakerExpiresAt = null, speakerPortrait = null))
+                updateNotification(state.copy(speakerName = null, speakerExpiresAt = null, speakerPortrait = null, speakerEnergy = null))
             }
             speakerExpiry = task
             handler.postDelayed(task, ((state.speakerExpiresAt ?: 0) - System.currentTimeMillis()).coerceAtLeast(0))
@@ -280,7 +293,7 @@ class RoomPlaybackService : Service() {
             val task = Runnable {
                 // A suspended Flutter process cannot keep an expired invite
                 // actionable. Downgrade to a neutral return-to-room surface.
-                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null, speakerName = null, speakerExpiresAt = null, speakerPortrait = null))
+                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null, speakerName = null, speakerExpiresAt = null, speakerPortrait = null, speakerEnergy = null))
             }
             expiry = task
             handler.postDelayed(task, (deadline - System.currentTimeMillis()).coerceAtLeast(0))

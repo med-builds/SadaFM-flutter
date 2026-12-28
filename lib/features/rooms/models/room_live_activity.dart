@@ -21,6 +21,7 @@ typedef RoomLiveActivityStatus = ({
   int? participantCount,
   String? speakerName,
   String? speakerAvatar,
+  int? speakerEnergy,
 });
 
 final _activityLanguageCode = RegExp(r'^[a-z]{2,3}$');
@@ -42,6 +43,7 @@ RoomLiveActivityStatus selectRoomLiveActivity({
   int? participantCount,
   String? speakerName,
   String? speakerAvatar,
+  int? speakerEnergy,
 }) {
   int? future(int? value) => value != null && value > nowMillis ? value : null;
   final invite = future(inviteDeadline);
@@ -71,6 +73,9 @@ RoomLiveActivityStatus selectRoomLiveActivity({
     RoomLiveActivityPhase.yourTurn => turnStartedAt,
     _ => null,
   };
+  final confirmedName = fresh && !reconnecting
+      ? _safeSpeakerName(speakerName)
+      : null;
   return (
     phase: phase,
     roleBadge:
@@ -103,10 +108,14 @@ RoomLiveActivityStatus selectRoomLiveActivity({
             participantCount <= 10000
         ? participantCount
         : null,
-    speakerName: fresh && !reconnecting ? _safeSpeakerName(speakerName) : null,
-    speakerAvatar:
-        fresh && !reconnecting && _safeSpeakerName(speakerName) != null
-        ? speakerAvatar
+    speakerName: confirmedName,
+    speakerAvatar: confirmedName != null ? speakerAvatar : null,
+    speakerEnergy:
+        confirmedName != null &&
+            speakerEnergy != null &&
+            speakerEnergy >= 1 &&
+            speakerEnergy <= 4
+        ? speakerEnergy
         : null,
     deadlineMillis: deadline,
   );
@@ -121,4 +130,17 @@ String? _safeSpeakerName(String? value) {
       .trim();
   if (visible.isEmpty) return null;
   return String.fromCharCodes(visible.runes.take(48));
+}
+
+/// Four coarse bands of LiveKit's documented 0...1 audio-level sample.
+/// This is a visual level indicator, never audio samples or a waveform history.
+int? quantizeRoomVoiceEnergy(double value) {
+  if (!value.isFinite || value < 0 || value > 1) return null;
+  return value < .12
+      ? 1
+      : value < .3
+      ? 2
+      : value < .6
+      ? 3
+      : 4;
 }
