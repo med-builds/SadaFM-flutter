@@ -65,7 +65,12 @@ void main() {
           ),
         ),
       );
-      final action = find.byTooltip('اختبار · أجب');
+      // material_ui uses its own Tooltip on the native Cupertino branch;
+      // inspect the actual localized tooltip widget rather than Flutter
+      // Material's narrower finder.
+      final action = find.byWidgetPredicate(
+        (widget) => widget is Tooltip && widget.message == 'اختبار · أجب',
+      );
       expect(action, findsOneWidget);
       expect(tester.getSize(action).shortestSide, greaterThanOrEqualTo(48));
       await tester.tap(action);
@@ -388,9 +393,17 @@ void main() {
     expect(switcher.hitTestable(), findsOneWidget);
     expect(vote, findsNothing);
     expect(quizChoice, findsOneWidget);
+    // The game workspace scrolls independently above retained conversation.
+    // Require the real answer to be hittable before selecting it.
+    await tester.ensureVisible(quizChoice);
+    await tester.pumpAndSettle();
+    expect(quizChoice.hitTestable(), findsOneWidget);
     await tester.tap(quizChoice);
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(switcher);
+    await tester.pumpAndSettle();
+    expect(switcher.hitTestable(), findsOneWidget);
     await tester.tap(switcher);
     await tester.pumpAndSettle();
     expect(find.descendant(of: vote, matching: find.text('7')), findsOneWidget);

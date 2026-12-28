@@ -46,6 +46,61 @@ void main() {
     },
   );
 
+  test('only confirmed aggregate context is published', () {
+    final active = selectRoomLiveActivity(
+      fresh: true,
+      reconnecting: false,
+      listener: true,
+      microphoneOn: false,
+      nowMillis: 1000,
+      language: 'en',
+      participantCount: 8,
+    );
+    expect(active.language, 'en');
+    expect(active.participantCount, 8);
+    final stale = selectRoomLiveActivity(
+      fresh: false,
+      reconnecting: true,
+      listener: true,
+      microphoneOn: false,
+      nowMillis: 1000,
+      language: 'en',
+      participantCount: 8,
+    );
+    expect(stale.language, isNull);
+    expect(stale.participantCount, isNull);
+    final invalid = selectRoomLiveActivity(
+      fresh: true,
+      reconnecting: false,
+      listener: true,
+      microphoneOn: false,
+      nowMillis: 1000,
+      language: 'private-title',
+      participantCount: -2,
+    );
+    expect(invalid.language, isNull);
+    expect(invalid.participantCount, isNull);
+  });
+
+  test('timed progress and elevated role require confirmed room state', () {
+    RoomLiveActivityStatus timed({bool fresh = true, int start = 500}) =>
+        selectRoomLiveActivity(
+          fresh: fresh,
+          reconnecting: !fresh,
+          listener: false,
+          microphoneOn: true,
+          nowMillis: 1000,
+          microMicDeadline: 2000,
+          microMicStartedAt: start,
+          roleBadge: 'host',
+        );
+    expect(timed().timerStartedAtMillis, 500);
+    expect(timed().roleBadge, 'host');
+    expect(timed(start: 2100).timerStartedAtMillis, isNull);
+    expect(timed(fresh: false).timerStartedAtMillis, isNull);
+    expect(timed(fresh: false).roleBadge, isNull);
+  });
+
   test('only live targeted invites, timed seats and turns are surfaced', () {
     expect(
       state(listener: true, invitation: 2000).phase,

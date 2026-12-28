@@ -15,6 +15,7 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/live_in_room_b
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/room_live_activity_provider.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_live_activity.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/leave_live_room.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_session_sheet.dart';
 import 'package:sadafm_mobile/features/auth/presentation/widgets/account_gate.dart';
@@ -100,7 +101,10 @@ final liveRouterProvider = Provider((ref) {
             path: '/room/:id',
             builder: (c, s) => LiveRoomScreen(
               s.pathParameters['id']!,
-              resumeOnly: s.extra == _RoomEntry.resumeOnly,
+              resumeOnly:
+                  s.uri.queryParameters['resume'] == '1' ||
+                  s.extra is _RoomEntry,
+              openActivity: s.extra == _RoomEntry.resumeActivity,
             ),
           ),
           GoRoute(
@@ -108,6 +112,7 @@ final liveRouterProvider = Provider((ref) {
             builder: (c, s) => _LiveActivityEntry(
               token: s.uri.queryParameters['session'],
               leave: s.uri.queryParameters['action'] == 'leave',
+              openActivity: s.uri.queryParameters['action'] == 'turn',
               key: ValueKey(s.uri),
             ),
           ),
@@ -157,7 +162,7 @@ final liveRouterProvider = Provider((ref) {
   return router;
 });
 
-enum _RoomEntry { resumeOnly }
+enum _RoomEntry { resumeOnly, resumeActivity }
 
 /// An expired or externally constructed URL can never join, unmute or end a
 /// room. The session token resolves only against the currently owned audio.
@@ -165,10 +170,11 @@ class _LiveActivityEntry extends ConsumerStatefulWidget {
   const _LiveActivityEntry({
     required this.token,
     required this.leave,
+    required this.openActivity,
     super.key,
   });
   final String? token;
-  final bool leave;
+  final bool leave, openActivity;
   @override
   ConsumerState<_LiveActivityEntry> createState() => _LiveActivityEntryState();
 }
@@ -210,8 +216,13 @@ class _LiveActivityEntryState extends ConsumerState<_LiveActivityEntry> {
     if (!mounted) return;
     if (activeId() == id) {
       context.go(
-        '/room/${Uri.encodeComponent(id)}',
-        extra: _RoomEntry.resumeOnly,
+        '/room/${Uri.encodeComponent(id)}?resume=1',
+        extra:
+            widget.openActivity &&
+                voice.roomLiveActivityStatus?.phase ==
+                    RoomLiveActivityPhase.yourTurn
+            ? _RoomEntry.resumeActivity
+            : _RoomEntry.resumeOnly,
       );
     } else {
       context.go('/rooms');
@@ -273,15 +284,7 @@ class _FrameState extends ConsumerState<_LiveFrame> {
             if (!mounted || !identical(ref.read(liveVoiceProvider), voice)) {
               return;
             }
-            final activity = ref.read(roomLiveActivityProvider);
-            if (!activity.enabled) return;
-            activity.sync(
-              voice,
-              voice.roomId,
-              voice.roomLiveActivityStatus,
-              refresh: voice.notifyActivityDeadline,
-              force: true,
-            );
+            ref.read(roomLiveActivityProvider).resume(voice);
           }),
         );
       },

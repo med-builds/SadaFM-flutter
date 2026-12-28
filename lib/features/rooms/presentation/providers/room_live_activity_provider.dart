@@ -5,24 +5,45 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sadafm_mobile/features/rooms/models/room_live_activity.dart';
+import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
+import 'package:sadafm_mobile/features/rooms/presentation/providers/room_live_activity_registration.dart';
 
 final roomLiveActivityProvider = Provider((ref) {
   final bridge = RoomLiveActivityBridge(
     enabled: Platform.isAndroid || Platform.isIOS,
+    remoteEnabled:
+        Platform.isIOS &&
+        const bool.fromEnvironment('SADAFM_REMOTE_LIVE_ACTIVITIES'),
   );
   ref.onDispose(bridge.dispose);
   return bridge;
 });
 
 /// A single serialized native surface across room and account replacements.
-/// It never owns audio, requests permissions or sends a backend mutation.
+/// It never owns audio or requests permissions. Optional remote registration
+/// uses only the existing confirmed device token.
 class RoomLiveActivityBridge {
   RoomLiveActivityBridge({
     required this.enabled,
+    this.remoteEnabled = false,
     Future<void> Function(String, Object?)? send,
-  }) : _send = send ?? _nativeSend;
+  }) : _send = send ?? _nativeSend {
+    if (remoteEnabled) _channel.setMethodCallHandler(_nativeEvent);
+  }
 
-  final bool enabled;
+  final bool enabled, remoteEnabled;
+  final _remote = RoomLiveActivityRegistration();
+
+  Future<void> _nativeEvent(MethodCall call) async {
+    final values = call.arguments;
+    if (values is! Map || values['token'] != _token || _token == null) return;
+    if (call.method == 'pushToken' && values['pushToken'] is String) {
+      _remote.receiveToken(_token!, values['pushToken'] as String);
+    } else if (call.method == 'activityEnded') {
+      _remote.dismissed(_token!);
+    }
+  }
+
   final Future<void> Function(String, Object?) _send;
   static const _channel = MethodChannel('sadafm/room_live_activity');
 
@@ -49,7 +70,8 @@ class RoomLiveActivityBridge {
     String? roomId,
     RoomLiveActivityStatus? status, {
     required void Function() refresh,
-    bool force = false,
+    RoomApi? remoteApi,
+    String? confirmedFcmToken,
   }) {
     if (!enabled || _disposed) return;
     if (roomId == null || status == null) {
@@ -68,13 +90,23 @@ class RoomLiveActivityBridge {
       ).join();
       _startedAt = DateTime.now().millisecondsSinceEpoch;
     }
+    final allowedBefore = _remote.canRequestToken;
+    if (remoteEnabled) {
+      _remote.bind(
+        api: remoteApi,
+        roomId: roomId,
+        activityId: _token!,
+        fcmToken: confirmedFcmToken,
+      );
+    }
+    final remoteChanged = allowedBefore != _remote.canRequestToken;
     final now = DateTime.now().millisecondsSinceEpoch;
     // Renew an old local freshness deadline on a real room event, not on
     // a periodic network poll. Normal repeated speaker events are deduped.
     final recent =
         _lastPublishedAt != null &&
         now - _lastPublishedAt! < const Duration(minutes: 10).inMilliseconds;
-    if (sameSession && _status == status && !force && recent) return;
+    if (sameSession && _status == status && !remoteChanged && recent) return;
     _status = status;
     _lastPublishedAt = now;
     _deadline?.cancel();
@@ -89,18 +121,36 @@ class RoomLiveActivityBridge {
         refresh,
       );
     }
-    _queue('sync', {
-      'token': _token,
-      'startedAt': _startedAt,
-      'phase': status.phase.name,
-      'microphoneOn': status.microphoneOn,
-      'deadline': status.deadlineMillis,
-    });
+    _publish(status);
+  }
+
+  void _publish(RoomLiveActivityStatus status) => _queue('sync', {
+    'token': _token,
+    'startedAt': _startedAt,
+    'phase': status.phase.name,
+    'microphoneOn': status.microphoneOn,
+    'deadline': status.deadlineMillis,
+    if (status.timerStartedAtMillis != null)
+      'timerStartedAt': status.timerStartedAtMillis,
+    if (status.roleBadge != null) 'roleBadge': status.roleBadge,
+    if (status.language != null) 'language': status.language,
+    if (status.participantCount != null)
+      'participantCount': status.participantCount,
+    if (_remote.canRequestToken) 'allowRemote': true,
+  });
+
+  void resume(Object owner) {
+    final status = _status;
+    if (!identical(owner, _owner) || status == null) return;
+    if (status.phase != RoomLiveActivityPhase.reconnecting) _remote.resume();
+    _lastPublishedAt = DateTime.now().millisecondsSinceEpoch;
+    _publish(status);
   }
 
   void end(Object owner) {
     if (!identical(owner, _owner) || _token == null) return;
     _deadline?.cancel();
+    _remote.end();
     _owner = null;
     _roomId = null;
     _token = null;
@@ -130,5 +180,6 @@ class RoomLiveActivityBridge {
   void dispose() {
     if (_owner case final owner?) end(owner);
     _disposed = true;
+    if (remoteEnabled) _channel.setMethodCallHandler(null);
   }
 }

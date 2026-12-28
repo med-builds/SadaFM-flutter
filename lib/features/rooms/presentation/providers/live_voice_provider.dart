@@ -11,6 +11,7 @@ import 'package:sadafm_mobile/core/platform/room_audio_gate.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/engagements/data/engagement_api.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
+import 'package:sadafm_mobile/features/notifications/presentation/providers/push_registration.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_bluetooth_permission.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
@@ -43,12 +44,19 @@ final liveVoiceProvider = Provider.autoDispose((ref) {
     },
   );
   final activity = ref.watch(roomLiveActivityProvider);
+  final push = activity.remoteEnabled
+      ? ref.watch(pushRegistrationProvider)
+      : null;
   void publish() {
     if (!activity.enabled) return;
     activity.sync(
       session,
       session.roomId,
       session.roomLiveActivityStatus,
+      remoteApi: session.api,
+      confirmedFcmToken: session.localRoomUserId == null
+          ? null
+          : push?.confirmedIosToken(session.localRoomUserId!),
       refresh: () {
         if (ref.mounted) session.notifyActivityDeadline();
       },
@@ -56,7 +64,9 @@ final liveVoiceProvider = Provider.autoDispose((ref) {
   }
 
   session.addListener(publish);
+  push?.addListener(publish);
   ref.onDispose(() {
+    push?.removeListener(publish);
     session.removeListener(publish);
     activity.end(session);
     session.dispose();
@@ -258,6 +268,7 @@ class LiveVoice extends ChangeNotifier {
   bool get reconnecting =>
       _media?.connectionState == lk.ConnectionState.reconnecting;
   bool get refreshing => _fetching;
+  String? get localRoomUserId => _media?.localParticipant?.identity;
 
   /// No speculative room title, role or activity content is exported.
   RoomLiveActivityStatus? get roomLiveActivityStatus {
@@ -292,6 +303,17 @@ class LiveVoice extends ChangeNotifier {
       microMicDeadline: microDeadline,
       yourTurn: turn,
       turnDeadline: localDeadline(current.activity?['endsAt']),
+      turnStartedAt: localDeadline(current.activity?['startedAt']),
+      microMicStartedAt: localDeadline(
+        int.tryParse(local.attributes['seatJoinedAt'] ?? ''),
+      ),
+      roleBadge: current.isHost
+          ? 'host'
+          : current.canManage
+          ? 'moderator'
+          : null,
+      language: current.room.language,
+      participantCount: current.room.count,
     );
   }
 

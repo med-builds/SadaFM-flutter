@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import java.util.Locale
 import io.flutter.plugin.common.MethodChannel
 
 /**
@@ -118,17 +119,21 @@ class RoomPlaybackService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var expiry: Runnable? = null
 
-    private fun openIntent(state: RoomActivityState?, leave: Boolean = false): PendingIntent {
+    private fun openIntent(state: RoomActivityState?, leave: Boolean = false,
+                           turn: Boolean = false): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             if (state != null) {
                 action = Intent.ACTION_VIEW
                 data = Uri.Builder().scheme("sadafm-live").authority("room")
                     .appendPath("active-room").appendQueryParameter("session", state.token)
-                    .apply { if (leave) appendQueryParameter("action", "leave") }.build()
+                    .apply {
+                        if (leave) appendQueryParameter("action", "leave")
+                        else if (turn) appendQueryParameter("action", "turn")
+                    }.build()
             }
         }
-        return PendingIntent.getActivity(this, if (leave) 2 else 1, intent,
+        return PendingIntent.getActivity(this, if (leave) 2 else if (turn) 3 else 1, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
@@ -153,10 +158,30 @@ class RoomPlaybackService : Service() {
             val label = getString(state.label)
             val mic = getString(if (state.microphoneOn) R.string.room_activity_mic_on
                 else R.string.room_activity_mic_off)
-            generic.setContentText(if (state.phase == "refresh") label else if (state.phase in setOf("stageInvite", "microMic", "yourTurn", "reconnecting"))
-                "$label · $mic" else if (state.microphoneOn) mic else label)
-            generic.addAction(Notification.Action.Builder(null, getString(R.string.room_activity_open),
-                openIntent(state)).build())
+            val context = buildList {
+                if (state.phase in setOf("stageInvite", "microMic", "yourTurn", "reconnecting") ||
+                    (state.phase == "listening" && state.microphoneOn)) add(mic)
+                if (state.phase !in setOf("reconnecting", "refresh")) {
+                    when (state.roleBadge) {
+                        "host" -> add(getString(R.string.room_activity_host))
+                        "moderator" -> add(getString(R.string.room_activity_moderator))
+                    }
+                    state.language?.let {
+                        val locale = Locale.forLanguageTag(it)
+                        add(locale.getDisplayLanguage(resources.configuration.locales[0]))
+                    }
+                    state.participantCount?.let {
+                        add(resources.getQuantityString(R.plurals.room_activity_participants, it, it))
+                    }
+                }
+            }
+            generic.setContentTitle(if (state.phase == "refresh") getString(R.string.room_audio_title) else label)
+            generic.setContentText(context.joinToString(" · ").ifEmpty { getString(R.string.room_audio_open) })
+            // The OS owns the shape and hierarchy. A semantic accent is
+            // allowed; a colorized/custom RemoteViews card is not promoted.
+            generic.setColor(getColor(state.accent))
+            generic.addAction(Notification.Action.Builder(null, getString(state.primaryAction),
+                openIntent(state, turn = state.phase == "yourTurn")).build())
             generic.addAction(Notification.Action.Builder(null, getString(R.string.room_activity_leave),
                 openIntent(state, true)).build())
             val deadline = state.deadline
@@ -170,6 +195,9 @@ class RoomPlaybackService : Service() {
             // a standalone invitation, chat or game notification. Android 16
             // uses the documented extra; the OS/OEM/user controls promotion.
             if (state.phase != "refresh" && Build.VERSION.SDK_INT >= 36 && manager.canPostPromotedNotifications()) {
+                if (deadline == null) {
+                    state.criticalLabel?.let { generic.setShortCriticalText(getString(it)) }
+                }
                 generic.addExtras(Bundle().apply {
                     putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
                 })
@@ -196,7 +224,7 @@ class RoomPlaybackService : Service() {
             val task = Runnable {
                 // A suspended Flutter process cannot keep an expired invite
                 // actionable. Downgrade to a neutral return-to-room surface.
-                updateNotification(state.copy(phase = "refresh", deadline = null))
+                updateNotification(state.copy(phase = "refresh", deadline = null, language = null, participantCount = null, roleBadge = null))
             }
             expiry = task
             handler.postDelayed(task, (deadline - System.currentTimeMillis()).coerceAtLeast(0))

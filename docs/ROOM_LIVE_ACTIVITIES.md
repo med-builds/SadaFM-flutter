@@ -2,8 +2,8 @@
 
 One device-local system surface follows an authenticated, connected voice room.
 The preview/test fixture routes do not publish fake audio sessions to the OS.
-Existing in-app room return bars, audio lifecycle and backend contracts stay
-unchanged.
+Existing in-app room return bars and audio lifecycle stay unchanged. Remote
+terminal delivery is optional and disabled by default.
 
 ## Presentation
 
@@ -19,10 +19,17 @@ unchanged.
   converted from the room's existing server clock; native clocks render them
   without per-second IPC or HTTP. Repeated state notifications are deduplicated;
   a real room event may renew the local stale date after ten minutes.
-- No room title, participants, room/account identifiers, invitation note, game
-  prompt, chat or access token is sent to the system surface. Android redacts
+- Confirmed aggregate language, participant count and host/moderator role may
+  supplement the state, but no room title, individual participant identity,
+  room/account identifiers, invitation note, game prompt, chat or access token
+  is sent to the system surface. Android redacts
   even the status on private lock screens. English, French and Arabic resources
   use native localization and platform text layout.
+- Ocean marks ongoing voice, Coral marks a speaking invitation or timed seat,
+  and Iris marks a personal game turn. The iOS layout uses one glanceable tonal status surface, a dominant timer,
+  compact return/deep-link and leave controls, and a full-width native progress
+  track only for confirmed start/end intervals. Android retains system-controlled
+  notification composition and native countdowns. Reconnecting is neutral.
 
 ## Interaction and lifetime
 
@@ -39,14 +46,34 @@ unchanged.
 - Native timers downgrade expired state even if Dart is suspended. iOS sets a
   bounded stale date (earlier for timed states); it also clears surviving
   activities on cold launch. No activity is restarted after user dismissal.
-- The current implementation is **local ActivityKit**, not APNs remote Live
-  Activity delivery. LiveKit events update it while the app session runs.
-  Sleeping or terminated clients cannot guarantee immediate server-side
-  end/turn updates. A future remote update contract would require private
-  per-activity token registration, explicit ownership/expiry/revocation and
-  APNs update/end delivery; no new unverified endpoints were introduced.
+- A personal turn opens the currently confirmed activity, not a stale game;
+  opening the room never accepts an invitation or unmutes the microphone.
+- Local ActivityKit works without the backend extension. Optional remote dismissal
+  requires `SADAFM_REMOTE_LIVE_ACTIVITIES=true`, an already confirmed opted-in
+  iOS push device and the deployed authenticated routes below. It is off by
+  default. The native ActivityKit push token and confirmed FCM token are
+  registered privately with the server; registration and revocation follow the
+  current session and token rotation.
+
+## Optional remote terminal delivery
+
+`PUT /api/v1/voice-rooms/{roomId}/live-activities/{activityId}` registers
+`{fcmToken, pushToken}`; DELETE revokes the same owner-scoped registration.
+The backend validates membership and device ownership and bounds token lifetime.
+Only terminal room closure or member removal is delivered remotely. There is no
+remote microphone control, push-to-start, or remote game timer update. Local
+stale-date protection remains necessary if delivery is lost.
+
+Deploy User Service [draft #37](https://github.com/med-builds/SadaFM-user-service/pull/37)
+before Live Service [draft #22](https://github.com/med-builds/SadaFM-live-communication-service/pull/22)
+only after integration and signed-device validation. Neither has been deployed.
 
 ## Official guidance
+
+- [Google Material 3 Expressive research](https://design.google/library/expressive-material-design-google-research):
+  meaningful contrast, hierarchy and state-led color, not decorative effects.
+- [SwiftUI timed ProgressView](https://developer.apple.com/documentation/swiftui/progressview/init(timerinterval:countsdown:label:currentvaluelabel:)):
+  use native time-based progress with a confirmed interval.
 
 - [Apple Live Activities HIG](https://developer.apple.com/design/human-interface-guidelines/live-activities):
   one glanceable activity, useful controls, no duplicate alerts.

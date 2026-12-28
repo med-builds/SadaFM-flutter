@@ -1,4 +1,8 @@
 <resources>
   <color name="launch_background">#f7fafa</color>
   <color name="launcher_background">#f7fafa</color>
+  <color name="room_activity_ocean">#005C66</color>
+  <color name="room_activity_coral">#B54E3E</color>
+  <color name="room_activity_iris">#65549B</color>
+  <color name="room_activity_neutral">#445B63</color>
 </resources>

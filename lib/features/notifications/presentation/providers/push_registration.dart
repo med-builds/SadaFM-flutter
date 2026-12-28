@@ -72,6 +72,17 @@ class PushRegistration extends ChangeNotifier {
 
   bool _current(PushAccount account) => !_disposed && _target?.id == account.id;
 
+  /// Live Activity updates may only use the already-confirmed iOS push token
+  /// for this account. Never create a token or prompt for push permission here.
+  String? confirmedIosToken(String accountId) =>
+      !_disposed &&
+          device.platform == 'ios' &&
+          _target?.id == accountId &&
+          optedIn &&
+          (status == PushStatus.on || status == PushStatus.busy)
+      ? _registeredToken
+      : null;
+
   Future<void> _start() async {
     await device.initialize();
     _rotation ??= device.tokenChanges.listen(

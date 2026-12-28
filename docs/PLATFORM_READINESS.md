@@ -87,3 +87,8 @@ See [native room Live Activities](ROOM_LIVE_ACTIVITIES.md) for the conditional
 iOS ActivityKit extension, Android ongoing/eligible promoted notification,
 session-scoped deep links, privacy boundaries and actual device release gates.
 The background capture policy and demo fixtures remain unchanged.
+
+Expressive state-led native surfaces now use the same Ocean/Coral/Iris roles,
+confirmed role/language/count, and native countdowns. The optional authenticated
+remote-end contract is disabled in default builds pending backend deployment and
+signed-device verification; see the linked room Live Activities documentation.

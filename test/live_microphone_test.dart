@@ -726,7 +726,10 @@ void main() {
         ),
       );
       final accept = find.widgetWithText(FilledButton, 'Accept');
-      expect(tester.widget<FilledButton>(accept).onPressed, isNull);
+      // An expired invite has no actionable controls, not even a disabled
+      // accept button. The expiry notice is still visible and announced.
+      expect(accept, findsNothing);
+      expect(find.text('Micro-Mic invitation expired.'), findsOneWidget);
       expect(await voice.respondToMicroMicInvite(true), isFalse);
       expect(microInviteResponseAttempts, 0);
       voice.microMicInvite = null;

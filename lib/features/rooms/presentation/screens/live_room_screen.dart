@@ -46,9 +46,14 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_people.d
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_speakers.dart';
 
 class LiveRoomScreen extends ConsumerStatefulWidget {
-  const LiveRoomScreen(this.id, {this.resumeOnly = false, super.key});
+  const LiveRoomScreen(
+    this.id, {
+    this.resumeOnly = false,
+    this.openActivity = false,
+    super.key,
+  });
   final String id;
-  final bool resumeOnly;
+  final bool resumeOnly, openActivity;
 
   @override
   ConsumerState<LiveRoomScreen> createState() => _LiveRoomScreenState();
@@ -58,7 +63,9 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
   String get id => widget.id;
 
   bool _joinAttemptScheduled = false;
-  LiveRoomFocus _focus = LiveRoomFocus.conversation;
+  late LiveRoomFocus _focus = widget.openActivity
+      ? LiveRoomFocus.activity
+      : LiveRoomFocus.conversation;
   bool _reactionsOpen = false;
 
   void _closeReactions() {
@@ -241,10 +248,14 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.id != widget.id) {
       _joinAttemptScheduled = false;
-      _focus = LiveRoomFocus.conversation;
+      _focus = widget.openActivity
+          ? LiveRoomFocus.activity
+          : LiveRoomFocus.conversation;
       _reactionsOpen = false;
       _activityInputKey = null;
       _offeredStoryTurn = null;
+    } else if (widget.openActivity && !oldWidget.openActivity) {
+      _focus = LiveRoomFocus.activity;
     }
   }
 

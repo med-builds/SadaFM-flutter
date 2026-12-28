@@ -20,6 +20,7 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_people.d
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_participation_button.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_speakers.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/live_activity_panel.dart';
+import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_editor.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/providers/live_activity_actions.dart';
 import 'package:sadafm_mobile/features/engagements/data/engagement_api.dart';
@@ -2286,7 +2287,22 @@ void main() {
     expect(tester.takeException(), isNull);
 
     expect(find.byType(SegmentedButton<LiveRoomFocus>), findsNothing);
-    expect(find.byKey(const ValueKey('room-play')), findsOneWidget);
+    expect(find.byKey(const ValueKey('room-play')), findsNothing);
+    // Secondary activity access folds into More at 320dp / 200% to keep the
+    // voice action and writing space usable. Verify the actual localized path.
+    final more = find.byKey(const ValueKey('room-toolbar-more'));
+    expect(more.hitTestable(), findsOneWidget);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final start = find.text('بدء نشاط');
+    await tester.ensureVisible(start);
+    expect(start.hitTestable(), findsOneWidget);
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+    expect(find.byType(ActivityEditor), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('room-toggle-comments-focus')),
       findsOneWidget,

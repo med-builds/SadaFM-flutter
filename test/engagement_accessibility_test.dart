@@ -34,10 +34,23 @@ void main() {
       for (final game in DemoActivity.values) {
         controller.preview(game);
         await tester.pumpAndSettle();
-        final peek = find.byKey(const ValueKey('demo-room-activity-peek'));
-        await tester.ensureVisible(peek);
-        final expand = find.byKey(const ValueKey('room-expand-activity'));
-        await tester.tap(expand.evaluate().isNotEmpty ? expand : peek);
+        // At enlarged text the active game moves into the existing contextual
+        // dock menu when an inline preview would crowd the conversation.
+        // Follow the same real, localized action on both operating systems.
+        final direct = find.byKey(const ValueKey('room-dock-active-activity'));
+        if (direct.evaluate().isNotEmpty) {
+          expect(direct.hitTestable(), findsOneWidget);
+          await tester.tap(direct);
+        } else {
+          final tools = find.byKey(const ValueKey('room-comment-tools'));
+          expect(tools.hitTestable(), findsOneWidget);
+          final label = game.label(tester.element(tools));
+          await tester.tap(tools);
+          await tester.pumpAndSettle();
+          final action = find.text(label).hitTestable();
+          expect(action, findsOneWidget);
+          await tester.tap(action);
+        }
         await tester.pumpAndSettle();
         final sheet = find.byType(DemoActivityWorkspace);
         expect(Directionality.of(tester.element(sheet)), TextDirection.rtl);

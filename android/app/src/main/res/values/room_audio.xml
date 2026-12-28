@@ -11,4 +11,17 @@
     <string name="room_activity_your_turn">Your turn</string>
     <string name="room_activity_leave">Leave room</string>
     <string name="room_activity_open">Open room</string>
+    <string name="room_activity_chip_reconnecting">Sync</string>
+    <string name="room_activity_chip_invite">Invite</string>
+    <string name="room_activity_chip_turn">Turn</string>
+    <string name="room_activity_chip_mic">Mic on</string>
+    <string name="room_activity_view_invite">View invitation</string>
+    <string name="room_activity_return_stage">Return to stage</string>
+    <string name="room_activity_play">Play now</string>
+    <plurals name="room_activity_participants">
+        <item quantity="one">%d participant</item>
+        <item quantity="other">%d participants</item>
+    </plurals>
+    <string name="room_activity_host">Host</string>
+    <string name="room_activity_moderator">Moderator</string>
 </resources>

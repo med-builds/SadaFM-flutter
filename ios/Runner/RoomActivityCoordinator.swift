@@ -8,16 +8,19 @@ final class RoomActivityCoordinator {
   private var activity: Activity<RoomActivityAttributes>?
   private var lastToken: String?
   private var work: Task<Void, Never>?
+  private var tokenObserver: Task<Void, Never>?
+  private var stateObserver: Task<Void, Never>?
+  private let channel: FlutterMethodChannel
 
   init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "sadafm/room_live_activity",
+                                   binaryMessenger: messenger)
     // A cold process must not restore a room that no longer has live audio.
     work = Task {
       for old in Activity<RoomActivityAttributes>.activities {
         await old.end(nil, dismissalPolicy: .immediate)
       }
     }
-    let channel = FlutterMethodChannel(name: "sadafm/room_live_activity",
-                                       binaryMessenger: messenger)
     channel.setMethodCallHandler { [self] call, result in
       let previous = work
       work = Task { @MainActor in
@@ -33,6 +36,7 @@ final class RoomActivityCoordinator {
                 let started = values["startedAt"] as? NSNumber,
                 let rawPhase = values["phase"] as? String,
                 let phase = RoomActivityAttributes.ContentState.Phase(rawValue: rawPhase),
+                phase != .ended,
                 let mic = values["microphoneOn"] as? Bool else {
             result(FlutterError(code: "invalid_activity", message: nil, details: nil))
             return
@@ -47,8 +51,24 @@ final class RoomActivityCoordinator {
             result(FlutterError(code: "invalid_activity", message: nil, details: nil))
             return
           }
+          let language = (values["language"] as? String).flatMap {
+            $0.range(of: "\\A[a-z]{2,3}\\z", options: .regularExpression) == nil ? nil : $0
+          }
+          let count = (values["participantCount"] as? Int).flatMap {
+            (1...10_000).contains($0) ? $0 : nil
+          }
+          let timerStart = (values["timerStartedAt"] as? NSNumber).flatMap {
+            let time = Date(timeIntervalSince1970: $0.doubleValue / 1000)
+            return time.timeIntervalSince1970 > 0 && time <= Date() &&
+              deadline.map({ time < $0 }) == true ? time : nil
+          }
+          let role = (values["roleBadge"] as? String).flatMap {
+            ["host", "moderator"].contains($0) ? $0 : nil
+          }
           await sync(token: token, startedAt: start, phase: phase,
-                     microphoneOn: mic, deadline: deadline)
+                     microphoneOn: mic, deadline: deadline, timerStartedAt: timerStart,
+                     roleBadge: role, language: language,
+                     participantCount: count, allowRemote: values["allowRemote"] as? Bool == true)
           result(nil)
         default:
           result(FlutterMethodNotImplemented)
@@ -59,6 +79,10 @@ final class RoomActivityCoordinator {
 
   private func end() async {
     lastToken = nil
+    tokenObserver?.cancel()
+    tokenObserver = nil
+    stateObserver?.cancel()
+    stateObserver = nil
     if let current = activity {
       activity = nil
       await current.end(nil, dismissalPolicy: .immediate)
@@ -67,7 +91,9 @@ final class RoomActivityCoordinator {
 
   private func sync(token: String, startedAt: Date,
                     phase: RoomActivityAttributes.ContentState.Phase,
-                    microphoneOn: Bool, deadline: Date?) async {
+                    microphoneOn: Bool, deadline: Date?, timerStartedAt: Date?,
+                    roleBadge: String?, language: String?,
+                    participantCount: Int?, allowRemote: Bool) async {
     if lastToken != token { await end() }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else {
       await end()
@@ -79,11 +105,17 @@ final class RoomActivityCoordinator {
     // earlier when a server-provided invitation/turn expires.
     let stale = min(deadline ?? .distantFuture, now.addingTimeInterval(900))
     let state = RoomActivityAttributes.ContentState(
-      phase: phase, microphoneOn: microphoneOn, deadline: deadline)
+      phase: phase, microphoneOn: microphoneOn, deadline: deadline,
+      timerStartedAt: timerStartedAt, roleBadge: roleBadge,
+      language: language, participantCount: participantCount)
     let content = ActivityContent(state: state, staleDate: stale)
     if let current = activity {
       guard current.activityState != .dismissed, current.activityState != .ended else {
         return // Never recreate an activity the user dismissed.
+      }
+      if !allowRemote {
+        tokenObserver?.cancel()
+        tokenObserver = nil
       }
       await current.update(content)
       return
@@ -92,12 +124,58 @@ final class RoomActivityCoordinator {
       return
     }
     do {
-      activity = try Activity.request(
-        attributes: RoomActivityAttributes(token: token, startedAt: startedAt),
-        content: content, pushType: nil)
+      let attributes = RoomActivityAttributes(token: token, startedAt: startedAt)
+      let current: Activity<RoomActivityAttributes>
+      if allowRemote {
+        do {
+          current = try Activity.request(attributes: attributes, content: content, pushType: .token)
+        } catch {
+          // A missing APNs capability must not remove the local activity.
+          current = try Activity.request(attributes: attributes, content: content, pushType: nil)
+        }
+      } else {
+        current = try Activity.request(attributes: attributes, content: content, pushType: nil)
+      }
+      activity = current
       lastToken = token
+      observe(current, token: token, allowRemote: allowRemote)
     } catch {
       // System permissions, capacity or background rules must not affect audio.
     }
+  }
+
+  private func observe(_ current: Activity<RoomActivityAttributes>,
+                       token: String, allowRemote: Bool) {
+    if allowRemote {
+      tokenObserver = Task { @MainActor [weak self] in
+        if let data = current.pushToken {
+          self?.emitPushToken(data, activityToken: token)
+        }
+        for await data in current.pushTokenUpdates {
+          if Task.isCancelled { return }
+          self?.emitPushToken(data, activityToken: token)
+        }
+      }
+    }
+    stateObserver = Task { @MainActor [weak self] in
+      for await state in current.activityStateUpdates {
+        guard !Task.isCancelled, let self, self.lastToken == token else { return }
+        if state == .ended || state == .dismissed {
+          self.tokenObserver?.cancel()
+          self.tokenObserver = nil
+          // Ending a system card does not leave a voice room. Only revoke
+          // its optional remote delivery binding; LiveKit owns audio.
+          self.channel.invokeMethod("activityEnded", arguments: ["token": token])
+          return
+        }
+      }
+    }
+  }
+
+  private func emitPushToken(_ data: Data, activityToken: String) {
+    guard lastToken == activityToken, !Task.isCancelled, !data.isEmpty else { return }
+    let hex = data.map { String(format: "%02x", $0) }.joined()
+    channel.invokeMethod("pushToken",
+      arguments: ["token": activityToken, "pushToken": hex])
   }
 }

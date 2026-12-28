@@ -17,6 +17,20 @@ class RoomApi {
       );
   Future<ApiResponse> snapshot(String id) =>
       http.request('GET', _room(id, ['participants', 'snapshot']));
+  Future<ApiResponse> registerLiveActivity(
+    String roomId,
+    String activityId, {
+    required String fcmToken,
+    required String pushToken,
+  }) => http.request(
+    'PUT',
+    _room(roomId, ['live-activities', activityId]),
+    body: {'fcmToken': fcmToken, 'pushToken': pushToken},
+  );
+
+  Future<ApiResponse> revokeLiveActivity(String roomId, String activityId) =>
+      http.request('DELETE', _room(roomId, ['live-activities', activityId]));
+
   Future<ApiResponse> create({
     required String title,
     required String topic,

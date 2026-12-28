@@ -297,12 +297,27 @@ class StageActions extends StatelessWidget {
             builder: (context, bounds) {
               final standardText =
                   MediaQuery.textScalerOf(context).scale(16) <= 19;
+              final actionCount =
+                  1 + // reactions
+                  (returnShortcut ? 1 : 0) +
+                  (!compact && !foldActivity && activityAction != null
+                      ? 1
+                      : 0) +
+                  (moreActions.isNotEmpty || roomHeaderActions.isNotEmpty
+                      ? 1
+                      : 0) +
+                  (!foldKeyboard && keyboardAction != null ? 1 : 0) +
+                  (onLeaveRoom != null ? 1 : 0);
+              final phoneInlineMinimum =
+                  SadaExpressiveToolbar.primaryExtent +
+                  actionCount * SadaExpressiveToolbar.actionExtent +
+                  2 * Space.xs +
+                  2 * (compact ? Space.xxs : Space.xs) +
+                  130; // At least the intended readable composer width.
               final inline = phoneDock
                   ? standardText &&
-                        bounds.maxWidth >=
-                            (!foldActivity && activityAction != null
-                                ? 390
-                                : 340)
+                        (!compact || inlineWhileCompact) &&
+                        bounds.maxWidth >= phoneInlineMinimum
                   : compact
                   ? inlineWhileCompact && bounds.maxWidth >= 480
                   : standardText && bounds.maxWidth >= 500;
