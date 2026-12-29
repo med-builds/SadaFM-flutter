@@ -1,0 +1,40 @@
+# Manual, unsigned simulator verification. No secrets, publishing or triggers.
+workflows:
+  ios-simulator-verification:
+    name: SadaFM iOS simulator verification
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: "3.50.3"
+      xcode: "27.2"
+      cocoapods: default
+    scripts:
+      - name: Verify toolchain
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          flutter --version
+          xcrun simctl list devices available
+      - name: Resolve locked Flutter dependencies
+        script: |
+          set -euo pipefail
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+      - name: Compile Runner and WidgetKit extension
+        script: |
+          set -euo pipefail
+          flutter build ios --simulator --debug --no-pub
+      - name: Verify embedded native activity and archive simulator app
+        script: |
+          set -euo pipefail
+          APP=build/ios/iphonesimulator/Runner.app
+          EXT="$APP/PlugIns/RoomActivity.appex"
+          test -d "$APP"
+          test -f "$EXT/RoomActivity"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$EXT/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist"
+          file "$APP/Runner" "$EXT/RoomActivity"
+          mkdir -p build/ios/verification
+          ditto -c -k --keepParent "$APP" build/ios/verification/SadaFM-iOS-simulator.zip
+    artifacts:
+      - build/ios/verification/SadaFM-iOS-simulator.zip
