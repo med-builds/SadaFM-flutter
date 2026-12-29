@@ -10,6 +10,9 @@ target.add_dependency(runner)
 file = project.main_group.new_file('../tool/ios_activity_verification/RoomActivityUITests.swift')
 target.add_file_references([file])
 target.build_configurations.each do |configuration|
+  # Xcodeproj's generated UI-test template leaves PRODUCT_NAME unset.
+  # Xcode then forms an empty .xctest wrapper and colliding runner outputs.
+  configuration.build_settings['PRODUCT_NAME'] = '$(TARGET_NAME)'
   configuration.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.sadafm.mobile.RoomActivityUITests'
   configuration.build_settings['GENERATE_INFOPLIST_FILE'] = 'YES'
   configuration.build_settings['TEST_TARGET_NAME'] = 'Runner'
