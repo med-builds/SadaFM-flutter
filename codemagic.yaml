@@ -64,7 +64,7 @@ workflows:
           UDID=$(python3 tool/ios_activity_verification/select_simulator.py)
           printf '%s\n' "$UDID" > /tmp/sadafm-fixture-udid
           xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl status_bar "$UDID" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+          xcrun simctl status_bar "$UDID" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState discharging --batteryLevel 100
       - name: Exercise ActivityKit and capture system surfaces
         script: |
           set -euo pipefail
