@@ -40,5 +40,14 @@ for class in \
   awk -v class="$class" '$1 == "C" && $2 == "d" && $NF == class { found=1 } END { exit !found }' \
     <<< "$dex_classes" || fail "Required runtime class missing: $class. Run flutter pub get before building."
 done
+# ABI metadata alone can come from an unrelated plugin library. Confirm the
+# ARM64 Flutter engine, WebRTC transport, and debug Dart kernel are packaged.
+files=$("$analyzer" files list "$apk")
+for entry in \
+  /lib/arm64-v8a/libflutter.so \
+  /lib/arm64-v8a/libjingle_peerconnection_so.so \
+  /assets/flutter_assets/kernel_blob.bin; do
+  grep -Fxq "$entry" <<< "$files" || fail "Required runtime file missing: $entry"
+done
 "$tools/apksigner" verify --verbose "$apk"
 grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)' <<< "$badging"
