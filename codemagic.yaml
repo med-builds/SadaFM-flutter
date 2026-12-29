@@ -54,9 +54,20 @@ workflows:
           flutter --version
           flutter pub get --enforce-lockfile
           flutter gen-l10n
-          flutter build ios --simulator --debug --config-only --no-pub \
-            --target=tool/ios_activity_verification/main.dart \
-            --dart-define=SADAFM_NATIVE_ACTIVITY_FIXTURE=true
+          configure_fixture() {
+            flutter build ios --simulator --debug --config-only --no-pub \
+              --target=tool/ios_activity_verification/main.dart \
+              --dart-define=SADAFM_NATIVE_ACTIVITY_FIXTURE=true
+          }
+          # Retry only a transient SwiftPM binary download timeout; all other
+          # errors fail normally. The workflow's 45-minute limit still applies.
+          if configure_fixture 2>&1 | tee /tmp/sadafm-fixture-config.log; then
+            :
+          elif grep -q 'downloadError("The request timed out.")' /tmp/sadafm-fixture-config.log; then
+            configure_fixture
+          else
+            exit 1
+          fi
           ruby tool/ios_activity_verification/add_ui_test_target.rb
       - name: Boot a supported Dynamic Island simulator
         script: |
