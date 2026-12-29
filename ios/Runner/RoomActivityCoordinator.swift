@@ -33,6 +33,28 @@ final class RoomActivityCoordinator {
       work = Task { @MainActor in
         await previous?.value
         switch call.method {
+        #if DEBUG && targetEnvironment(simulator)
+        case "fixtureState":
+          guard ProcessInfo.processInfo.arguments.contains("--sadafm-native-fixture") else {
+            result(FlutterMethodNotImplemented)
+            return
+          }
+          let activities = Activity<RoomActivityAttributes>.activities.filter {
+            $0.activityState != .ended && $0.activityState != .dismissed
+          }
+          let current = activities.first
+          let state = current?.content.state
+          result([
+            "count": activities.count,
+            "phase": state?.phase.rawValue ?? "",
+            "kind": state?.activityKind ?? "",
+            "hasPortrait": state?.speakerPortrait != nil,
+            "speaker": state?.speakerName ?? "",
+            "hasDeadline": state?.deadline != nil,
+            "stageMic": state?.stageMic == true,
+            "active": current?.activityState == .active,
+          ] as [String: Any])
+        #endif
         case "end":
           await end()
           result(nil)

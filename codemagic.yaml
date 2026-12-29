@@ -38,3 +38,52 @@ workflows:
           ditto -c -k --keepParent "$APP" build/ios/verification/SadaFM-iOS-simulator.zip
     artifacts:
       - build/ios/verification/SadaFM-iOS-simulator.zip
+  ios-native-activity-captures:
+    name: SadaFM native Live Activity simulator captures
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      flutter: "3.50.3"
+      xcode: "27.2"
+      cocoapods: default
+    scripts:
+      - name: Configure isolated fixture
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          flutter --version
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+          flutter build ios --simulator --debug --config-only --no-pub \
+            --target=tool/ios_activity_verification/main.dart \
+            --dart-define=SADAFM_NATIVE_ACTIVITY_FIXTURE=true
+          ruby tool/ios_activity_verification/add_ui_test_target.rb
+      - name: Boot a supported Dynamic Island simulator
+        script: |
+          set -euo pipefail
+          UDID=$(python3 tool/ios_activity_verification/select_simulator.py)
+          printf '%s\n' "$UDID" > /tmp/sadafm-fixture-udid
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100
+      - name: Exercise ActivityKit and capture system surfaces
+        script: |
+          set -euo pipefail
+          mkdir -p build/ios/verification
+          UDID=$(cat /tmp/sadafm-fixture-udid)
+          RESULT="$PWD/build/ios/verification/RoomActivity.xcresult"
+          set +e
+          xcodebuild test -workspace ios/Runner.xcworkspace -scheme RoomActivityFixture \
+            -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
+            -parallel-testing-enabled NO -only-testing:RoomActivityUITests \
+            -resultBundlePath "$RESULT" CODE_SIGNING_ALLOWED=NO
+          status=$?
+          set -e
+          if [ -d "$RESULT" ]; then
+            xcrun xcresulttool export attachments --path "$RESULT" \
+              --output-path build/ios/verification/screenshots || true
+            ditto -c -k --keepParent "$RESULT" build/ios/verification/RoomActivity-xcresult.zip
+          fi
+          exit "$status"
+    artifacts:
+      - build/ios/verification/screenshots/**/*
+      - build/ios/verification/RoomActivity-xcresult.zip
