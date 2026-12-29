@@ -129,20 +129,34 @@ class _FixtureState extends State<_Fixture> {
         'allowRemote': false,
       });
       // Confirm the actual ActivityKit state, not just a successful IPC call.
-      final native = await _channel.invokeMapMethod<String, Object?>(
-        'fixtureState',
-      );
-      final valid =
-          native?['count'] == 1 &&
-          native?['phase'] == phase.name &&
-          native?['kind'] == (kind?.name ?? '') &&
-          native?['hasPortrait'] == hasSpeaker &&
-          native?['speaker'] ==
-              (hasSpeaker ? (mic ? 'Jilali' : 'Amina') : '') &&
-          native?['hasDeadline'] == timed &&
-          native?['stageMic'] == mic &&
-          native?['active'] == true;
-      _result = valid ? 'Native ready: $label' : 'Native mismatch: $label';
+      final expected = <String, Object?>{
+        'count': 1,
+        'phase': phase.name,
+        'kind': kind?.name ?? '',
+        'hasPortrait': hasSpeaker,
+        'speaker': hasSpeaker ? (mic ? 'Jilali' : 'Amina') : '',
+        'hasDeadline': timed,
+        'stageMic': mic,
+        'active': true,
+      };
+      // ActivityKit publishes updated descriptors asynchronously. The CI logs
+      // showed the new content arriving after the first immediate read.
+      final wait = Stopwatch()..start();
+      Map<String, Object?>? native;
+      List<String> mismatches;
+      do {
+        native = await _channel.invokeMapMethod<String, Object?>('fixtureState');
+        mismatches = [
+          for (final entry in expected.entries)
+            if (native?[entry.key] != entry.value)
+              '${entry.key}: received ${native?[entry.key]}, expected ${entry.value}',
+        ];
+        if (mismatches.isEmpty) break;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      } while (wait.elapsed < const Duration(seconds: 5));
+      _result = mismatches.isEmpty
+          ? 'Native ready: $label'
+          : 'Native mismatch: $label (${mismatches.join('; ')})';
     } catch (error) {
       _result = 'Fixture error: $error';
     } finally {
@@ -155,9 +169,13 @@ class _FixtureState extends State<_Fixture> {
     setState(() => _busy = true);
     try {
       await _channel.invokeMethod<void>('end');
-      final state = await _channel.invokeMapMethod<String, Object?>(
-        'fixtureState',
-      );
+      final wait = Stopwatch()..start();
+      Map<String, Object?>? state;
+      do {
+        state = await _channel.invokeMapMethod<String, Object?>('fixtureState');
+        if (state?['count'] == 0) break;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      } while (wait.elapsed < const Duration(seconds: 5));
       _result = state?['count'] == 0 ? 'Native ended' : 'Native still present';
     } finally {
       if (mounted) setState(() => _busy = false);

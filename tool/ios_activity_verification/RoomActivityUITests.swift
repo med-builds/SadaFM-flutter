@@ -18,7 +18,7 @@ final class RoomActivityUITests: XCTestCase {
       if !button.isHittable { app.swipeUp() }
       button.tap()
       let ready = app.staticTexts["Native ready: \(label)"]
-      XCTAssertTrue(ready.waitForExistence(timeout: 15), "ActivityKit failed: \(label)")
+      XCTAssertTrue(ready.waitForExistence(timeout: 15), "ActivityKit failed: \(label) \(app.debugDescription)")
       XCUIDevice.shared.press(.home)
       XCTAssertTrue(springboard.wait(for: .runningForeground, timeout: 10))
       // Wait for SpringBoard's native presentation to settle before capturing.
@@ -29,6 +29,14 @@ final class RoomActivityUITests: XCTestCase {
         .press(forDuration: 1.0)
       RunLoop.current.run(until: Date().addingTimeInterval(1.25))
       capture("\(label)-expanded-attempt")
+      XCUIDevice.shared.press(.home)
+      // Notification Center is a native system surface; unlike a recreated
+      // card in the fixture, this capture can reveal the WidgetKit layout.
+      let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.005))
+      let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.76))
+      top.press(forDuration: 0.05, thenDragTo: bottom)
+      RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+      capture("\(label)-notification-center-attempt")
       XCUIDevice.shared.press(.home)
       app.activate()
     }
