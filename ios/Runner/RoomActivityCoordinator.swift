@@ -80,18 +80,18 @@ final class RoomActivityCoordinator {
             result(FlutterError(code: "invalid_activity", message: nil, details: nil))
             return
           }
-          let language = (values["language"] as? String).flatMap {
+          let language: String? = (values["language"] as? String).flatMap {
             $0.range(of: "\\A[a-z]{2,3}\\z", options: .regularExpression) == nil ? nil : $0
           }
-          let count = (values["participantCount"] as? Int).flatMap {
+          let count: Int? = (values["participantCount"] as? Int).flatMap {
             (1...10_000).contains($0) ? $0 : nil
           }
-          let timerStart = (values["timerStartedAt"] as? NSNumber).flatMap {
+          let timerStart: Date? = (values["timerStartedAt"] as? NSNumber).flatMap {
             let time = Date(timeIntervalSince1970: $0.doubleValue / 1000)
             return time.timeIntervalSince1970 > 0 && time <= Date() &&
               deadline.map({ time < $0 }) == true ? time : nil
           }
-          let role = (values["roleBadge"] as? String).flatMap {
+          let role: String? = (values["roleBadge"] as? String).flatMap {
             ["host", "moderator"].contains($0) ? $0 : nil
           }
           let speakerExpiry = (values["speakerExpiresAt"] as? NSNumber).map {
@@ -107,15 +107,15 @@ final class RoomActivityCoordinator {
           }
           let portrait = speakerName == nil ? nil :
             (values["speakerPortrait"] as? FlutterStandardTypedData)?.data
-          let energy = (values["speakerEnergy"] as? Int).flatMap {
+          let energy: Int? = (values["speakerEnergy"] as? Int).flatMap {
             speakerName != nil && (1...4).contains($0) ? $0 : nil
           }
-          let kind = (values["activityKind"] as? String).flatMap {
+          let kind: String? = (values["activityKind"] as? String).flatMap {
             ["quiz", "wordClue", "hotSeat", "twoTruths", "storyChain", "poll"].contains($0) &&
               (phase == .yourTurn || phase == .activityResponse || (speakerName != nil &&
                 [.listening, .muted, .speaking].contains(phase))) ? $0 : nil
           }
-          let actionExpiry = (values["actionExpiresAt"] as? NSNumber).flatMap {
+          let actionExpiry: Date? = (values["actionExpiresAt"] as? NSNumber).flatMap {
             let time = Date(timeIntervalSince1970: $0.doubleValue / 1000)
             guard phase != .activityResponse ||
               ["quiz", "wordClue", "twoTruths", "poll"].contains(kind ?? "") else { return nil }
