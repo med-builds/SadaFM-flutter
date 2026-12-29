@@ -14,9 +14,6 @@ Future<void> main() async {
     throw StateError('The Live Activity fixture is simulator CI only.');
   }
   WidgetsFlutterBinding.ensureInitialized();
-  // The native probe is unavailable on physical devices and release builds.
-  // Fail closed before exposing any synthetic state controls.
-  await _FixtureState._channel.invokeMethod<Object?>('fixtureState');
   runApp(const MaterialApp(home: _Fixture()));
 }
 
@@ -60,8 +57,35 @@ class _FixtureState extends State<_Fixture> {
     ('Reconnecting', RoomLiveActivityPhase.reconnecting, null),
   ];
   late final _started = DateTime.now().millisecondsSinceEpoch;
-  String _result = 'Ready';
+  String _result = 'Connecting to ActivityKit';
+  bool _ready = false;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initialize());
+  }
+
+  Future<void> _initialize() async {
+    // Render the diagnostic screen first, but expose no synthetic controls
+    // until the debug-simulator native probe has verified the launch argument.
+    try {
+      final native = await _channel
+          .invokeMapMethod<String, Object?>('fixtureState')
+          .timeout(const Duration(seconds: 10));
+      if (native == null || native['count'] != 0) {
+        throw StateError('Native startup state is not empty');
+      }
+      if (!mounted) return;
+      setState(() {
+        _ready = true;
+        _result = 'Ready';
+      });
+    } catch (error) {
+      if (mounted) setState(() => _result = 'Native startup error: $error');
+    }
+  }
 
   Future<void> _show(
     (String, RoomLiveActivityPhase, RoomLiveActivityKind?) scenario,
@@ -149,21 +173,22 @@ class _FixtureState extends State<_Fixture> {
         children: [
           Text(_result),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final scenario in _scenarios)
-                FilledButton(
-                  onPressed: _busy ? null : () => _show(scenario),
-                  child: Text(scenario.$1),
+          if (_ready)
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final scenario in _scenarios)
+                  FilledButton(
+                    onPressed: _busy ? null : () => _show(scenario),
+                    child: Text(scenario.$1),
+                  ),
+                OutlinedButton(
+                  onPressed: _busy ? null : _end,
+                  child: const Text('End activity'),
                 ),
-              OutlinedButton(
-                onPressed: _busy ? null : _end,
-                child: const Text('End activity'),
-              ),
-            ],
-          ),
+              ],
+            ),
         ],
       ),
     ),

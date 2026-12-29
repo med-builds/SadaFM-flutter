@@ -7,6 +7,8 @@ final class RoomActivityUITests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments += ["--sadafm-native-fixture"]
     app.launch()
+    XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 30),
+                  "Fixture startup failed: \(app.debugDescription)")
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let cases = ["Listening", "Active speaker", "Micro-Mic", "Stage invite", "Quick quiz",
                  "Word clue", "Hot seat", "Two Truths", "Story Chain", "Poll", "Reconnecting"]

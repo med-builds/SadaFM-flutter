@@ -4,6 +4,9 @@ require 'xcodeproj'
 project_path = File.expand_path('../../ios/Runner.xcodeproj', __dir__)
 project = Xcodeproj::Project.open(project_path)
 runner = project.targets.find { |target| target.name == 'Runner' } or abort 'Runner missing'
+# Swift's DEBUG condition is independent of GCC's DEBUG=1 definition.
+# Enable the simulator-only native verification probe in the disposable Debug target.
+runner.build_configurations.find { |c| c.name == 'Debug' }.build_settings['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = '$(inherited) DEBUG'
 abort 'Fixture target already exists' if project.targets.any? { |target| target.name == 'RoomActivityUITests' }
 target = project.new_target(:ui_test_bundle, 'RoomActivityUITests', :ios, '16.2')
 target.add_dependency(runner)
