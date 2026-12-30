@@ -182,7 +182,7 @@ struct RoomActivityWidget: Widget {
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           if presentation.hasSpeaker(context.state) {
-            RoomActivitySpeakerPortrait(context: context, size: 48, island: true)
+            RoomActivitySpeakerPortrait(context: context, size: 36, island: true)
           } else {
             RoomActivityMark(presentation: presentation, island: true)
           }
@@ -191,9 +191,11 @@ struct RoomActivityWidget: Widget {
           RoomActivityStatusAccessory(context: context, island: true)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(alignment: .leading, spacing: 4) {
+          VStack(alignment: .leading, spacing: 3) {
             RoomActivityHeading(context: context, presentation: presentation, island: true)
-            RoomActivityProgress(context: context, island: true)
+            // The island already has an exact native countdown in its trailing
+            // region. Keep room for full-size controls; the Lock Screen holds
+            // the additional progress track.
             if context.state.phase != .ended {
               RoomActivityActions(context: context, presentation: presentation, island: true)
             }
@@ -493,30 +495,33 @@ private struct RoomActivityHeading: View {
     VStack(alignment: .leading, spacing: 3) {
       if let name = speaker, voice {
         Text(verbatim: name)
-          .font(.title2.weight(.bold))
+          .font((island ? Font.headline : Font.title2).weight(.bold))
           .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
-          .lineLimit(2)
+          .lineLimit(island ? 1 : 2)
           .privacySensitive()
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 3) {
+          .accessibilityLabel(island ? Text("Speaking: \(name)") : Text(verbatim: name))
+        if !island {
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 3) {
+              Label("Speaking", systemImage: "waveform")
+              Text("·")
+              Text(game ?? "Live")
+            }
             Label("Speaking", systemImage: "waveform")
-            Text("·")
-            Text(game ?? "Live")
           }
-          Label("Speaking", systemImage: "waveform")
-        }
           .font(.caption.weight(.medium))
-          .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
+          .foregroundStyle(custom ? tone.onContainer(dark: dark) : Color.primary)
           .padding(.horizontal, 8)
           .padding(.vertical, 3)
           .background(custom ? tone.ink(dark: dark).opacity(0.13) : Color.secondary.opacity(0.12),
                       in: Capsule())
           .privacySensitive()
+        }
       } else {
         Text(presentation.actionable ? game ?? presentation.label : presentation.label)
           .font(.headline.weight(.bold))
           .foregroundStyle(custom ? (island ? tone.ink(dark: dark) : tone.onContainer(dark: dark)) : Color.primary)
-          .lineLimit(2)
+          .lineLimit(island ? 1 : 2)
           .accessibilityHint(context.state.phase == .yourTurn ? Text("Your turn") : Text(""))
           .privacySensitive(presentation.actionable && game != nil)
         if let name = speaker {
@@ -538,7 +543,7 @@ private struct RoomActivityHeading: View {
           .accessibilityLabel(context.state.phase == .yourTurn
             ? Text("Your turn") + Text(", ") + Text("Speaking: \(name)")
             : Text("Speaking: \(name)"))
-        } else if context.state.phase == .yourTurn, game != nil {
+        } else if !island, context.state.phase == .yourTurn, game != nil {
           Text("Your turn").font(.caption).foregroundStyle(.secondary)
         }
       }
@@ -596,7 +601,7 @@ private struct RoomActivityStatusAccessory: View {
             .foregroundStyle(contrast == .increased || dimmed ? Color.primary :
               island ? tone.ink(dark: dark) : tone.onContainer(dark: dark))
             .accessibilityHint("Time remaining")
-          if context.state.phase != .stageInvite, let mic = context.state.microphoneOn {
+          if !island, context.state.phase != .stageInvite, let mic = context.state.microphoneOn {
             RoomMicrophoneSymbol(on: mic)
               .font(.caption.weight(.medium))
               .foregroundStyle(.secondary)
