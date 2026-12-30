@@ -73,9 +73,8 @@ class _StageSpeakersState extends State<StageSpeakers> {
                       !room.hostMuted(speaker.id) &&
                       widget.voice.participantIsMuted(speaker.id) != true &&
                       widget.voice.participantIsSpeaking(speaker.id) == true,
-                  muted: room.hostMuted(speaker.id)
-                      ? true
-                      : widget.voice.participantIsMuted(speaker.id),
+                  hostMuted: room.hostMuted(speaker.id),
+                  muted: widget.voice.participantIsMuted(speaker.id),
                   imageUrl: speaker.avatarUrl,
                   imageOrigin: widget.imageOrigin,
                   turn: speaker.id == room.activityTurnUserId,
@@ -83,6 +82,7 @@ class _StageSpeakersState extends State<StageSpeakers> {
                 ),
             ],
             capacity: room.maxStageSeats,
+            currentUserId: widget.currentUserId,
             audienceCount: room.audienceCount,
             onStage:
                 widget.onShowAll ??

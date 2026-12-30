@@ -72,6 +72,7 @@ class _ParticipantStageState extends State<ParticipantStage> {
             ),
         ],
         capacity: room.maxStageSeats,
+        currentUserId: room.viewer,
         audienceCount: listenerCount,
         onStage: () => showPreviewRoomRoster(context, room.id, stage: true),
         onAudience: () => showPreviewRoomRoster(context, room.id),

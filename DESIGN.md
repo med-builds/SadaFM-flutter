@@ -899,8 +899,18 @@ seats. Wider panes may show all twelve. The entire compact row is one
 48dp-plus roster target (no tiny per-avatar buttons), with the actual
 participant names, roles, microphone, turn and countdown states exposed in
 its accessible label. A separate audience-count control opens the audience
-roster. Keep the existing summary on short keyboard/large-text layouts
-and restore the regular grid when the activity ends. Never recreate the
+roster. A stable, compact status line inside the roster target names the
+actual speaking participant (even off-grid), or the current activity turn
+when nobody is speaking. If a confirmed Micro-Mic deadline is available,
+the same line uses the shared short-turn badge, prioritizing the viewer,
+then the featured speaker, then another timed participant. Zero is shown
+until the session removes the confirmed deadline; no independent timer or
+permission change is invented. While idle, the line identifies the roster
+action. The full participant descriptions remain available to assistive
+technology without announcing every voice or timer update. Reserve the
+line's height in the shared stage budget so it does not shift comments.
+Keep the existing summary on short keyboard/large-text layouts and restore
+the regular grid when the activity ends. Never recreate the
 voice connection or clear the comment draft.
 
 Match the web [Word Clue board](https://github.com/Melkabli05/SadaFM-frontend/blob/6cfc7cc5fc350be130d2f01604a26fc591667f5f/src/app/features/room/utils/word-clue-game.utils.ts)

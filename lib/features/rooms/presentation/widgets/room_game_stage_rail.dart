@@ -15,19 +15,30 @@ class RoomGameStagePerson {
     this.imageUrl,
     this.imageOrigin,
     this.turn = false,
+    this.hostMuted = false,
     this.seconds,
   });
   final String id, name;
   final String? imageUrl;
   final Uri? imageOrigin;
-  final bool host, moderator, speaking, turn;
+  final bool host, moderator, speaking, turn, hostMuted;
   final bool? muted;
   final int? seconds;
+
+  bool? get microphoneMuted => hostMuted ? true : muted;
+  bool get isSpeaking => speaking && microphoneMuted != true;
 
   String description(BuildContext c) => [
     name,
     if (host) c.l.host else if (moderator) c.l.moderatorRole,
-    if (muted == true) c.l.micOff else if (speaking) c.l.speaking,
+    if (hostMuted)
+      c.l.roomBannerMutedByHost
+    else if (microphoneMuted == true)
+      c.l.micOff
+    else if (isSpeaking)
+      c.l.speaking
+    else if (microphoneMuted == false)
+      c.l.micOn,
     if (turn) c.l.activityTurn,
     if (seconds != null) c.l.microMicSecondsLeft(seconds!),
   ].join(', ');
@@ -43,18 +54,35 @@ class RoomGameStageRail extends StatelessWidget {
     required this.onStage,
     required this.onAudience,
     this.preview = false,
+    this.currentUserId,
     super.key,
   });
   final List<RoomGameStagePerson> people;
   final int capacity, audienceCount;
   final VoidCallback onStage, onAudience;
   final bool preview;
+  final String? currentUserId;
 
   @override
   Widget build(BuildContext context) {
     String decimal(int n) => MaterialLocalizations.of(context).formatDecimal(n);
     final title =
         '${context.l.stage} · ${decimal(people.length)}/${decimal(capacity)}';
+    final active = people.where((person) => person.isSpeaking).firstOrNull;
+    final featured =
+        active ?? people.where((person) => person.turn).firstOrNull;
+    final timed = people.where((person) => person.seconds != null);
+    final timer =
+        timed.where((person) => person.id == currentUserId).firstOrNull ??
+        timed.where((person) => person.id == featured?.id).firstOrNull ??
+        timed.firstOrNull;
+    final statusStyle = context.text.roomPersonName?.copyWith(
+      color: context.colors.onSurfaceVariant,
+    );
+    final statusHeight = gameStageStatusHeight(
+      MediaQuery.textScalerOf(context).scale(16),
+    );
+
     return Column(
       key: const ValueKey('room-game-stage-rail'),
       mainAxisSize: MainAxisSize.min,
@@ -101,7 +129,7 @@ class RoomGameStageRail extends StatelessWidget {
               final hidden = people.length - visibleCount;
               final hiddenActive = people
                   .skip(visibleCount)
-                  .where((person) => person.speaking && person.muted != true)
+                  .where((person) => person.isSpeaking)
                   .firstOrNull;
               final slots = visibleCount + (hidden > 0 ? 1 : 0);
               final slot = (width / slots).clamp(0.0, 64.0);
@@ -122,115 +150,180 @@ class RoomGameStageRail extends StatelessWidget {
                   excludeFromSemantics: true,
                   borderRadius: BorderRadius.circular(SadaRadii.medium),
                   child: ExcludeSemantics(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 48),
-                      child: Row(
-                        key: const ValueKey('room-game-stage-single-row'),
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          for (final person in people.take(visibleCount))
-                            SizedBox(
-                              key: ValueKey('room-game-speaker-${person.id}'),
-                              width: slot,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Stack(
-                                    clipBehavior: Clip.none,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Row(
+                            key: const ValueKey('room-game-stage-single-row'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (final person in people.take(visibleCount))
+                                SizedBox(
+                                  key: ValueKey(
+                                    'room-game-speaker-${person.id}',
+                                  ),
+                                  width: slot,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      RoomSpeakingRing(
-                                        key: ValueKey(
-                                          'room-speaking-ring-${person.id}',
-                                        ),
-                                        speaking:
-                                            person.speaking &&
-                                            person.muted != true,
-                                        child: PersonAvatar(
-                                          person.name,
-                                          radius: radius,
-                                          imageUrl: person.imageUrl,
-                                          imageOrigin: person.imageOrigin,
-                                        ),
-                                      ),
-                                      if (person.host || person.moderator)
-                                        PositionedDirectional(
-                                          start: -1,
-                                          top: -1,
-                                          child: _StageBadge(
-                                            icon: person.host
-                                                ? Icons.home
-                                                : Icons.verified_user_outlined,
-                                            tone: SadaAccent.ocean,
-                                          ),
-                                        ),
-                                      if (person.turn)
-                                        PositionedDirectional(
-                                          end: -1,
-                                          top: -1,
-                                          child: _StageBadge(
-                                            key: const ValueKey(
-                                              'room-activity-turn-mark',
+                                      Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          RoomSpeakingRing(
+                                            key: ValueKey(
+                                              'room-speaking-ring-${person.id}',
                                             ),
-                                            icon: Icons.interests_outlined,
-                                            tone: SadaAccent.lavender,
+                                            speaking: person.isSpeaking,
+                                            child: PersonAvatar(
+                                              person.name,
+                                              radius: radius,
+                                              imageUrl: person.imageUrl,
+                                              imageOrigin: person.imageOrigin,
+                                            ),
                                           ),
-                                        ),
-                                      if (person.muted == true ||
-                                          person.speaking)
-                                        PositionedDirectional(
-                                          end: -1,
-                                          bottom: -1,
-                                          child: _StageBadge(
-                                            icon: person.muted == true
-                                                ? Icons.mic_off_outlined
-                                                : Icons.graphic_eq,
-                                            tone: SadaAccent.ocean,
-                                          ),
+                                          if (person.host || person.moderator)
+                                            PositionedDirectional(
+                                              start: -1,
+                                              top: -1,
+                                              child: _StageBadge(
+                                                icon: person.host
+                                                    ? Icons.home
+                                                    : Icons
+                                                          .verified_user_outlined,
+                                                tone: SadaAccent.ocean,
+                                              ),
+                                            ),
+                                          if (person.turn)
+                                            PositionedDirectional(
+                                              end: -1,
+                                              top: -1,
+                                              child: _StageBadge(
+                                                key: const ValueKey(
+                                                  'room-activity-turn-mark',
+                                                ),
+                                                icon: Icons.interests_outlined,
+                                                tone: SadaAccent.lavender,
+                                              ),
+                                            ),
+                                          if (person.microphoneMuted == true ||
+                                              person.isSpeaking)
+                                            PositionedDirectional(
+                                              end: -1,
+                                              bottom: -1,
+                                              child: _StageBadge(
+                                                icon:
+                                                    person.microphoneMuted ==
+                                                        true
+                                                    ? Icons.mic_off_outlined
+                                                    : Icons.graphic_eq,
+                                                tone: SadaAccent.ocean,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      if (names)
+                                        Text(
+                                          person.name,
+                                          style: context.text.labelSmall,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          textAlign: TextAlign.center,
                                         ),
                                     ],
                                   ),
-                                  if (names)
-                                    Text(
-                                      person.name,
-                                      style: context.text.labelSmall,
+                                ),
+                              if (hidden > 0)
+                                SizedBox(
+                                  width: slot,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (hiddenActive != null)
+                                        Tooltip(
+                                          message:
+                                              '${hiddenActive.name} · ${context.l.speaking}',
+                                          child: Icon(
+                                            Icons.graphic_eq_rounded,
+                                            key: const ValueKey(
+                                              'room-game-hidden-speaking',
+                                            ),
+                                            size: 16,
+                                            color: context.colors.primary,
+                                          ),
+                                        ),
+                                      Text(
+                                        '+${decimal(hidden)}',
+                                        textAlign: TextAlign.center,
+                                        style: context.text.labelMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        // Keep the seat geometry unchanged as voice, turn and
+                        // timer state changes. The row is part of the existing
+                        // roster target, not a second control or announcement.
+                        SizedBox(
+                          height: statusHeight,
+                          child: Row(
+                            key: const ValueKey('room-game-stage-status'),
+                            children: [
+                              if (featured != null)
+                                Expanded(
+                                  child: Text(
+                                    '${featured.name} · ${active != null ? context.l.speaking : context.l.activityTurn}',
+                                    key: const ValueKey(
+                                      'room-game-stage-featured',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: statusStyle,
+                                  ),
+                                )
+                              else if (timer == null)
+                                Expanded(
+                                  child: Text(
+                                    context.l.roomSeeAllSpeakers,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: statusStyle,
+                                  ),
+                                ),
+                              if (timer != null) ...[
+                                if (timer.id != featured?.id)
+                                  Expanded(
+                                    child: Text(
+                                      timer.name,
+                                      key: const ValueKey(
+                                        'room-game-stage-timed-speaker',
+                                      ),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      textAlign: TextAlign.center,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          if (hidden > 0)
-                            SizedBox(
-                              width: slot,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (hiddenActive != null)
-                                    Tooltip(
-                                      message:
-                                          '${hiddenActive.name} · ${context.l.speaking}',
-                                      child: Icon(
-                                        Icons.graphic_eq_rounded,
-                                        key: const ValueKey(
-                                          'room-game-hidden-speaking',
-                                        ),
-                                        size: 16,
-                                        color: context.colors.primary,
-                                      ),
-                                    ),
-                                  Text(
-                                    '+${decimal(hidden)}',
-                                    textAlign: TextAlign.center,
-                                    style: context.text.labelMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
+                                      textAlign: featured == null
+                                          ? TextAlign.start
+                                          : TextAlign.end,
+                                      style: statusStyle,
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
+                                const SizedBox(width: Space.xs),
+                                RoomShortTurnBadge(
+                                  timer.seconds!,
+                                  key: const ValueKey(
+                                    'room-game-stage-micro-mic',
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

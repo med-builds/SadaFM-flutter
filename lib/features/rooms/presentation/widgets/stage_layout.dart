@@ -76,6 +76,11 @@ double stageGridBudget(
       61;
 }
 
+/// The game rail keeps a stable status line as a speaker starts or stops
+/// talking and as a confirmed Micro-Mic deadline counts down.
+double gameStageStatusHeight(double textSize) =>
+    (textSize * 1.5).clamp(24.0, double.infinity);
+
 typedef RoomStageFit = ({
   bool grid,
   bool summary,
@@ -115,7 +120,7 @@ RoomStageFit fitRoomStage({
       hasActivityPeek &&
       paneHeight >= commentReserve + summaryHeight + peekHeight;
   final gridBudget = gameMode
-      ? 112.0
+      ? 112.0 + gameStageStatusHeight(textSize)
       : stageGridBudget(paneWidth, speakers, textSize, largeText) + gridExtra;
   final activityInline =
       activityPeek &&

@@ -273,6 +273,13 @@ void main() {
         find.byKey(const ValueKey('room-game-hidden-speaking')),
         findsOneWidget,
       );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('room-game-stage-status')),
+          matching: find.text('Karim · Speaking'),
+        ),
+        findsOneWidget,
+      );
       expect(find.bySemanticsLabel(RegExp('Karim, Speaking')), findsOneWidget);
       final position = tester.getTopLeft(first);
       await tester.tap(find.byKey(const ValueKey('room-game-stage-roster')));
