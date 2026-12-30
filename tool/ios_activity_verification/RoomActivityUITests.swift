@@ -36,12 +36,26 @@ final class RoomActivityUITests: XCTestCase {
       let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.76))
       top.press(forDuration: 0.05, thenDragTo: bottom)
       RunLoop.current.run(until: Date().addingTimeInterval(1.5))
-      capture("\(label)-notification-center-attempt")
+      // The fresh simulator can ask once for permission. Accept it in this
+      // disposable fixture so later captures represent the normal session UI.
+      let allow = springboard.buttons["Allow"]
+      if allow.exists && allow.isHittable {
+        allow.tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.0))
+      }
+      capture("\(label)-notification-center")
       XCUIDevice.shared.press(.home)
       app.activate()
+      XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
     }
-    app.buttons["End activity"].tap()
-    XCTAssertTrue(app.staticTexts["Native ended"].waitForExistence(timeout: 15))
+    // A tap sent while SpringBoard was still activating the app did not reach
+    // the Flutter button in the preceding run. Wait for the app's resumed UI.
+    RunLoop.current.run(until: Date().addingTimeInterval(1.5))
+    let endButton = app.buttons["End activity"]
+    XCTAssertTrue(endButton.waitForExistence(timeout: 10) && endButton.isHittable)
+    endButton.tap()
+    XCTAssertTrue(app.staticTexts["Native ended"].waitForExistence(timeout: 15),
+                  "ActivityKit dismissal failed: \(app.debugDescription)")
     XCUIDevice.shared.press(.home)
     RunLoop.current.run(until: Date().addingTimeInterval(1.5))
     capture("Ended")

@@ -166,9 +166,12 @@ class _FixtureState extends State<_Fixture> {
 
   Future<void> _end() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _result = 'Ending native activity';
+    });
     try {
-      await _channel.invokeMethod<void>('end');
+      await _channel.invokeMethod<void>('end').timeout(const Duration(seconds: 10));
       final wait = Stopwatch()..start();
       Map<String, Object?>? state;
       do {
@@ -177,6 +180,8 @@ class _FixtureState extends State<_Fixture> {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       } while (wait.elapsed < const Duration(seconds: 5));
       _result = state?['count'] == 0 ? 'Native ended' : 'Native still present';
+    } catch (error) {
+      _result = 'Native dismissal error: $error';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
