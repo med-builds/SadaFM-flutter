@@ -26,6 +26,32 @@ bool activityDeadlineElapsed(Object? deadline, int? serverNowMillis) =>
     serverNowMillis != null &&
     serverNowMillis >= deadline;
 
+/// Web-started rounds can exist before the three statements are published.
+bool awaitingTruthsStatements(JoinedRoom room) {
+  final game = room.activity;
+  return game?['type'] == 'TWO_TRUTHS' &&
+      game?['statements'] == null &&
+      game?['oddIndex'] == null;
+}
+
+bool canSubmitTruthsStatements(JoinedRoom room, String me) {
+  if (!awaitingTruthsStatements(room) || me.isEmpty) return false;
+  if (room.canManage) return true;
+  final speaker = room.activity?['speakerUserId'];
+  return room.role != 'LISTENER' &&
+      room.participantOnStage(me) == true &&
+      (speaker == null || speaker == me);
+}
+
+bool truthsStatementsReady(JoinedRoom room) {
+  final game = room.activity;
+  final statements = game?['statements'];
+  return game?['type'] == 'TWO_TRUTHS' &&
+      statements is List &&
+      statements.length == 3 &&
+      statements.every((value) => value is String && value.trim().isNotEmpty);
+}
+
 /// This is UI eligibility, not service authorization. Both compact and
 /// expanded choices must use the same confirmed round and available clue.
 bool canChooseActivityAnswer(
@@ -39,7 +65,8 @@ bool canChooseActivityAnswer(
       game['answerIndex'] != null ||
       game['oddIndex'] != null ||
       game['answerText'] != null ||
-      (game['type'] == 'TWO_TRUTHS' && game['authorId'] == me) ||
+      (game['type'] == 'TWO_TRUTHS' &&
+          (game['authorId'] == me || !truthsStatementsReady(room))) ||
       (game['type'] == 'QUIZ_ROUND' &&
           activityDeadlineElapsed(game['endsAt'], serverNowMillis))) {
     return false;
@@ -100,6 +127,11 @@ ActivityAttention liveGameAttention(
           : ActivityAttention.idle;
     case 'QUIZ_ROUND':
     case 'TWO_TRUTHS':
+      if (awaitingTruthsStatements(room)) {
+        return canSubmitTruthsStatements(room, me)
+            ? ActivityAttention.personalTurn
+            : ActivityAttention.idle;
+      }
       if (game['answerIndex'] != null ||
           game['oddIndex'] != null ||
           game['answerText'] != null) {

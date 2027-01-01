@@ -315,7 +315,14 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
         label: switchLabel,
         code: alternateCode,
         actionHint: actionsReady
-            ? activityAttentionHint(context, alternateAttention, alternateCode)
+            ? (showingPoll &&
+                      canSubmitTruthsStatements(room, widget.currentUserId)
+                  ? context.l.activityTruthsAdd
+                  : activityAttentionHint(
+                      context,
+                      alternateAttention,
+                      alternateCode,
+                    ))
             : null,
         prominent:
             actionsReady &&

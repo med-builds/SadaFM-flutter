@@ -16,6 +16,7 @@ import 'package:sadafm_mobile/features/engagements/models/activity_story.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_story_completion.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_result_summary.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_editor.dart';
+import 'package:sadafm_mobile/features/engagements/presentation/widgets/truths_statement_editor.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_appearance.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_answer_option.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/providers/live_activity_actions.dart';
@@ -252,6 +253,8 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
           ? chainProgress
           : '$categoryLabel · $chainProgress';
     }
+    final waitingTruths = awaitingTruthsStatements(room);
+    final mayWriteTruths = canSubmitTruthsStatements(room, me);
     final hasAnswer =
         a?['oddIndex'] != null ||
         a?['answerIndex'] != null ||
@@ -369,7 +372,9 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
             .firstOrNull
             ?.label(c) ??
         c.l.roomActivity;
-    final stripDetail = storyCompleted
+    final stripDetail = waitingTruths
+        ? (mayWriteTruths ? c.l.activityTruthsAdd : c.l.activityTruthsWaiting)
+        : storyCompleted
         ? c.l.activityResultsReady
         : wordGame && solved
         ? c.l.activityWordSolved
@@ -410,6 +415,7 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
       final quickReveal =
           widget.inlineQuick &&
           type == 'TWO_TRUTHS' &&
+          truthsStatementsReady(room) &&
           !hasAnswer &&
           (room.canManage || a['authorId'] == me);
       final explanation = type == 'TWO_TRUTHS'
@@ -615,6 +621,19 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: Space.sm,
                       children: [
+                        if (waitingTruths)
+                          if (mayWriteTruths)
+                            TruthsStatementEditor(
+                              key: ValueKey((room.room.id, a['id'], me)),
+                              voice: voice,
+                              room: room,
+                              me: me,
+                            )
+                          else
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(c.l.activityTruthsWaiting),
+                            ),
                         if (turnLabel != null)
                           Semantics(
                             liveRegion: true,
@@ -1048,6 +1067,7 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                             ),
                           ),
                         if (type == 'TWO_TRUTHS' &&
+                            truthsStatementsReady(room) &&
                             !hasAnswer &&
                             (room.canManage || a['authorId'] == me))
                           SadaPrimaryAction(

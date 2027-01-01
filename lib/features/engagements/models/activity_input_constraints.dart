@@ -27,3 +27,14 @@ bool validActivityDuration(Object? mode, Object? seconds) {
       seconds >= choices.first &&
       seconds <= choices.last;
 }
+
+const truthsStatementLimit = 140;
+
+bool validTruthsStatements(List<String> statements, int? oddIndex) =>
+    statements.length == 3 &&
+    oddIndex != null &&
+    oddIndex >= 0 &&
+    oddIndex < 3 &&
+    statements.every(
+      (statement) => validActivityText(statement, truthsStatementLimit),
+    );

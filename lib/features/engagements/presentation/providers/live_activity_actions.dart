@@ -124,6 +124,46 @@ class LiveActivityActions {
       ? _perform((roomId) => _api.closeCurrentPoll(roomId, pollId))
       : Future.value(false);
 
+  Future<bool> submitTruths(
+    String activityId,
+    String me,
+    List<String> statements,
+    int oddIndex,
+  ) async {
+    final room = _voice.joined;
+    if (!_currentActivity(activityId) ||
+        room == null ||
+        !canSubmitTruthsStatements(room, me) ||
+        !validTruthsStatements(statements, oddIndex)) {
+      return false;
+    }
+    final roomId = _voice.roomId;
+    final submitted = statements.map((value) => value.trim()).toList();
+    final acknowledged = await _perform(
+      (id) => _api.submitTruths(id, activityId, submitted, oddIndex),
+    );
+    final current = _voice.joined;
+    if (_voice.roomId != roomId ||
+        !_voice.fresh ||
+        current == null ||
+        !_currentActivity(activityId) ||
+        !truthsStatementsReady(current) ||
+        current.activity?['authorId'] != me) {
+      return false;
+    }
+    final confirmed = (current.activity!['statements'] as List).cast<String>();
+    // The index is intentionally private until reveal. A lost response can
+    // only confirm the published statements and author, not the secret index.
+    final matches = submitted.indexed.every(
+      (entry) => confirmed[entry.$1] == entry.$2,
+    );
+    if (!acknowledged && matches) {
+      _voice.error = null;
+      _voice.notifyListeners();
+    }
+    return acknowledged || matches;
+  }
+
   Future<bool> guess(String activityId, int choice) async {
     if (!_currentActivity(activityId)) return false;
     final room = _voice.joined!;
@@ -159,7 +199,10 @@ class LiveActivityActions {
     return confirmed;
   }
 
-  Future<bool> reveal(String activityId) => _currentActivity(activityId)
+  Future<bool> reveal(String activityId) =>
+      _currentActivity(activityId) &&
+          (_voice.joined?.activity?['type'] != 'TWO_TRUTHS' ||
+              truthsStatementsReady(_voice.joined!))
       ? _perform((roomId) => _api.reveal(roomId, activityId))
       : Future.value(false);
 

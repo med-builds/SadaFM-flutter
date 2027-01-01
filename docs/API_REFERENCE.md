@@ -132,7 +132,7 @@ The mobile language manager uses complete profile language data, rechecks a pend
 | POST | `/api/v1/voice-rooms/{roomId}/activity/next-turn` | Active speaker or host/mod |
 | POST | `/api/v1/voice-rooms/{roomId}/activity/word-chain/next` | Host/mod advances word clue chain |
 | POST | `/api/v1/voice-rooms/{roomId}/activity/word-chain/stop` | Host/mod stops chain |
-| POST | `/api/v1/voice-rooms/{roomId}/activity/statements` | Authorized Two Truths author/mod; three statements, hidden odd index |
+| POST | `/api/v1/voice-rooms/{roomId}/activity/statements` | Complete waiting Two Truths round by matching activity ID; host/mod or eligible seated speaker; three visible statements max 140 UTF-16, odd index 0–2 remains hidden until reveal |
 | POST | `/api/v1/voice-rooms/{roomId}/activity/guess` | Present participant quiz/Two Truths vote |
 | POST | `/api/v1/voice-rooms/{roomId}/activity/word-hint` | Moderator hint |
 | POST | `/api/v1/voice-rooms/{roomId}/activity/word-guess` | Participant guess |

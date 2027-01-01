@@ -36,6 +36,16 @@ class EngagementApi {
     _room(id, ['activity', 'poll']),
     body: {'id': poll},
   );
+  Future<ApiResponse> submitTruths(
+    String id,
+    String activityId,
+    List<String> statements,
+    int oddIndex,
+  ) => http.request(
+    'POST',
+    _room(id, ['activity', 'statements']),
+    body: {'id': activityId, 'statements': statements, 'oddIndex': oddIndex},
+  );
   Future<ApiResponse> guess(String id, String round, int choice) =>
       http.request(
         'POST',

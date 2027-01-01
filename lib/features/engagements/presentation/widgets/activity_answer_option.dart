@@ -211,7 +211,9 @@ class ActivityAnswerOption extends StatelessWidget {
             backgroundColor: background,
             disabledBackgroundColor: selected ? background : null,
             foregroundColor: foreground,
-            disabledForegroundColor: selected ? foreground : null,
+            disabledForegroundColor: selected
+                ? foreground
+                : colors.onSurfaceVariant,
             side: BorderSide(
               color: selected ? colors.primary : colors.outlineVariant,
             ),

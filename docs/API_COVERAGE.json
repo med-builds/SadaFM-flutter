@@ -839,8 +839,9 @@
     "feature": "engagements",
     "method": "POST",
     "path": "/api/v1/voice-rooms/{roomId}/activity/statements",
-    "requirement": "Authorized Two Truths author/mod; three statements, hidden odd index",
-    "status": "not integrated"
+    "requirement": "Complete waiting Two Truths by activity ID; host/mod or eligible seated speaker; three statements max 140 UTF-16; hidden odd index",
+    "status": "client wired; staging unverified",
+    "evidence": "lib/features/engagements/data/engagement_api.dart; lib/features/engagements/presentation/widgets/truths_statement_editor.dart; test/two_truths_submission_test.dart"
   },
   {
     "service": "live",

@@ -336,9 +336,19 @@ class LiveVoice extends ChangeNotifier {
   activityDraftKey;
   String activityDraft = '';
 
+  ({
+    String roomId,
+    String activityId,
+    String actorId,
+    List<String> statements,
+    int? oddIndex,
+  })?
+  truthsDraft;
+
   void clearActivityDraft() {
     activityDraftKey = null;
     activityDraft = '';
+    truthsDraft = null;
   }
 
   bool get connected => _media?.connectionState == lk.ConnectionState.connected;
@@ -1038,6 +1048,12 @@ class LiveVoice extends ChangeNotifier {
       if (activityDraftKey != null &&
           activityDraftKey != result.activityDraftKey) {
         clearActivityDraft();
+      }
+      if (truthsDraft case final pending?
+          when pending.roomId != result.room.id ||
+              pending.activityId != result.activity?['id'] ||
+              result.activity?['statements'] != null) {
+        truthsDraft = null;
       }
       final serverNow = result.snapshot['engagement']?['serverNow'];
       if (serverNow is int && serverNow > 0 && serverNow <= 8640000000000000) {
