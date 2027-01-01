@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/content_sheet.dart';
 import 'package:sadafm_mobile/design_system/text_selection_menu.dart';
@@ -702,6 +705,55 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
   bool _busy = false;
   Object? _error;
 
+  bool _valid(
+    TextEditingController controller,
+    int limit, {
+    bool optional = false,
+  }) {
+    final value = controller.value;
+    return !(value.isComposingRangeValid && !value.composing.isCollapsed) &&
+        validNotebookText(value.text.trim(), limit, optional: optional);
+  }
+
+  bool get _canSave =>
+      !_busy &&
+      _error is! NotebookEditConflict &&
+      _valid(_word, notebookWordLimit) &&
+      _valid(_clue, notebookContextLimit, optional: true) &&
+      _valid(_note, notebookNoteLimit, optional: true);
+
+  @override
+  void initState() {
+    super.initState();
+    for (final controller in [_word, _clue, _note]) {
+      controller.addListener(_inputChanged);
+    }
+  }
+
+  void _inputChanged() {
+    if (mounted) setState(() {});
+  }
+
+  String? _inputError(
+    TextEditingController controller,
+    int limit, {
+    bool optional = false,
+  }) {
+    final value = controller.value;
+    if (value.isComposingRangeValid && !value.composing.isCollapsed) {
+      return null;
+    }
+    final text = value.text.trim();
+    if (text.length > limit) return context.l.roomTextTooLong;
+    if (text.isNotEmpty &&
+        !validNotebookText(text, limit, optional: optional)) {
+      return optional
+          ? context.l.roomTextOptionalVisible
+          : context.l.profileVisibleText;
+    }
+    return null;
+  }
+
   @override
   void dispose() {
     _word.dispose();
@@ -711,6 +763,7 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
   }
 
   Future<void> _save() async {
+    if (!_canSave) return;
     if (ref.read(sessionProvider).asData?.value != widget.subject ||
         !identical(ref.read(notebookApiProvider), widget.api)) {
       return;
@@ -778,25 +831,48 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
             controller: _word,
             contextMenuBuilder: sadaTextSelectionMenu,
             enabled: !_busy,
-            maxLength: 120,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(labelText: context.l.notebookWord),
+            maxLength: notebookWordLimit,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
+            inputFormatters: const [Utf16LengthFormatter(notebookWordLimit)],
+            buildCounter: utf16Counter(_word, notebookWordLimit),
+            decoration: InputDecoration(
+              labelText: context.l.notebookWord,
+              errorText: _inputError(_word, notebookWordLimit),
+            ),
           ),
+          const SizedBox(height: Space.sm),
           TextField(
             controller: _clue,
             contextMenuBuilder: sadaTextSelectionMenu,
             enabled: !_busy,
-            maxLength: 300,
+            maxLength: notebookContextLimit,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
+            inputFormatters: const [Utf16LengthFormatter(notebookContextLimit)],
+            buildCounter: utf16Counter(_clue, notebookContextLimit),
             maxLines: 2,
-            decoration: InputDecoration(labelText: context.l.notebookContext),
+            decoration: InputDecoration(
+              labelText: context.l.notebookContext,
+              errorText: _inputError(
+                _clue,
+                notebookContextLimit,
+                optional: true,
+              ),
+            ),
           ),
+          const SizedBox(height: Space.sm),
           TextField(
             controller: _note,
             contextMenuBuilder: sadaTextSelectionMenu,
             enabled: !_busy,
-            maxLength: 500,
+            maxLength: notebookNoteLimit,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
+            inputFormatters: const [Utf16LengthFormatter(notebookNoteLimit)],
+            buildCounter: utf16Counter(_note, notebookNoteLimit),
             maxLines: 2,
-            decoration: InputDecoration(labelText: context.l.notebookNote),
+            decoration: InputDecoration(
+              labelText: context.l.notebookNote,
+              errorText: _inputError(_note, notebookNoteLimit, optional: true),
+            ),
           ),
           if (_error case final error?)
             Semantics(
@@ -808,6 +884,7 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
                 style: TextStyle(color: context.colors.error),
               ),
             ),
+          const SizedBox(height: Space.sm),
           FilledButton(
             style: FilledButton.styleFrom(
               minimumSize: const Size(48, 56),
@@ -820,12 +897,7 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
                   ? SadaShapes.pill
                   : null,
             ),
-            onPressed:
-                _busy ||
-                    _error is NotebookEditConflict ||
-                    _word.text.trim().isEmpty
-                ? null
-                : _save,
+            onPressed: _canSave ? _save : null,
             child: Text(context.l.save),
           ),
         ],

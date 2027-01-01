@@ -168,7 +168,7 @@
     "path": "/api/v1/users/{userId}/follow",
     "requirement": "Follow/unfollow; no self follow",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/profile/presentation/screens/public_member_screen.dart; harness/build-log.md"
+    "evidence": "lib/features/profile/presentation/screens/public_member_screen.dart; harness/build-log.md; test/member_relationship_recovery_test.dart"
   },
   {
     "service": "user",
@@ -177,7 +177,7 @@
     "path": "/api/v1/users/{userId}/follow",
     "requirement": "Follow/unfollow; no self follow",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/profile/presentation/screens/public_member_screen.dart; harness/build-log.md"
+    "evidence": "lib/features/profile/presentation/screens/public_member_screen.dart; harness/build-log.md; test/member_relationship_recovery_test.dart"
   },
   {
     "service": "user",
@@ -213,7 +213,7 @@
     "path": "/api/v1/users/{userId}/block",
     "requirement": "Block/unblock",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/profile/presentation/screens/public_member_screen.dart; harness/build-log.md"
+    "evidence": "lib/features/profile/presentation/screens/public_member_screen.dart; harness/build-log.md; test/member_relationship_recovery_test.dart"
   },
   {
     "service": "user",
@@ -222,7 +222,7 @@
     "path": "/api/v1/users/{userId}/block",
     "requirement": "Block/unblock",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/connections/presentation/screens/blocked_members_screen.dart; harness/build-log.md"
+    "evidence": "lib/features/connections/presentation/screens/blocked_members_screen.dart; harness/build-log.md; test/member_relationship_recovery_test.dart"
   },
   {
     "service": "user",
@@ -1282,7 +1282,7 @@
     "feature": "notebook",
     "method": "PUT",
     "path": "/api/v1/users/me/notebook/{entryId}",
-    "requirement": "Save a revealed Word Clue or edit an existing entry; preserve its metadata",
+    "requirement": "Visible word max 120 UTF-16; optional multiline context max 300 and note max 500; category max 60; language max 40; preserve current metadata where observable; duplicate-word upsert race remains server-side",
     "status": "client wired; staging unverified",
     "evidence": "lib/features/profile/data/notebook_api.dart; lib/features/profile/presentation/screens/notebook_screen.dart; test/notebook_test.dart"
   },

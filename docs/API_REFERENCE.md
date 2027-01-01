@@ -161,3 +161,13 @@ The mobile language manager uses complete profile language data, rechecks a pend
 ## Private messaging
 - Direct message text uses at most 1000 UTF-16 units, corrected text 300, report reason 64. The user service currently stores single-line text, so the client replaces line breaks and tabs with spaces at submission, leaving server NFC normalization intact. Linked correction edits send only `correctedBody`; the original remains the viewer-scoped reply. Send acknowledgements must match the conversation, kind and client message ID; retries preserve the complete frozen payload.
 - Private chat uses the authenticated user-service /api/v1/dm controller; the legacy unscoped reaction toggle is deliberately replaced by scoped idempotent PUT/DELETE; see the living API_COVERAGE inventory for all routes. Native room invitations use POST /api/v1/voice-rooms/{roomId}/chat-invites on the live service (a74d539), NOT room comments. Native voice-note grants and contextual history are client-wired. The context route returns the authorized anchor and surrounding messages without advancing the read cursor. Voice-note authoring uses an authenticated upload grant (contentType, sizeBytes, durationMs), an isolated signed HTTPS PUT, and the normal idempotent message send (VOICE_NOTE, mediaObjectKey, voiceDurationMs, voiceCodec). Playback uses the authenticated media-url grant followed by an isolated bounded HTTPS GET. Both use a 5 MiB / 120 second cap and native foreground audio; device and codec compatibility are not yet established.
+
+## Notebook
+| Method | Path | Contract |
+|---|---|---|
+| GET | `/api/v1/users/me/notebook` | Private owned entries, newest first, no-store; maximum 200 |
+| PUT | `/api/v1/users/me/notebook/{entryId}` | Word required visible max 120 UTF-16, optional multiline clue max 300 and note max 500, optional category max 60 and language max 40; preserves saved timestamp on server; duplicate word may return a different existing ID |
+| POST | `/api/v1/users/me/notebook/{entryId}/review` | Updated owned entry with authoritative reviewedAt timestamp |
+| DELETE | `/api/v1/users/me/notebook/{entryId}` | Idempotent owned delete, 204 |
+
+Notebook input validation, counters and keyboard composition match the DTO. Server NFC normalization remains authoritative. See CONTRACT_GAPS.md for the unresolved cross-device upsert race.

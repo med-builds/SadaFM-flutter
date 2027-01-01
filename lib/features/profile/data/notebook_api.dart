@@ -1,6 +1,23 @@
 import 'dart:math';
 
 import 'package:sadafm_mobile/core/network/api_client.dart';
+import 'package:sadafm_mobile/core/text/visible_text.dart';
+
+const notebookWordLimit = 120;
+const notebookContextLimit = 300;
+const notebookNoteLimit = 500;
+
+bool validNotebookText(String value, int limit, {bool optional = false}) =>
+    value.length <= limit &&
+    (optional && value.isEmpty || hasVisibleText(value));
+
+void _validateNotebookFields(String word, String clue, String note) {
+  if (!validNotebookText(word, notebookWordLimit) ||
+      !validNotebookText(clue, notebookContextLimit, optional: true) ||
+      !validNotebookText(note, notebookNoteLimit, optional: true)) {
+    throw ArgumentError('Invalid notebook text');
+  }
+}
 
 class NotebookEntry {
   const NotebookEntry({
@@ -73,6 +90,7 @@ class NotebookApi {
     required String clue,
     required String note,
   }) async {
+    _validateNotebookFields(word, clue, note);
     final latest = (await list())
         .where((entry) => entry.id == original.id)
         .firstOrNull;
@@ -110,6 +128,12 @@ class NotebookApi {
   }
 
   Future<NotebookEntry> _put(NotebookEntry entry) async {
+    _validateNotebookFields(entry.word, entry.clue, entry.personalNote ?? '');
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(entry.id) ||
+        !validNotebookText(entry.categoryLabel ?? '', 60, optional: true) ||
+        !_validLanguage(entry.languageCode)) {
+      throw ArgumentError('Invalid notebook metadata');
+    }
     final response = await _http.request('PUT', [
       ..._path,
       entry.id,
@@ -167,18 +191,30 @@ class NotebookApi {
     String? languageCode,
   ) {
     final cleanWord = word.trim();
+    final cleanClue = clue.trim();
+    _validateNotebookFields(cleanWord, cleanClue, '');
+    if (!_validLanguage(languageCode)) {
+      throw ArgumentError('Invalid notebook language');
+    }
     final key = _wordKey(cleanWord);
-    if (key.isEmpty) throw ArgumentError('Notebook word must not be empty');
     return _pendingSaves.putIfAbsent(key, () async {
       try {
-        return await _saveNewWord(cleanWord, clue, languageCode);
+        return await _saveNewWord(cleanWord, cleanClue, languageCode);
       } finally {
         _pendingSaves.remove(key);
       }
     });
   }
 
-  static String _wordKey(String value) => value.trim().toLowerCase();
+  static bool _validLanguage(String? value) =>
+      value == null ||
+      (value.length <= 40 &&
+          RegExp(
+            r'^(?:[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,3})?$',
+            caseSensitive: false,
+          ).hasMatch(value));
+
+  static String _wordKey(String value) => comparableSingleLineText(value);
 
   Future<NotebookEntry?> _findWord(String word) async => (await list())
       .where((entry) => _wordKey(entry.word) == _wordKey(word))
@@ -227,7 +263,7 @@ class NotebookApi {
     final entry = NotebookEntry.fromJson(data as Map<String, dynamic>);
     bool validDate(int value) => value >= 0 && value <= 8640000000000000;
     if (!RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(entry.id) ||
-        entry.word.trim().isEmpty ||
+        !hasVisibleText(entry.word) ||
         !validDate(entry.savedAt) ||
         (entry.reviewedAt != null && !validDate(entry.reviewedAt!))) {
       throw const FormatException('Invalid notebook entry');

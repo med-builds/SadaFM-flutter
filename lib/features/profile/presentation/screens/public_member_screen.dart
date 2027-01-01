@@ -36,6 +36,17 @@ class _MemberState extends ConsumerState<PublicMemberScreen> {
   bool busy = false;
   Future<void> change({required bool block, required bool follow}) async {
     if (busy) return;
+    final client = ref.read(userClientProvider);
+    final memberId = widget.id;
+    bool current() {
+      if (!mounted || widget.id != memberId) return false;
+      try {
+        return identical(ref.read(userClientProvider), client);
+      } catch (_) {
+        return false;
+      }
+    }
+
     if (block) {
       final consent = await confirmAction(
         context,
@@ -44,35 +55,30 @@ class _MemberState extends ConsumerState<PublicMemberScreen> {
         action: context.l.block,
         isDestructive: true,
       );
-      if (!consent || !mounted || busy) return;
+      if (!consent || !current() || busy) return;
     }
     setState(() => busy = true);
     try {
+      final actions = ref.read(memberRelationshipActionsProvider);
       if (block) {
-        await ref
-            .read(memberRelationshipActionsProvider)
-            .setBlocked(widget.id, true);
+        await actions.setBlocked(memberId, true);
       } else {
-        await ref
-            .read(memberRelationshipActionsProvider)
-            .setFollowing(widget.id, follow);
+        await actions.setFollowing(memberId, follow);
       }
-      if (mounted && block) {
-        context.go('/people');
-      }
+      if (mounted && current() && block) context.go('/people');
     } catch (e) {
-      if (mounted) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(requestMessage(context, e))));
       }
     } finally {
-      if (mounted) {
+      if (mounted && current()) {
         ref.invalidate(memberPageProvider);
         ref.invalidate(blockedMembersProvider);
-        ref.invalidate(publicMemberProvider(widget.id));
-        ref.invalidate(publicMemberLiveRoomProvider(widget.id));
-        setState(() => busy = false);
+        ref.invalidate(publicMemberProvider(memberId));
+        ref.invalidate(publicMemberLiveRoomProvider(memberId));
       }
+      if (mounted) setState(() => busy = false);
     }
   }
 

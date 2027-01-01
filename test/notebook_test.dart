@@ -60,6 +60,57 @@ void main() {
     },
   );
 
+  test(
+    'notebook rejects UTF-16 overflow and invisible content before HTTP',
+    () async {
+      var calls = 0;
+      final api = _api((_) async {
+        calls++;
+        return http.Response('[]', 200);
+      });
+      final entry = NotebookEntry.fromJson(_saved);
+      expect(validNotebookText('😀' * 60, notebookWordLimit), isTrue);
+      expect(validNotebookText('😀' * 61, notebookWordLimit), isFalse);
+      expect(
+        () => api.saveWordClue('\u200B', 'Clue', 'en'),
+        throwsArgumentError,
+      );
+      expect(
+        () => api.saveWordClue('Word', '😀' * 151, 'en'),
+        throwsArgumentError,
+      );
+      expect(
+        () => api.saveWordClue('Word', 'Clue', 'invalid language'),
+        throwsArgumentError,
+      );
+      await expectLater(
+        api.edit(entry, word: 'Word', clue: '', note: '😀' * 251),
+        throwsArgumentError,
+      );
+      await expectLater(
+        api.edit(entry, word: 'Word', clue: '\u2800', note: ''),
+        throwsArgumentError,
+      );
+      expect(calls, 0);
+    },
+  );
+
+  test(
+    'normalized control characters cannot cause a redundant notebook write',
+    () async {
+      final api = _api((request) async {
+        expect(request.method, 'GET');
+        return http.Response(jsonEncode([_saved]), 200);
+      });
+      final entry = await api.saveWordClue(
+        'All\u200B aboard',
+        'New clue',
+        'en',
+      );
+      expect(entry.personalNote, 'Keep my web note');
+    },
+  );
+
   test('saves a new reveal with the verified PUT contract', () async {
     final methods = <String>[];
     final api = _api((request) async {
@@ -217,6 +268,92 @@ void main() {
     );
     await expectLater(api.review('web-entry'), throwsFormatException);
   });
+
+  testWidgets(
+    'notebook editor bounds UTF-16, preserves multiline and waits for IME',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final methods = <String>[];
+      final api = _api((request) async {
+        methods.add(request.method);
+        if (request.method == 'GET') {
+          return http.Response(jsonEncode([_saved]), 200);
+        }
+        final body =
+            jsonDecode(utf8.decode(request.bodyBytes)) as Map<String, dynamic>;
+        expect(body['word'], '你好');
+        expect(body['clue'], 'First line\nSecond line');
+        expect((body['personalNote'] as String).length, 500);
+        return http.Response.bytes(
+          utf8.encode(jsonEncode({...body, 'id': 'web-entry'})),
+          200,
+        );
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notebookApiProvider.overrideWithValue(api),
+            sessionProvider.overrideWith(_Session.new),
+          ],
+          child: MaterialApp(
+            theme: SadaTheme.light,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const NotebookScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SadaContextMenu).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit saved item'));
+      await tester.pumpAndSettle();
+      final fields = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(TextField),
+      );
+      final word = fields.at(0), clue = fields.at(1), note = fields.at(2);
+      final save = find.widgetWithText(FilledButton, 'Save');
+      await tester.enterText(note, '\u2800');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Enter visible text or leave this blank.'),
+        findsOneWidget,
+      );
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      await tester.enterText(note, '😀' * 251);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(note).controller!.text.length, 500);
+      expect(find.text('500/500'), findsOneWidget);
+      await tester.enterText(clue, 'First line\nSecond line');
+      await tester.showKeyboard(word);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '你好',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.pump();
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      expect(methods, ['GET']);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '你好',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(methods, ['GET', 'GET', 'PUT']);
+      expect(find.text('Edit saved item'), findsNothing);
+    },
+  );
 
   testWidgets(
     'a refreshed notebook retains filters, and revoked access hides private words',

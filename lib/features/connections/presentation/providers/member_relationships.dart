@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/connections/data/connections_api.dart';
 import 'package:sadafm_mobile/features/people/data/presence_api.dart';
@@ -75,12 +76,51 @@ class MemberRelationshipActions {
   final void Function(String)? _reconcile;
 
   Future<void> setFollowing(String memberId, bool following) async {
-    await _api.follow(memberId, following);
+    try {
+      await _api.follow(memberId, following);
+    } catch (error, stack) {
+      if (transientReadRetryDelay(0, error) == null) rethrow;
+      var confirmed = false;
+      try {
+        final response = await ProfileApi(_api.http).social(memberId);
+        final data = response.data;
+        confirmed =
+            data is Map<String, dynamic> && data['followedByMe'] == following;
+      } catch (_) {
+        // A failed read is not evidence that the follow was committed.
+      }
+      _reconcile?.call(memberId);
+      if (!confirmed) Error.throwWithStackTrace(error, stack);
+      return;
+    }
     _reconcile?.call(memberId);
   }
 
   Future<void> setBlocked(String memberId, bool blocked) async {
-    await _api.block(memberId, blocked);
+    try {
+      await _api.block(memberId, blocked);
+    } catch (error, stack) {
+      if (transientReadRetryDelay(0, error) == null) rethrow;
+      var confirmed = false;
+      if (blocked) {
+        try {
+          final response = await _api.blocks();
+          final data = response.data;
+          confirmed =
+              data is List &&
+              data.any(
+                (item) =>
+                    item is Map<String, dynamic> && item['id'] == memberId,
+              );
+        } catch (_) {
+          // The original error remains authoritative.
+        }
+      }
+      // The blocked-user list is capped, so absence never proves unblocking.
+      _reconcile?.call(memberId);
+      if (!confirmed) Error.throwWithStackTrace(error, stack);
+      return;
+    }
     _reconcile?.call(memberId);
   }
 

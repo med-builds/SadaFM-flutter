@@ -550,6 +550,7 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
 
   Future<void> _blockMember(MemberSummary member) async {
     if (_membersBeingUpdated.contains(member.id)) return;
+    final client = ref.read(userClientProvider);
     final confirmed = await confirmAction(
       context,
       context.l.blockConfirm,
@@ -558,24 +559,37 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
       isDestructive: true,
       icon: Icons.block,
     );
-    if (!confirmed || !mounted) return;
-    setState(() => _membersBeingUpdated.add(member.id));
+    bool current() {
+      if (!mounted) return false;
+      try {
+        return identical(ref.read(userClientProvider), client);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (!confirmed || !current() || !_membersBeingUpdated.add(member.id)) {
+      return;
+    }
+    setState(() {});
     try {
       await ref
           .read(memberRelationshipActionsProvider)
           .setBlocked(member.id, true);
-      if (!mounted) return;
-      ref.invalidate(memberPageProvider);
-      ref.invalidate(blockedMembersProvider);
+      if (!mounted || !current()) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(context.l.blockedPeople)));
     } catch (error) {
-      if (mounted) {
+      if (mounted && current()) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
       }
     } finally {
+      if (mounted && current()) {
+        ref.invalidate(memberPageProvider);
+        ref.invalidate(blockedMembersProvider);
+      }
       if (mounted) setState(() => _membersBeingUpdated.remove(member.id));
     }
   }
