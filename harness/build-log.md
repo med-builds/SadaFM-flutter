@@ -1907,3 +1907,29 @@ Authored regression cases: 304/358/560dp local panes with 8/10/12 speakers, hidd
 ## 2026-12-27 backend-only branch
 
 Removed detached demo routes, local data/state and APK workflow while retaining real screens, service adapters and controlled HTTP test fixtures. Real-route and platform-focused capture-free regression suite: 33 passed. Full widget/unit suite: 598 passed, 3 failed; each failure reproduced individually on unchanged a719561 main (integrated dock hand alignment, 320dp Arabic dock expected play control, expired Micro-Mic notice). Public backend health and authenticated-route rejection verified; native client ID and physical login remain unverified.
+
+## 2026-12-27 authenticated branch: room regression pass
+
+Confirmed why the three failures inherited from main were stale or incomplete:
+the idle-listener fixture advertised an unavailable activity; the 320dp host
+shortcut intentionally moves to More; and the expired Micro-Mic card replaces
+accept/pass controls with an expiry notice. The expanded host regression
+actually opens the ActivityEditor, exposing a real overflow in its duration
+dropdown at 200% Arabic text. Fixed it by using the existing
+DropdownButtonFormField's isExpanded property, without reducing the text scale.
+
+Native Android and iOS variants now navigate More to the editor, choose a
+60-second duration and return to the same voice session at 320dp and 200% RTL
+text. Added an active-game listener dock test that confirms both actions remain
+reachable and the draft is preserved. Expired invitation tests assert the
+notice and absence of actionable acceptance; the server guard rejects expiry.
+
+Official guidance: https://api.flutter.dev/flutter/material/DropdownButton/isExpanded.html
+and https://docs.flutter.dev/ui/accessibility/ui-design-and-styling ;
+Apple layout https://developer.apple.com/design/human-interface-guidelines/layout .
+No new dependency, API or permission change. Test-only captures use substitute
+fonts; physical devices were not exercised.
+
+Verification: 605 tests passed, zero failures; clean Flutter analysis,
+formatting, source boundaries and backend-only guard. The main branch is
+untouched. Real native Auth0 registration verification remains pending.

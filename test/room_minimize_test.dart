@@ -2302,70 +2302,97 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Arabic room dock and comments controls fit at 320dp', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final api = ApiClient(
-      origin: Uri.https('rooms.test'),
-      client: MockClient((request) async {
-        if (request.method == 'GET' && request.url.path.endsWith('/room')) {
-          return http.Response(
-            jsonEncode(_roomJson()),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        return http.Response('', 204);
-      }),
-      accessToken: () async => 'token',
-    );
-    addTearDown(api.client.close);
-    final voice = _ConnectedVoice(RoomApi(api))
-      ..roomId = 'room'
-      ..fresh = true
-      ..joined = JoinedRoom.fromJson(_joinedRoomJson());
-    addTearDown(voice.dispose);
+  testWidgets(
+    'Arabic room dock and comments controls fit at 320dp',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = ApiClient(
+        origin: Uri.https('rooms.test'),
+        client: MockClient((request) async {
+          if (request.method == 'GET' && request.url.path.endsWith('/room')) {
+            return http.Response(
+              jsonEncode(_roomJson()),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('', 204);
+        }),
+        accessToken: () async => 'token',
+      );
+      addTearDown(api.client.close);
+      final voice = _ConnectedVoice(RoomApi(api))
+        ..roomId = 'room'
+        ..fresh = true
+        ..joined = JoinedRoom.fromJson(_joinedRoomJson());
+      addTearDown(voice.dispose);
 
-    await tester.pumpWidget(
-      _roomApp(
-        api: api,
-        voice: voice,
-        locale: const Locale('ar'),
-        textScale: 2,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+      await tester.pumpWidget(
+        _roomApp(
+          api: api,
+          voice: voice,
+          locale: const Locale('ar'),
+          textScale: 2,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
 
-    expect(find.byType(SegmentedButton<LiveRoomFocus>), findsNothing);
-    expect(find.byKey(const ValueKey('room-play')), findsNothing);
-    // Secondary activity access folds into More at 320dp / 200% to keep the
-    // voice action and writing space usable. Verify the actual localized path.
-    final more = find.byKey(const ValueKey('room-toolbar-more'));
-    expect(more.hitTestable(), findsOneWidget);
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    final start = find.text('بدء نشاط');
-    await tester.ensureVisible(start);
-    expect(start.hitTestable(), findsOneWidget);
-    await tester.tap(start);
-    await tester.pumpAndSettle();
-    expect(find.byType(ActivityEditor), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('room-toggle-comments-focus')),
-      findsOneWidget,
-    );
-    expect(tester.takeException(), isNull);
-    expect(voice.roomId, 'room');
-    expect(voice.connected, isTrue);
-  });
+      expect(find.byType(SegmentedButton<LiveRoomFocus>), findsNothing);
+      // At 320dp and 200% text, the activity shortcut is intentionally
+      // under More, not an additional dock button. Test the actual action.
+      expect(find.byKey(const ValueKey('room-play')), findsNothing);
+      final comments = find.byKey(const ValueKey('room-toggle-comments-focus'));
+      expect(comments.hitTestable(), findsOneWidget);
+      final more = find.byKey(const ValueKey('room-toolbar-more'));
+      expect(more.hitTestable(), findsOneWidget);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      final start = find.text('بدء نشاط');
+      expect(start, findsOneWidget);
+      await tester.ensureVisible(start);
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      final editor = find.byType(ActivityEditor);
+      expect(editor, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final labels = AppLocalizations.of(tester.element(editor))!;
+      final customize = find.text(labels.activityCustomize);
+      if (customize.evaluate().isNotEmpty) {
+        await tester.ensureVisible(customize);
+        await tester.tap(customize);
+        await tester.pumpAndSettle();
+      }
+      final hotSeat = find.widgetWithText(ChoiceChip, labels.hotSeat);
+      await tester.ensureVisible(hotSeat);
+      await tester.tap(hotSeat);
+      await tester.pumpAndSettle();
+      final duration = find.byKey(
+        const ValueKey(('duration', RoomActivity.hotSeat)),
+      );
+      await tester.ensureVisible(duration);
+      await tester.tap(duration);
+      await tester.pumpAndSettle();
+      final sixty = find.text(labels.activityDurationSeconds(60)).last;
+      await tester.tap(sixty);
+      await tester.pumpAndSettle();
+      expect(tester.state<FormFieldState<int>>(duration).value, 60);
+      expect(tester.takeException(), isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(comments.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(voice.roomId, 'room');
+      expect(voice.connected, isTrue);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets(
     'minimizing returns to the previous route and keeps LiveKit state',

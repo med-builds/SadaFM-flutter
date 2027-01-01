@@ -16,6 +16,7 @@ JoinedRoom _room({
   bool full = false,
   bool raised = false,
   bool invited = false,
+  bool activeGame = false,
   String? inviterId,
   String? inviteExpiry,
 }) => JoinedRoom.fromJson({
@@ -53,6 +54,10 @@ JoinedRoom _room({
         {'userId': 'self', 'inviterId': inviterId, 'expiresAt': inviteExpiry},
       ],
     'microMic': false,
+    if (activeGame)
+      'engagement': {
+        'activity': {'id': 'game', 'type': 'QUIZ_ROUND'},
+      },
   },
 });
 
@@ -64,6 +69,7 @@ Widget _dock(
   bool compact = false,
   bool foldKeyboard = false,
   bool adaptiveActivity = false,
+  bool exposeActivity = true,
   bool canPublish = true,
   int? microMicSeconds,
   double textScale = 1,
@@ -103,11 +109,13 @@ Widget _dock(
         onPressed: () {},
         icon: const Icon(Icons.add_reaction_outlined),
       ),
-      activityAction: IconButton(
-        tooltip: 'Activity fixture',
-        onPressed: () {},
-        icon: const Icon(Icons.sports_esports_outlined),
-      ),
+      activityAction: exposeActivity
+          ? IconButton(
+              tooltip: 'Activity fixture',
+              onPressed: () => onAction?.call('activity'),
+              icon: const Icon(Icons.sports_esports_outlined),
+            )
+          : null,
       compactActivityAction: adaptiveActivity
           ? (
               label: 'Open activity fixture',
@@ -493,16 +501,63 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final actions = <String>[];
     await tester.pumpWidget(
-      _dock(_room(), withComposer: true, onAction: actions.add),
+      _dock(
+        _room(),
+        withComposer: true,
+        exposeActivity: false,
+        onAction: actions.add,
+      ),
     );
     final field = find.byKey(const ValueKey('composer-fixture'));
     final hand = find.byTooltip('Raise hand');
+    expect(find.byTooltip('Activity fixture'), findsNothing);
     expect(tester.getCenter(field).dy, tester.getCenter(hand).dy);
     expect(tester.getSize(field).width, greaterThanOrEqualTo(130));
     expect(tester.getSize(hand).shortestSide, greaterThanOrEqualTo(48));
     expect(find.byKey(const ValueKey('room-toolbar-leave')), findsNothing);
     await tester.tap(hand);
     expect(actions, ['hand']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an active game and raise hand both remain reachable on phones', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final actions = <String>[];
+    await tester.pumpWidget(
+      _dock(
+        _room(activeGame: true),
+        withComposer: true,
+        adaptiveActivity: true,
+        onAction: actions.add,
+      ),
+    );
+    final field = find.byKey(const ValueKey('composer-fixture'));
+    final hand = find.byTooltip('Raise hand');
+    final activity = find.byTooltip('Activity fixture');
+    expect(field.hitTestable(), findsOneWidget);
+    expect(hand.hitTestable(), findsOneWidget);
+    expect(activity.hitTestable(), findsOneWidget);
+    expect(tester.getSize(hand).shortestSide, greaterThanOrEqualTo(48));
+    expect(tester.getSize(activity).shortestSide, greaterThanOrEqualTo(48));
+    await tester.enterText(field, 'Keep my draft');
+    await tester.tap(activity);
+    await tester.pumpAndSettle();
+    await tester.tap(hand);
+    expect(actions, ['activity', 'hand']);
+    expect(
+      tester.widget<TextField>(field).controller?.text ??
+          tester
+              .widget<EditableText>(
+                find.descendant(of: field, matching: find.byType(EditableText)),
+              )
+              .controller
+              .text,
+      'Keep my draft',
+    );
     expect(tester.takeException(), isNull);
   });
 
