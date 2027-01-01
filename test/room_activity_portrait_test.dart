@@ -1,12 +1,13 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/room_activity_portrait.dart';
 
 void main() {
   test(
-    'stage portrait uses HTTPS, same relative origin and demo avatar only',
+    'stage portrait uses HTTPS and same relative origin, never demo assets',
     () {
       final origin = Uri.parse('https://example.com/');
       expect(
@@ -15,7 +16,7 @@ void main() {
       );
       expect(
         roomActivityPortraitProvider('asset:assets/avatars/amina.jpg', origin),
-        const AssetImage('assets/avatars/amina.jpg'),
+        isNull,
       );
       for (final value in [
         'http://example.com/a.jpg',
@@ -30,14 +31,33 @@ void main() {
     },
   );
 
-  testWidgets('real bundled stage photo becomes a bounded square thumbnail', (
+  testWidgets('cached backend stage photo becomes a bounded square thumbnail', (
     tester,
   ) async {
     await tester.runAsync(() async {
-      final bytes = await loadRoomActivityPortrait(
-        'asset:assets/avatars/amina.jpg',
-        null,
+      final origin = Uri.parse('https://example.com/');
+      const path = '/avatars/stage-photo.jpg';
+      const provider = NetworkImage(
+        'https://example.com/avatars/stage-photo.jpg',
       );
+      final fixture = await rootBundle.load('assets/brand/portrait-one.jpg');
+      final fixtureCodec = await ui.instantiateImageCodec(
+        fixture.buffer.asUint8List(
+          fixture.offsetInBytes,
+          fixture.lengthInBytes,
+        ),
+      );
+      final source = await fixtureCodec.getNextFrame();
+      fixtureCodec.dispose();
+      final cache = PaintingBinding.instance.imageCache;
+      cache.putIfAbsent(
+        provider,
+        () => OneFrameImageStreamCompleter(
+          Future.value(ImageInfo(image: source.image)),
+        ),
+      );
+      final bytes = await loadRoomActivityPortrait(path, origin);
+      cache.evict(provider);
       expect(bytes, isNotNull);
       expect(bytes!.length, lessThanOrEqualTo(40 * 1024));
       final codec = await ui.instantiateImageCodec(bytes);

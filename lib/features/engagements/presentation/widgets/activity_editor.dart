@@ -1037,7 +1037,6 @@ class _EditState extends ConsumerState<ActivityEditor> {
               if (widget.studio && _timedMode)
                 DropdownButtonFormField<int>(
                   key: ValueKey(('duration', mode)),
-                  isExpanded: true,
                   initialValue: _duration ?? 0,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: c.l.activityTimer),

@@ -268,7 +268,6 @@ class LiveVoice extends ChangeNotifier {
     return roster[_activitySpeakerId];
   }
 
-
   (String, String)? _pacedActivity;
   (String, int)? _attemptedDeadline;
   int _nextReactionId = 0;
@@ -379,8 +378,16 @@ class LiveVoice extends ChangeNotifier {
         : null;
     final invitation =
         microMicInvite?.expiresAt.millisecondsSinceEpoch ??
-        current.stageInviteExpiryFor(local.identity)?.millisecondsSinceEpoch;
-    final attention = liveGameAttention(current, local.identity);
+        stageInvitationDeadline(local.identity)?.millisecondsSinceEpoch;
+    final attention = liveGameAttention(
+      current,
+      local.identity,
+      serverNowMillis: serverNowMillis,
+    );
+    final pollAttention = livePollAttention(
+      current,
+      serverNowMillis: serverNowMillis,
+    );
     final turn = attention == ActivityAttention.personalTurn;
     final gameDeadline = localDeadline(current.activity?['endsAt']);
     final pollDeadline = localDeadline(current.poll?['endsAt']);
@@ -391,7 +398,7 @@ class LiveVoice extends ChangeNotifier {
         : null;
     final kind =
         gameKind ??
-        (livePollAttention(current) == ActivityAttention.respond &&
+        (pollAttention == ActivityAttention.respond &&
                 (pollDeadline == null || pollDeadline > now)
             ? RoomLiveActivityKind.poll
             : null);
@@ -404,7 +411,7 @@ class LiveVoice extends ChangeNotifier {
               startedAt: localDeadline(current.activity?['startedAt']),
             )
           : null,
-      poll: livePollAttention(current) == ActivityAttention.respond
+      poll: pollAttention == ActivityAttention.respond
           ? (
               kind: RoomLiveActivityKind.poll,
               deadline: pollDeadline,

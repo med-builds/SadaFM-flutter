@@ -8,9 +8,6 @@ import 'package:flutter/services.dart';
 /// inside Flutter; native surfaces receive a small cropped bitmap, never a URL.
 ImageProvider? roomActivityPortraitProvider(String? value, Uri? origin) {
   if (value == null || value.isEmpty) return null;
-  if (value.startsWith('asset:assets/avatars/') && !value.contains('..')) {
-    return AssetImage(value.substring('asset:'.length));
-  }
   final uri = Uri.tryParse(value);
   if (uri == null || uri.userInfo.isNotEmpty) return null;
   final resolved = uri.hasScheme

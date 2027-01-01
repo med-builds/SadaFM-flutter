@@ -1008,6 +1008,12 @@ void main() {
       };
       await voice.refresh();
       expect(voice.joined?.invited('speaker'), isTrue);
+      final status = voice.roomLiveActivityStatus;
+      expect(status?.phase, RoomLiveActivityPhase.stageInvite);
+      expect(
+        status?.deadlineMillis,
+        voice.stageInvitationDeadline('speaker')?.millisecondsSinceEpoch,
+      );
       final before = snapshotReads;
       final expired = Completer<void>();
       voice.addListener(() {

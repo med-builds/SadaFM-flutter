@@ -60,126 +60,130 @@ void main() {
     'crowded game roster identifies speakers and prioritizes the viewer timer without moving seats',
     (tester) async {
       final semantics = tester.ensureSemantics();
-      addTearDown(semantics.dispose);
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      var opened = 0;
-      final roster = find.byKey(const ValueKey('room-game-stage-roster'));
-      final status = find.byKey(const ValueKey('room-game-stage-status'));
-      final featured = find.byKey(const ValueKey('room-game-stage-featured'));
-      final timer = find.byKey(const ValueKey('room-game-stage-micro-mic'));
-      final timedSpeaker = find.byKey(
-        const ValueKey('room-game-stage-timed-speaker'),
-      );
-      final first = find.byKey(const ValueKey('room-game-speaker-0'));
+      try {
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        var opened = 0;
+        final roster = find.byKey(const ValueKey('room-game-stage-roster'));
+        final status = find.byKey(const ValueKey('room-game-stage-status'));
+        final featured = find.byKey(const ValueKey('room-game-stage-featured'));
+        final timer = find.byKey(const ValueKey('room-game-stage-micro-mic'));
+        final timedSpeaker = find.byKey(
+          const ValueKey('room-game-stage-timed-speaker'),
+        );
+        final first = find.byKey(const ValueKey('room-game-speaker-0'));
 
-      for (final (width, count) in [
-        (304.0, 8),
-        (304.0, 10),
-        (358.0, 12),
-        (560.0, 12),
-      ]) {
-        Future<void> render({
-          bool speaking = true,
-          int? remaining = 8,
-          bool otherTimer = true,
-          bool turn = false,
-          Locale locale = const Locale('en'),
-        }) async {
-          tester.platformDispatcher.textScaleFactorTestValue =
-              locale.languageCode == 'ar' ? 1.25 : 1;
-          await tester.pumpWidget(
-            MaterialApp(
-              locale: locale,
-              theme: SadaTheme.light,
-              darkTheme: SadaTheme.dark,
-              themeMode: locale.languageCode == 'ar'
-                  ? ThemeMode.dark
-                  : ThemeMode.light,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: Scaffold(
-                body: Align(
-                  alignment: Alignment.topCenter,
-                  child: SizedBox(
-                    width: width,
-                    child: RoomGameStageRail(
-                      people: [
-                        for (var index = 0; index < count; index++)
-                          RoomGameStagePerson(
-                            id: '$index',
-                            name: 'Speaker $index',
-                            host: index == 0,
-                            moderator: index == 1,
-                            speaking:
-                                index == 2 || (speaking && index == count - 1),
-                            hostMuted: index == 2,
-                            muted: false,
-                            turn: turn && index == count - 1,
-                            seconds: index == 1
-                                ? remaining
-                                : index == 2 && otherTimer
-                                ? 22
-                                : null,
-                          ),
-                      ],
-                      capacity: count,
-                      currentUserId: '1',
-                      audienceCount: 20,
-                      onStage: () => opened++,
-                      onAudience: () {},
+        for (final (width, count) in [
+          (304.0, 8),
+          (304.0, 10),
+          (358.0, 12),
+          (560.0, 12),
+        ]) {
+          Future<void> render({
+            bool speaking = true,
+            int? remaining = 8,
+            bool otherTimer = true,
+            bool turn = false,
+            Locale locale = const Locale('en'),
+          }) async {
+            tester.platformDispatcher.textScaleFactorTestValue =
+                locale.languageCode == 'ar' ? 1.25 : 1;
+            await tester.pumpWidget(
+              MaterialApp(
+                locale: locale,
+                theme: SadaTheme.light,
+                darkTheme: SadaTheme.dark,
+                themeMode: locale.languageCode == 'ar'
+                    ? ThemeMode.dark
+                    : ThemeMode.light,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: Scaffold(
+                  body: Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: width,
+                      child: RoomGameStageRail(
+                        people: [
+                          for (var index = 0; index < count; index++)
+                            RoomGameStagePerson(
+                              id: '$index',
+                              name: 'Speaker $index',
+                              host: index == 0,
+                              moderator: index == 1,
+                              speaking:
+                                  index == 2 ||
+                                  (speaking && index == count - 1),
+                              hostMuted: index == 2,
+                              muted: false,
+                              turn: turn && index == count - 1,
+                              seconds: index == 1
+                                  ? remaining
+                                  : index == 2 && otherTimer
+                                  ? 22
+                                  : null,
+                            ),
+                        ],
+                        capacity: count,
+                        currentUserId: '1',
+                        audienceCount: 20,
+                        onStage: () => opened++,
+                        onAudience: () {},
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          );
-          await tester.pumpAndSettle();
-          expect(tester.takeException(), isNull);
-        }
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+          }
 
-        await render();
-        final position = tester.getTopLeft(first);
-        final statusRect = tester.getRect(status);
-        expect(tester.getSize(roster).height, greaterThanOrEqualTo(48));
-        expect(
-          tester.widget<Text>(featured).data,
-          'Speaker ${count - 1} · Speaking',
-        );
-        expect(tester.widget<Text>(timedSpeaker).data, 'Speaker 1');
-        expect(tester.widget<RoomShortTurnBadge>(timer).seconds, 8);
-        expect(
-          find.bySemanticsLabel(RegExp('Speaker ${count - 1}, Speaking')),
-          findsOneWidget,
-        );
-        expect(
-          find.bySemanticsLabel(RegExp('Speaker 2, Muted by host')),
-          findsOneWidget,
-        );
-        await render(remaining: 0);
-        expect(tester.widget<RoomShortTurnBadge>(timer).seconds, 0);
-        await render(remaining: null);
-        expect(tester.widget<RoomShortTurnBadge>(timer).seconds, 22);
-        await render(speaking: false, remaining: null, otherTimer: false);
-        expect(featured, findsNothing);
-        expect(timer, findsNothing);
-        expect(find.text('See all speakers'), findsOneWidget);
-        expect(tester.getTopLeft(first), position);
-        expect(tester.getRect(status), statusRect);
-        await render(speaking: false, turn: true);
-        expect(
-          tester.widget<Text>(featured).data,
-          contains('Speaker ${count - 1}'),
-        );
-        await render(locale: const Locale('fr'));
-        expect(featured, findsOneWidget);
-        await render(locale: const Locale('ar'));
-        expect(featured, findsOneWidget);
-        expect(tester.getSize(roster).width, lessThanOrEqualTo(width));
-        expect(tester.getSize(roster).height, greaterThanOrEqualTo(48));
-        await tester.tap(roster);
-        await tester.pump();
+          await render();
+          final position = tester.getTopLeft(first);
+          final statusRect = tester.getRect(status);
+          expect(tester.getSize(roster).height, greaterThanOrEqualTo(48));
+          expect(
+            tester.widget<Text>(featured).data,
+            'Speaker ${count - 1} · Speaking',
+          );
+          expect(tester.widget<Text>(timedSpeaker).data, 'Speaker 1');
+          expect(tester.widget<RoomShortTurnBadge>(timer).seconds, 8);
+          expect(
+            find.bySemanticsLabel(RegExp('Speaker ${count - 1}, Speaking')),
+            findsOneWidget,
+          );
+          expect(
+            find.bySemanticsLabel(RegExp('Speaker 2, Muted by host')),
+            findsOneWidget,
+          );
+          await render(remaining: 0);
+          expect(tester.widget<RoomShortTurnBadge>(timer).seconds, 0);
+          await render(remaining: null);
+          expect(tester.widget<RoomShortTurnBadge>(timer).seconds, 22);
+          await render(speaking: false, remaining: null, otherTimer: false);
+          expect(featured, findsNothing);
+          expect(timer, findsNothing);
+          expect(find.text('See all speakers'), findsOneWidget);
+          expect(tester.getTopLeft(first), position);
+          expect(tester.getRect(status), statusRect);
+          await render(speaking: false, turn: true);
+          expect(
+            tester.widget<Text>(featured).data,
+            contains('Speaker ${count - 1}'),
+          );
+          await render(locale: const Locale('fr'));
+          expect(featured, findsOneWidget);
+          await render(locale: const Locale('ar'));
+          expect(featured, findsOneWidget);
+          expect(tester.getSize(roster).width, lessThanOrEqualTo(width));
+          expect(tester.getSize(roster).height, greaterThanOrEqualTo(48));
+          await tester.tap(roster);
+          await tester.pump();
+        }
+        expect(opened, 4);
+      } finally {
+        semantics.dispose();
       }
-      expect(opened, 4);
     },
   );
 
