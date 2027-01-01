@@ -276,7 +276,7 @@ class LiveVoice extends ChangeNotifier {
   DateTime? _lastNetworkModeAttempt;
   String _reportedNetworkMode = 'OPTIMAL';
   String? _pendingNetworkMode;
-  int _micIntent = 0;
+  int _micIntent = 0, _snapshotEpoch = 0, _snapshotFailures = 0;
   bool _pendingMute = false, _unmuteInFlight = false;
   Object? error;
   String? roomId;
@@ -542,7 +542,9 @@ class LiveVoice extends ChangeNotifier {
     } catch (e) {
       error = e;
       if (!joinRequested) roomId = previousRoomId;
-      if (joinRequested && e is ApiFailure && [403, 404].contains(e.status)) {
+      if (joinRequested &&
+          e is ApiFailure &&
+          [401, 403, 404].contains(e.status)) {
         final ended = _isClosedRoom(e);
         unavailableRoom = (roomId: id, ended: ended);
         _finishRoomSummary(completed: ended);
@@ -641,6 +643,9 @@ class LiveVoice extends ChangeNotifier {
         (_) => _scheduleActivityAudioUpdate(media),
       )
       ..on<lk.RoomReconnectingEvent>((_) {
+        _snapshotEpoch++;
+        _snapshotFailures = 0;
+        _timer?.cancel();
         _roomElapsed.stop();
         fresh = false;
         if (micOn || _unmuteInFlight) unawaited(_stopMicrophone());
@@ -650,6 +655,8 @@ class LiveVoice extends ChangeNotifier {
         unawaited(refresh());
       })
       ..on<lk.RoomDisconnectedEvent>((_) {
+        _snapshotEpoch++;
+        _timer?.cancel();
         _roomElapsed.stop();
         fresh = false;
         if (micOn || _unmuteInFlight) {
@@ -859,9 +866,14 @@ class LiveVoice extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _scheduleRefresh() {
-    if (_closed || _timer?.isActive == true) return;
-    _timer = Timer(const Duration(milliseconds: 180), refresh);
+  void _scheduleRefresh([Duration delay = const Duration(milliseconds: 180)]) {
+    if (_closed || !connected || _timer?.isActive == true) return;
+    _timer = Timer(delay, refresh);
+  }
+
+  void _retrySnapshot(Object failure) {
+    final delay = transientReadRetryDelay(_snapshotFailures++, failure);
+    if (delay != null) _scheduleRefresh(delay);
   }
 
   Future<void> refresh() async {
@@ -871,14 +883,22 @@ class LiveVoice extends ChangeNotifier {
       _refreshAgain = true;
       return;
     }
+    _timer?.cancel();
     _fetching = true;
+    final epoch = _snapshotEpoch;
+    bool isCurrent() =>
+        !_closed &&
+        roomId == id &&
+        media == _media &&
+        connected &&
+        epoch == _snapshotEpoch;
     // Only recovery is visible; routine snapshot updates should stay quiet.
     if (!fresh) notifyListeners();
     try {
       final result = JoinedRoom.fromJson(
         (await api.snapshot(id)).data as Map<String, dynamic>,
       );
-      if (_closed || roomId != id || media != _media || !connected) return;
+      if (!isCurrent()) return;
       joined = result;
       _roomElapsed.start();
       if (activityDraftKey != null &&
@@ -906,23 +926,39 @@ class LiveVoice extends ChangeNotifier {
               !mayPublish)) {
         await _stopMicrophone();
       }
+      if (!isCurrent()) return;
       if (result.role == 'LISTENER') _pendingMute = false;
-      if (_pendingMute && !_closed && media == _media && connected) {
+      if (_pendingMute) {
         try {
           await api.selfMute(id, true);
-          if (media == _media && roomId == id) _pendingMute = false;
+          if (!isCurrent()) return;
+          _pendingMute = false;
         } catch (e) {
+          if (!isCurrent()) return;
           fresh = false;
           error = e;
+          _retrySnapshot(e);
         }
       }
+      if (fresh) _snapshotFailures = 0;
     } catch (e) {
-      if (_closed || roomId != id || media != _media) return;
+      if (!isCurrent()) return;
       fresh = false;
       error = e;
-      if (e is ApiFailure && [403, 404].contains(e.status)) {
-        await _releaseMedia();
-        if (roomId != id) return;
+      // Keep listening on a transient outage, but never publish while the
+      // server can no longer confirm stage permissions.
+      if (micOn || _unmuteInFlight) await _stopMicrophone();
+      if (_closed || roomId != id || (_media != null && !isCurrent())) {
+        return;
+      }
+      if (e is ApiFailure && [401, 403, 404].contains(e.status)) {
+        try {
+          await _releaseMedia();
+        } catch (_) {
+          // Uncertain native teardown retains the audio lease. Still remove
+          // the revoked room from the app rather than exposing stale state.
+        }
+        if (_closed || roomId != id) return;
         final ended = _isClosedRoom(e);
         unavailableRoom = (roomId: id, ended: ended);
         _finishRoomSummary(completed: ended);
@@ -934,6 +970,8 @@ class LiveVoice extends ChangeNotifier {
         draftMentions = [];
         draftReplyTo = null;
         clearActivityDraft();
+      } else if (isCurrent()) {
+        _retrySnapshot(e);
       }
     } finally {
       _fetching = false;
@@ -1392,6 +1430,7 @@ class LiveVoice extends ChangeNotifier {
       bool permitted() =>
           !_closed &&
           connected &&
+          fresh &&
           media == _media &&
           intent == _micIntent &&
           mayPublish &&
@@ -1755,6 +1794,8 @@ class LiveVoice extends ChangeNotifier {
       ..reset();
     _roomElapsed.stop();
     _micIntent++;
+    _snapshotEpoch++;
+    _snapshotFailures = 0;
     _timer?.cancel();
     _reactionExpiry?.cancel();
     _seatCountdown?.cancel();

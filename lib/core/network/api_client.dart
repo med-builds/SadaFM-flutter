@@ -4,6 +4,22 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:sadafm_mobile/core/network/service_origin.dart';
 
+/// Retry transient transport and gateway failures, not authorization failures,
+/// invalid responses, or programming errors. All delays are bounded.
+bool _isTransientReadFailure(Object error) {
+  if (error is ApiFailure) {
+    return error.status == 408 ||
+        error.status == 429 ||
+        const {500, 502, 503, 504}.contains(error.status);
+  }
+  return error is http.ClientException || error is TimeoutException;
+}
+
+Duration? transientReadRetryDelay(int retryCount, Object error) =>
+    retryCount < 4 && _isTransientReadFailure(error)
+    ? Duration(seconds: 1 << retryCount)
+    : null;
+
 /// The caller owns the injected HTTP client and token lifecycle.
 /// No automatic retry of mutations, no logging of tokens or response content.
 class ApiClient {

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/core/network/server_events.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/notifications/data/notifications_api.dart';
@@ -216,7 +217,7 @@ final inboxEventsProvider = StreamProvider.autoDispose<InboxSignal>((
       if (!closed) throw http.ClientException('Notification stream ended');
     } catch (e) {
       if (closed) return;
-      final delay = serverEventRetryDelay(failures++, e);
+      final delay = transientReadRetryDelay(failures++, e);
       if (delay == null) rethrow;
       await Future<void>.delayed(delay);
     }

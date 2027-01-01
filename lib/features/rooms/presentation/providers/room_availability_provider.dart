@@ -91,4 +91,4 @@ final roomAvailabilityProvider = StreamProvider.autoDispose
       final transport = http.Client();
       ref.onDispose(transport.close);
       return watchRoomAvailability(api, transport, scope);
-    }, retry: serverEventRetryDelay);
+    }, retry: transientReadRetryDelay);

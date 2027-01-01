@@ -1,25 +1,8 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:sadafm_mobile/core/network/api_client.dart';
-
-/// Retry transient transport and gateway failures, not authorization failures,
-/// invalid responses, or programming errors. All delays are bounded.
-bool isRetryableServerEventError(Object error) {
-  if (error is ApiFailure) {
-    return error.status == 408 ||
-        error.status == 429 ||
-        const {500, 502, 503, 504}.contains(error.status);
-  }
-  return error is http.ClientException || error is TimeoutException;
-}
-
-Duration? serverEventRetryDelay(int retryCount, Object error) =>
-    retryCount < 4 && isRetryableServerEventError(error)
-    ? Duration(seconds: 1 << retryCount)
-    : null;
 
 class ServerEvent {
   const ServerEvent(this.name, this.data, this.id);

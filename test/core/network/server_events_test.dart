@@ -20,31 +20,31 @@ void main() {
   test('SSE retries only transient failures with bounded backoff', () {
     for (final status in [408, 429, 500, 502, 503, 504]) {
       expect(
-        serverEventRetryDelay(0, ApiFailure(status)),
+        transientReadRetryDelay(0, ApiFailure(status)),
         Duration(seconds: 1),
       );
       expect(
-        serverEventRetryDelay(3, ApiFailure(status)),
+        transientReadRetryDelay(3, ApiFailure(status)),
         Duration(seconds: 8),
       );
-      expect(serverEventRetryDelay(4, ApiFailure(status)), isNull);
+      expect(transientReadRetryDelay(4, ApiFailure(status)), isNull);
     }
     for (final status in [400, 401, 403, 404, 409, 422, 501]) {
-      expect(serverEventRetryDelay(0, ApiFailure(status)), isNull);
+      expect(transientReadRetryDelay(0, ApiFailure(status)), isNull);
     }
     expect(
-      serverEventRetryDelay(0, http.ClientException('Offline')),
+      transientReadRetryDelay(0, http.ClientException('Offline')),
       Duration(seconds: 1),
     );
     expect(
-      serverEventRetryDelay(0, TimeoutException('Offline')),
+      transientReadRetryDelay(0, TimeoutException('Offline')),
       Duration(seconds: 1),
     );
     expect(
-      serverEventRetryDelay(0, const FormatException('Invalid response')),
+      transientReadRetryDelay(0, const FormatException('Invalid response')),
       isNull,
     );
-    expect(serverEventRetryDelay(0, StateError('Invalid state')), isNull);
+    expect(transientReadRetryDelay(0, StateError('Invalid state')), isNull);
   });
 
   for (final (status, contentType) in [

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/core/network/server_events.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/discovery/data/discovery_api.dart';
@@ -54,4 +55,4 @@ final liveDirectoryProvider = StreamProvider.autoDispose
         if (update != null) yield update;
       }
       throw http.ClientException('Room feed ended');
-    }, retry: serverEventRetryDelay);
+    }, retry: transientReadRetryDelay);

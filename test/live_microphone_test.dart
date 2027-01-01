@@ -203,6 +203,8 @@ void main() {
   late int microMicExtendAttempts;
   late List<Map<String, dynamic>> networkModeRequests;
   Completer<void>? unmuteResponse;
+  Completer<void>? snapshotResponse, snapshotStarted;
+  late int snapshotStatus;
   setUp(() async {
     media = _Media();
     bluetoothPermission = _BluetoothPermission(
@@ -212,6 +214,9 @@ void main() {
     muteWrites = [];
     hostMuted = false;
     rejectMute = false;
+    snapshotStatus = 200;
+    snapshotResponse = null;
+    snapshotStarted = null;
     role = 'SPEAKER';
     activityFixture = {};
     rejectKeepalive = false;
@@ -281,7 +286,8 @@ void main() {
         return http.Response('', 204);
       }
       if (r.url.path.endsWith('/snapshot')) {
-        return http.Response(
+        if (snapshotStatus != 200) return http.Response('', snapshotStatus);
+        final response = http.Response(
           jsonEncode({
             'role': role,
             'isModerator': false,
@@ -313,6 +319,13 @@ void main() {
           }),
           200,
         );
+        final pending = snapshotResponse;
+        snapshotResponse = null;
+        if (pending != null) {
+          snapshotStarted?.complete();
+          await pending.future;
+        }
+        return response;
       }
       return http.Response('', 404);
     });
@@ -1069,6 +1082,89 @@ void main() {
       expect(media.localParticipant.capture, [true, false]);
     },
   );
+  test(
+    'a stale snapshot cannot restore pre-reconnect stage permissions',
+    () async {
+      snapshotResponse = Completer<void>();
+      final pending = snapshotResponse!;
+      snapshotStarted = Completer<void>();
+      final oldRead = voice.refresh();
+      await snapshotStarted!.future;
+
+      media.connectionState = lk.ConnectionState.reconnecting;
+      media.events.streamCtrl.add(const lk.RoomReconnectingEvent());
+      await Future<void>.delayed(Duration.zero);
+      role = 'LISTENER';
+      media.connectionState = lk.ConnectionState.connected;
+      media.events.streamCtrl.add(const lk.RoomReconnectedEvent());
+      await Future<void>.delayed(Duration.zero);
+
+      final recovered = Completer<void>();
+      voice.addListener(() {
+        if (voice.fresh &&
+            voice.joined?.role == 'LISTENER' &&
+            !recovered.isCompleted) {
+          recovered.complete();
+        }
+      });
+      pending.complete();
+      await oldRead;
+      expect(voice.fresh, isFalse);
+      await voice.microphone(true);
+      expect(media.localParticipant.capture, isNot(contains(true)));
+      await recovered.future.timeout(const Duration(seconds: 5));
+      expect(voice.joined?.role, 'LISTENER');
+      expect(voice.micOn, isFalse);
+    },
+  );
+
+  test(
+    'a temporary backend failure mutes capture and automatically recovers',
+    () async {
+      await voice.microphone(true);
+      expect(voice.micOn, isTrue);
+      voice.draft = 'Unsent comment';
+      snapshotStatus = 503;
+      await voice.refresh();
+      expect(voice.fresh, isFalse);
+      expect(voice.connected, isTrue);
+      expect(voice.micOn, isFalse);
+      expect(voice.draft, 'Unsent comment');
+
+      final recovered = Completer<void>();
+      voice.addListener(() {
+        if (voice.fresh && !voice.refreshing && !recovered.isCompleted) {
+          recovered.complete();
+        }
+      });
+      snapshotStatus = 200;
+      await recovered.future.timeout(const Duration(seconds: 5));
+      expect(voice.micOn, isFalse);
+      expect(voice.draft, 'Unsent comment');
+      expect(muteWrites, [false, true]);
+      expect(media.localParticipant.capture, [true, false]);
+    },
+  );
+
+  test(
+    'an unauthorized room snapshot releases audio and revoked state',
+    () async {
+      await voice.microphone(true);
+      snapshotStatus = 401;
+      await voice.refresh();
+      expect(voice.micOn, isFalse);
+      expect(voice.connected, isFalse);
+      expect(voice.fresh, isFalse);
+      expect(voice.roomId, isNull);
+      expect(voice.joined, isNull);
+      expect(voice.unavailableRoom, (roomId: 'r', ended: false));
+      expect(
+        voice.error,
+        isA<ApiFailure>().having((e) => e.status, 'status', 401),
+      );
+    },
+  );
+
   test(
     'a failed mute write keeps capture off until a successful resync',
     () async {
