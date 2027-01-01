@@ -73,7 +73,10 @@ void main() {
           ..roomId = 'room'
           ..joined = JoinedRoom.fromJson(_snapshot())
           ..fresh = true
-          ..soloRoomIdleWarningTargetUserId = 'host';
+          ..soloRoomIdleWarning = (
+            targetUserId: 'host',
+            extensionMinutes: null,
+          );
     addTearDown(voice.dispose);
 
     await tester.pumpWidget(
@@ -98,7 +101,7 @@ void main() {
     await tester.tap(find.text('أبقِ الغرفة مفتوحة'));
     await tester.pumpAndSettle();
     expect(voice.error, isA<ApiFailure>());
-    expect(voice.soloRoomIdleWarningTargetUserId, 'host');
+    expect(voice.soloRoomIdleWarning?.targetUserId, 'host');
     expect(find.text('أبقِ الغرفة مفتوحة'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
@@ -106,10 +109,94 @@ void main() {
     await tester.tap(find.text('أبقِ الغرفة مفتوحة'));
     await tester.pumpAndSettle();
     expect(keepaliveCalls, 2);
-    expect(voice.soloRoomIdleWarningTargetUserId, isNull);
+    expect(voice.soloRoomIdleWarning?.targetUserId, isNull);
     expect(find.text('ستبقى الغرفة مفتوحة.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'server extension minutes and exhaustion are reflected without a false confirmation',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var calls = 0;
+      final voice =
+          _ConnectedVoice(
+              RoomApi(
+                ApiClient(
+                  origin: Uri.https('rooms.test'),
+                  client: MockClient((request) async {
+                    if (request.method == 'POST') {
+                      expect(
+                        request.url.path,
+                        '/api/v1/voice-rooms/room/keepalive',
+                      );
+                      calls++;
+                      return http.Response('', 204);
+                    }
+                    return http.Response(jsonEncode(_snapshot()), 200);
+                  }),
+                  accessToken: () async => 'token',
+                ),
+              ),
+            )
+            ..roomId = 'room'
+            ..joined = JoinedRoom.fromJson(_snapshot())
+            ..fresh = true;
+      addTearDown(voice.dispose);
+
+      Future<void> render(int minutes) async {
+        voice.soloRoomIdleWarning = (
+          targetUserId: 'host',
+          extensionMinutes: minutes,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: ListenableBuilder(
+                listenable: voice,
+                builder: (_, _) => SoloRoomKeepalive(
+                  voice: voice,
+                  room: voice.joined!,
+                  myId: 'host',
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      await render(5);
+      expect(find.text('Stay live for 5 min'), findsOneWidget);
+      await tester.tap(find.text('Stay live for 5 min'));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.text('Stay live request sent.'), findsOneWidget);
+      expect(find.text('Your room will stay open.'), findsNothing);
+
+      await render(10);
+      expect(find.text('Stay live for 10 min'), findsOneWidget);
+      await render(0);
+      expect(
+        find.text('The room will close soon if no one joins.'),
+        findsOneWidget,
+      );
+      expect(find.text('Stay live for 10 min'), findsNothing);
+      expect(find.text('Stay live'), findsNothing);
+      expect(await voice.keepSoloRoomAlive('host'), isFalse);
+      expect(calls, 1);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets('warning is hidden from non-hosts and non-solo rooms', (
     tester,
@@ -122,7 +209,7 @@ void main() {
           accessToken: () async => 'token',
         ),
       ),
-    )..soloRoomIdleWarningTargetUserId = 'host';
+    )..soloRoomIdleWarning = (targetUserId: 'host', extensionMinutes: null);
     addTearDown(voice.dispose);
 
     await tester.pumpWidget(

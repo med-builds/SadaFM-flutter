@@ -637,7 +637,14 @@ void main() {
       role = 'HOST';
       await voice.refresh();
 
-      void emit(String roomId, String targetUserId, {String sender = ''}) {
+      final firstAt = DateTime.now();
+      void emit(
+        String roomId,
+        String targetUserId, {
+        String sender = '',
+        Object? minutes,
+        DateTime? timestamp,
+      }) {
         media.events.streamCtrl.add(
           lk.DataReceivedEvent(
             participant: null,
@@ -648,6 +655,8 @@ void main() {
                 'type': 'ROOM_IDLE_WARNING',
                 'roomId': roomId,
                 'targetUserId': targetUserId,
+                'idleExtensionMinutes': ?minutes,
+                'timestamp': ?timestamp?.toIso8601String(),
               }),
             ),
           ),
@@ -657,22 +666,52 @@ void main() {
       emit('another-room', 'speaker');
       emit('r', 'speaker', sender: 'untrusted-participant');
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(voice.soloRoomIdleWarningTargetUserId, isNull);
+      expect(voice.soloRoomIdleWarning?.targetUserId, isNull);
 
-      emit('r', 'speaker');
+      emit('r', 'someone-else', minutes: 5);
+      emit('r', 'speaker', minutes: -1);
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(voice.soloRoomIdleWarningTargetUserId, 'speaker');
+      expect(voice.soloRoomIdleWarning, isNull);
+
+      emit('r', 'speaker', minutes: 5, timestamp: firstAt);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(voice.soloRoomIdleWarning?.targetUserId, 'speaker');
+      expect(voice.soloRoomIdleWarning?.extensionMinutes, 5);
 
       rejectKeepalive = true;
       expect(await voice.keepSoloRoomAlive('speaker'), isFalse);
       expect(voice.error, isA<ApiFailure>());
-      expect(voice.soloRoomIdleWarningTargetUserId, 'speaker');
+      expect(voice.soloRoomIdleWarning?.targetUserId, 'speaker');
 
       rejectKeepalive = false;
       expect(await voice.keepSoloRoomAlive('speaker'), isTrue);
-      expect(voice.soloRoomIdleWarningTargetUserId, isNull);
+      expect(voice.soloRoomIdleWarning?.targetUserId, isNull);
       expect(keepaliveCalls, 2);
       expect(await voice.keepSoloRoomAlive('speaker'), isFalse);
+      emit('r', 'speaker', minutes: 5, timestamp: firstAt);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(voice.soloRoomIdleWarning, isNull, reason: 'duplicate warning');
+
+      final secondAt = firstAt.add(const Duration(minutes: 5));
+      emit('r', 'speaker', minutes: 10, timestamp: secondAt);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(voice.soloRoomIdleWarning?.extensionMinutes, 10);
+      expect(await voice.keepSoloRoomAlive('speaker'), isTrue);
+      expect(keepaliveCalls, 3);
+
+      emit(
+        'r',
+        'speaker',
+        minutes: 0,
+        timestamp: secondAt.add(const Duration(minutes: 10)),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(voice.soloRoomIdleWarning?.extensionMinutes, 0);
+      expect(await voice.keepSoloRoomAlive('speaker'), isFalse);
+      expect(keepaliveCalls, 3, reason: 'no request for exhausted extensions');
+      emit('r', 'speaker', minutes: 10, timestamp: secondAt);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(voice.soloRoomIdleWarning?.extensionMinutes, 0);
     },
   );
 

@@ -12,7 +12,7 @@ forbidden_paths = (
 forbidden_tokens = (
     "SadaApp.preview", "DemoRoom", "DemoActivity", "demoAvatarFor",
     "RoomGifPicker.offline", "PreviewRoomCreation", "RoomStandings.preview",
-    "DemoNote", "SADAFM_ANDROID_PREVIEW",
+    "DemoNote", "SADAFM_ANDROID_PREVIEW", "asset:assets/avatars/",
 )
 errors = [p for p in forbidden_paths if (root / p).exists()]
 for path in (root / "lib").rglob("*.dart"):

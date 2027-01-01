@@ -19,26 +19,39 @@ class SoloRoomKeepalive extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final warning = voice.soloRoomIdleWarning;
     if (room.role != 'HOST' ||
         room.room.count > 1 ||
-        voice.soloRoomIdleWarningTargetUserId != myId) {
+        warning?.targetUserId != myId) {
       return const SizedBox.shrink();
     }
+    final minutes = warning!.extensionMinutes;
+    final exhausted = minutes == 0;
     final tone = SadaAccent.amber.colors(context.colors);
-    final action = SadaPrimaryAction(
-      compact: true,
-      label: context.l.stayLive,
-      onPressed: voice.fresh && voice.connected && !voice.busy
-          ? () async {
-              final keptAlive = await voice.keepSoloRoomAlive(myId);
-              if (keptAlive && context.mounted) {
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(context.l.roomKeptLive)));
-              }
-            }
-          : null,
-    );
+    final action = exhausted
+        ? null
+        : SadaPrimaryAction(
+            compact: true,
+            label: minutes == null
+                ? context.l.stayLive
+                : context.l.stayLiveMinutes(minutes),
+            onPressed: voice.fresh && voice.connected && !voice.busy
+                ? () async {
+                    final keptAlive = await voice.keepSoloRoomAlive(myId);
+                    if (keptAlive && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            minutes == null
+                                ? context.l.roomKeptLive
+                                : context.l.roomKeepaliveRequested,
+                          ),
+                        ),
+                      );
+                    }
+                  }
+                : null,
+          );
     final notice = Row(
       children: [
         Icon(Icons.timer_outlined, color: tone.onContainer),
@@ -47,7 +60,9 @@ class SoloRoomKeepalive extends StatelessWidget {
           child: Semantics(
             liveRegion: true,
             child: Text(
-              context.l.soloRoomIdleWarning,
+              exhausted
+                  ? context.l.soloRoomClosing
+                  : context.l.soloRoomIdleWarning,
               style: context.text.bodySmall?.copyWith(color: tone.onContainer),
             ),
           ),
@@ -65,6 +80,7 @@ class SoloRoomKeepalive extends StatelessWidget {
         ),
         child: LayoutBuilder(
           builder: (context, bounds) {
+            if (action == null) return notice;
             final stack =
                 bounds.maxWidth < 360 || SadaLayout.stacksForLargeText(context);
             return stack

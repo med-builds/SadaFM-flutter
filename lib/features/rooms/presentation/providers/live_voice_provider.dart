@@ -297,7 +297,8 @@ class LiveVoice extends ChangeNotifier {
   Object? error;
   String? roomId;
   ({String roomId, bool ended})? unavailableRoom;
-  String? soloRoomIdleWarningTargetUserId;
+  ({String targetUserId, int? extensionMinutes})? soloRoomIdleWarning;
+  DateTime? _lastSoloIdleWarningAt;
   MicroMicInvite? microMicInvite;
   JoinedRoom? joined;
   // Scoped to this account's LiveVoice instance. Never written to disk.
@@ -555,7 +556,7 @@ class LiveVoice extends ChangeNotifier {
     error = null;
     unavailableRoom = null;
     if (roomId != id) {
-      soloRoomIdleWarningTargetUserId = null;
+      soloRoomIdleWarning = null;
       _resetInvitationClock();
       bluetoothPermissionState = RoomBluetoothPermissionState.notRequested;
     }
@@ -586,7 +587,7 @@ class LiveVoice extends ChangeNotifier {
         roomId = null;
         _resetInvitationClock();
         joined = null;
-        soloRoomIdleWarningTargetUserId = null;
+        soloRoomIdleWarning = null;
         _pendingMute = false;
         draft = '';
         draftMentions = [];
@@ -966,6 +967,7 @@ class LiveVoice extends ChangeNotifier {
   }
 
   void _resetInvitationClock() {
+    _lastSoloIdleWarningAt = null;
     _clearMicroMicInvite();
     _stageInviteExpiry?.cancel();
     _stageInviteExpiry = null;
@@ -978,12 +980,26 @@ class LiveVoice extends ChangeNotifier {
 
   void _handleRoomIdleWarning(Map<String, dynamic> event) {
     final targetUserId = event['targetUserId'];
+    final extension = event['idleExtensionMinutes'];
     if (targetUserId is! String ||
         targetUserId.isEmpty ||
-        soloRoomIdleWarningTargetUserId == targetUserId) {
+        targetUserId != localRoomUserId ||
+        (extension != null && (extension is! int || extension < 0))) {
       return;
     }
-    soloRoomIdleWarningTargetUserId = targetUserId;
+    final wireTime = event['timestamp'];
+    final timestamp = wireTime is String ? DateTime.tryParse(wireTime) : null;
+    final previous = _lastSoloIdleWarningAt;
+    if (timestamp != null && previous != null && !timestamp.isAfter(previous)) {
+      return;
+    }
+    if (timestamp != null) _lastSoloIdleWarningAt = timestamp;
+    final warning = (
+      targetUserId: targetUserId,
+      extensionMinutes: extension as int?,
+    );
+    if (soloRoomIdleWarning == warning) return;
+    soloRoomIdleWarning = warning;
     notifyListeners();
   }
 
@@ -1128,7 +1144,7 @@ class LiveVoice extends ChangeNotifier {
         }
       }
       if (result.room.count > 1 || result.role != 'HOST') {
-        soloRoomIdleWarningTargetUserId = null;
+        soloRoomIdleWarning = null;
       }
       fresh = true;
       _refreshEngagementDeadlines();
@@ -1181,7 +1197,7 @@ class LiveVoice extends ChangeNotifier {
         roomId = null;
         _resetInvitationClock();
         joined = null;
-        soloRoomIdleWarningTargetUserId = null;
+        soloRoomIdleWarning = null;
         _pendingMute = false;
         draft = '';
         draftMentions = [];
@@ -1211,21 +1227,31 @@ class LiveVoice extends ChangeNotifier {
 
   Future<bool> keepSoloRoomAlive(String hostId) async {
     final id = roomId;
+    final warning = soloRoomIdleWarning;
+    final warningAt = _lastSoloIdleWarningAt;
     if (_closed ||
         busy ||
         id == null ||
         !connected ||
         !fresh ||
         joined?.role != 'HOST' ||
-        soloRoomIdleWarningTargetUserId != hostId) {
+        (joined?.room.count ?? 0) > 1 ||
+        warning == null ||
+        warning.targetUserId != hostId ||
+        warning.extensionMinutes == 0) {
       return false;
     }
-    final keptAlive = await perform(api.keepalive);
-    if (keptAlive && roomId == id) {
-      soloRoomIdleWarningTargetUserId = null;
+    final acknowledged = await perform(api.keepalive);
+    // New servers return 204 even when no extension was granted. Do not
+    // manufacture a lease or clear a newer warning based on that response.
+    if (acknowledged &&
+        roomId == id &&
+        soloRoomIdleWarning == warning &&
+        _lastSoloIdleWarningAt == warningAt) {
+      soloRoomIdleWarning = null;
       notifyListeners();
     }
-    return keptAlive;
+    return acknowledged;
   }
 
   bool canRespondToMicroMicInvite(bool accept, {String? expectedInviteId}) {
@@ -1871,7 +1897,7 @@ class LiveVoice extends ChangeNotifier {
       roomId = null;
       _resetInvitationClock();
       joined = null;
-      soloRoomIdleWarningTargetUserId = null;
+      soloRoomIdleWarning = null;
       _pendingMute = false;
       draft = '';
       draftMentions = [];
@@ -2050,7 +2076,7 @@ class LiveVoice extends ChangeNotifier {
     roomId = null;
     _resetInvitationClock();
     joined = null;
-    soloRoomIdleWarningTargetUserId = null;
+    soloRoomIdleWarning = null;
     _pendingMute = false;
     draft = '';
     draftMentions = [];

@@ -97,3 +97,12 @@ Timed poll and quiz actions use the synchronized server clock. On a missed realt
 The user service at `273203c` applies PATCH fields independently; null fields are unchanged and empty lists/empty timezone strings explicitly clear values. Flutter now records the original editor baseline (including route restoration), compares a fresh authenticated read before saving, and sends only intentional differences. Unrelated remote edits survive; same-field conflicts require the person to use the latest values or retain their own changed fields before another save. Availability and timezone are treated as one logical setting. A lost PATCH response is reconciled using only fields actually sent, and an avatar response with a mismatched identity cannot replace the created profile. This is a client-side safeguard, not an atomic compare-and-swap; simultaneous writes after the fresh read still require server versioning to guarantee conflict protection.
 
 Onboarding and profile editors also use the shared Java UTF-16 limit formatter and visible-text checks. Name is limited to 50 units and bio to 300, while Arabic, emoji and active IME composition remain supported. The server still owns final text normalization. No user-service changes, migrations or production writes were made.
+
+### Solo host keepalive (live service d145fa8)
+
+The server's room events now include the next extension duration and signal
+when none is left. The native client shows the provided duration, handles a
+legacy missing field, rejects malformed or obsolete targeted warnings, and
+prevents an exhausted extension request. The 204 acknowledgement is not proof
+of granted time: the service still owns closure and resets its extension counter
+when another participant joins. No new endpoint, client timer or fake lease.

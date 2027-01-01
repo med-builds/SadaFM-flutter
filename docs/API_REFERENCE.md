@@ -67,7 +67,7 @@ The owner GET/POST/PATCH requests opt into daily discovery using the local UTC o
 | PATCH | `/api/v1/voice-rooms/{roomId}` | Host title/topic/stage-seat update; same title/topic limits as creation |
 | DELETE | `/api/v1/voice-rooms/{roomId}` | Host closes; 204 before asynchronous cleanup |
 | POST | `/api/v1/voice-rooms/{roomId}/transfer-host` | Host transfers to an active participant with `{"toUserId":"<participantId>"}`; 204 |
-| POST | `/api/v1/voice-rooms/{roomId}/keepalive` | Host resets solo idle countdown |
+| POST | `/api/v1/voice-rooms/{roomId}/keepalive` | Host requests next solo idle extension during warning (5m then 10m by default; 204 does not prove a grant) |
 | POST | `/api/v1/voice-rooms/{roomId}/invite-candidates` | Batch checks current room invitation eligibility (up to 100 candidate IDs) |
 | POST | `/api/v1/voice-rooms/{roomId}/invites` | Participant sends durable invite; no self or banned target |
 | GET | `/api/v1/voice-rooms/presence/{userId}` | Visibility-filtered presence |
