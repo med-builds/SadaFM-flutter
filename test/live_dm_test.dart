@@ -1419,12 +1419,15 @@ void main() {
 
     final older = thread.older();
     await olderStarted.future;
-    final send = thread.send(const DmDraft(text: 'Hello').freeze());
+    final draft = const DmDraft(text: 'Hello').freeze();
+    final send = thread.send(draft);
     await sendStarted.future;
     olderResponse.complete(http.Response('', 403));
     await older;
     expect(thread.conversation, isNull);
-    sendResponse.complete(_json(_message('late', sender: 'me'), 201));
+    sendResponse.complete(
+      _json(_message('late', sender: 'me', client: draft.clientMsgId!), 201),
+    );
     expect(await send, isTrue);
     expect(thread.messages, isEmpty);
     expect(thread.nextCursor, isNull);
@@ -1506,7 +1509,12 @@ void main() {
             'correctedBody': 'Bonjour',
             'replyToMessageId': 'first',
           });
-          return _json(_message('correction'), 201);
+          return _json({
+            ..._message('correction', sender: 'me', client: 'id'),
+            'kind': 'CORRECTION',
+            'body': null,
+            'correctedBody': 'Bonjour',
+          }, 201);
         }
         expect(req.url.path, '/api/v1/voice-rooms/room/chat-invites');
         expect(body, {

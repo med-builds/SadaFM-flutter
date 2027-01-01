@@ -112,6 +112,10 @@ void main() {
         await tester.tap(find.text('Chadia'));
         await tester.pumpAndSettle();
         expect(opens, 1);
+        final field = find.byKey(const ValueKey('dm-composer'));
+        await tester.ensureVisible(field);
+        await tester.enterText(field, 'مرحبا');
+        await tester.pumpAndSettle();
         final send = find.byKey(const ValueKey('dm-send'));
         await tester.ensureVisible(send);
         await tester.pumpAndSettle();

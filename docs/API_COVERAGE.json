@@ -1072,18 +1072,18 @@
     "feature": "private_messaging",
     "method": "POST",
     "path": "/api/v1/dm/conversations/{conversationId}/messages",
-    "requirement": "Idempotent TEXT, GIF, CORRECTION, reply",
+    "requirement": "Idempotent TEXT max 1000, GIF, linked CORRECTION max 300, reply; UTF-16",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/chats/data/dm_api.dart; lib/features/chats/presentation/providers/dm_providers.dart"
+    "evidence": "lib/features/chats/data/dm_api.dart; lib/features/chats/presentation/providers/dm_providers.dart; test/dm_text_constraints_test.dart"
   },
   {
     "service": "user",
     "feature": "private_messaging",
     "method": "PATCH",
     "path": "/api/v1/dm/messages/{messageId}",
-    "requirement": "Edit owned text message",
+    "requirement": "Edit owned text or linked correction; 1000/300 UTF-16",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/chats/data/dm_api.dart; lib/features/chats/presentation/providers/dm_providers.dart"
+    "evidence": "lib/features/chats/data/dm_api.dart; lib/features/chats/presentation/providers/dm_providers.dart; test/dm_text_constraints_test.dart"
   },
   {
     "service": "user",
@@ -1099,9 +1099,9 @@
     "feature": "private_messaging",
     "method": "POST",
     "path": "/api/v1/dm/messages/{messageId}/report",
-    "requirement": "Report message",
+    "requirement": "Report message; reason max 64 UTF-16",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/chats/data/dm_api.dart; lib/features/chats/presentation/providers/dm_providers.dart"
+    "evidence": "lib/features/chats/data/dm_api.dart; lib/features/chats/presentation/providers/dm_providers.dart; test/dm_text_constraints_test.dart"
   },
   {
     "service": "user",

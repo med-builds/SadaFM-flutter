@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:sadafm_mobile/features/chats/models/dm_text_constraints.dart';
+
 enum DmInboxTab { primary, requests, archived }
 
 /// Public discovery context for the current navigation only.
@@ -97,7 +99,13 @@ class DmMessage {
   final int? voiceDurationMs;
   final DmReply? reply;
   final DmInvitation? invitation;
+
+  bool get linkedCorrection =>
+      kind == 'CORRECTION' && body == null && correctedBody != null;
   final List<({String userId, String emoji})> reactions;
+
+  String? get readableText =>
+      kind == 'CORRECTION' ? correctedBody ?? body : body;
 }
 
 /// A bounded history window around an authorized message, oldest first.
@@ -199,6 +207,21 @@ class DmDraft {
       voiceNote != null ||
       mediaObjectKey != null;
 
+  bool get canSend => switch (kind) {
+    'TEXT' => validDmText(text, chatTextLimit),
+    'CORRECTION' =>
+      replyTo?.isNotEmpty == true && validDmText(text, chatCorrectionLimit),
+    'GIF' => _validGifUri,
+    'VOICE_NOTE' => voiceNote != null || mediaObjectKey?.isNotEmpty == true,
+    'ROOM_INVITE' => inviteRoomId?.isNotEmpty == true,
+    _ => false,
+  };
+
+  bool get _validGifUri {
+    final uri = Uri.tryParse(text.trim());
+    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
+  }
+
   DmDraft withUploadedVoice(String key) => DmDraft(
     kind: 'VOICE_NOTE',
     clientMsgId: clientMsgId,
@@ -208,17 +231,24 @@ class DmDraft {
     voiceDurationMs: voiceNote?.durationMs ?? voiceDurationMs,
   );
 
-  DmDraft freeze() => DmDraft(
-    text: text.trim(),
-    replyTo: replyTo,
-    replyPreview: replyPreview,
-    clientMsgId: clientMsgId ?? newDmClientId(),
-    inviteRoomId: inviteRoomId,
-    kind: kind,
-    voiceNote: voiceNote,
-    mediaObjectKey: mediaObjectKey,
-    voiceDurationMs: voiceDurationMs,
-  );
+  DmDraft freeze() {
+    // Once an ID exists, retries must keep the byte-for-byte original payload.
+    if (needsRetry) return this;
+    if (!canSend) throw ArgumentError('Invalid message draft');
+    return DmDraft(
+      text: kind == 'TEXT' || kind == 'CORRECTION'
+          ? dmSingleLine(text)
+          : text.trim(),
+      replyTo: replyTo,
+      replyPreview: replyPreview,
+      clientMsgId: newDmClientId(),
+      inviteRoomId: inviteRoomId,
+      kind: kind,
+      voiceNote: voiceNote,
+      mediaObjectKey: mediaObjectKey,
+      voiceDurationMs: voiceDurationMs,
+    );
+  }
 }
 
 String newDmClientId() {

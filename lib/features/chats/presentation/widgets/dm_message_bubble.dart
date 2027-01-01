@@ -94,7 +94,7 @@ class _DmMessageBubbleState extends State<DmMessageBubble> {
       context: context,
       own: own,
       preview: MessageActionPreview(
-        text: message.body ?? context.l.message,
+        text: message.readableText ?? context.l.message,
         own: own,
       ),
       selectedReaction: widget.selectedReaction,
@@ -112,7 +112,7 @@ class _DmMessageBubbleState extends State<DmMessageBubble> {
             },
       primaryActions: [
         if (active) item(DmMessageAction.reply, context.l.reply, Icons.reply),
-        if (message.body != null)
+        if (message.readableText != null)
           item(DmMessageAction.copy, context.l.dmCopy, Icons.copy_outlined),
         if (active && !own && message.kind == 'TEXT')
           item(
@@ -121,7 +121,9 @@ class _DmMessageBubbleState extends State<DmMessageBubble> {
             Icons.spellcheck,
             color: context.colors.tertiary,
           ),
-        if (active && own && message.kind == 'TEXT')
+        if (active &&
+            own &&
+            (message.kind == 'TEXT' || message.linkedCorrection))
           item(DmMessageAction.edit, context.l.dmEdit, Icons.edit_outlined),
       ],
       secondaryActions: [

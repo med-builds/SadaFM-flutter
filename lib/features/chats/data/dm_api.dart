@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as transport;
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/features/chats/models/dm_models.dart';
+import 'package:sadafm_mobile/features/chats/models/dm_text_constraints.dart';
 
 /// Authenticated user-service DM contract; notifications remain separate.
 class DmApi {
@@ -186,26 +187,41 @@ class DmApi {
     }
   }
 
-  Future<DmMessage> send(String id, DmDraft draft) async => DmMessage.fromJson(
-    (await http.request(
-          'POST',
-          ['dm', 'conversations', id, 'messages'],
-          body: {
-            'clientMsgId': draft.clientMsgId!,
-            'kind': draft.kind,
-            if (draft.kind == 'TEXT') 'body': draft.text,
-            if (draft.kind == 'CORRECTION') 'correctedBody': draft.text,
-            if (draft.kind == 'GIF') 'mediaUrl': draft.text,
-            if (draft.kind == 'VOICE_NOTE') ...{
-              'mediaObjectKey': draft.mediaObjectKey!,
-              'voiceDurationMs': draft.voiceDurationMs!,
-              'voiceCodec': DmVoiceNote.codec,
+  Future<DmMessage> send(String id, DmDraft draft) async {
+    if (!draft.canSend ||
+        draft.clientMsgId == null ||
+        draft.kind == 'ROOM_INVITE') {
+      throw ArgumentError('Invalid message draft');
+    }
+    final message = DmMessage.fromJson(
+      (await http.request(
+            'POST',
+            ['dm', 'conversations', id, 'messages'],
+            body: {
+              'clientMsgId': draft.clientMsgId!,
+              'kind': draft.kind,
+              if (draft.kind == 'TEXT') 'body': draft.text,
+              if (draft.kind == 'CORRECTION') 'correctedBody': draft.text,
+              if (draft.kind == 'GIF') 'mediaUrl': draft.text,
+              if (draft.kind == 'VOICE_NOTE') ...{
+                'mediaObjectKey': draft.mediaObjectKey!,
+                'voiceDurationMs': draft.voiceDurationMs!,
+                'voiceCodec': DmVoiceNote.codec,
+              },
+              'replyToMessageId': ?draft.replyTo,
             },
-            'replyToMessageId': ?draft.replyTo,
-          },
-        )).data
-        as Map<String, dynamic>,
-  );
+          )).data
+          as Map<String, dynamic>,
+    );
+    if (message.conversationId != id ||
+        message.clientMsgId != draft.clientMsgId ||
+        message.kind != draft.kind) {
+      throw const FormatException(
+        'Message acknowledgement does not match submission',
+      );
+    }
+    return message;
+  }
 
   Future<void> requestDecision(String id, {required bool accept}) async =>
       http.request('POST', [
@@ -228,14 +244,35 @@ class DmApi {
   Future<void> typing(String id) async =>
       http.request('POST', ['dm', 'conversations', id, 'typing']);
 
-  Future<DmMessage> edit(String id, String text) async => DmMessage.fromJson(
-    (await http.request(
-          'PATCH',
-          ['dm', 'messages', id],
-          body: {'body': text},
-        )).data
-        as Map<String, dynamic>,
-  );
+  Future<DmMessage> edit(
+    String id,
+    String text, {
+    bool correction = false,
+  }) async {
+    if (!validDmText(text, correction ? chatCorrectionLimit : chatTextLimit)) {
+      throw ArgumentError('Invalid message text');
+    }
+    final updated = DmMessage.fromJson(
+      (await http.request(
+            'PATCH',
+            ['dm', 'messages', id],
+            body: {
+              if (correction)
+                'correctedBody': dmSingleLine(text)
+              else
+                'body': dmSingleLine(text),
+            },
+          )).data
+          as Map<String, dynamic>,
+    );
+    if (updated.id != id ||
+        updated.kind != (correction ? 'CORRECTION' : 'TEXT')) {
+      throw const FormatException(
+        'Message edit acknowledgement does not match',
+      );
+    }
+    return updated;
+  }
 
   Future<void> remove(String id, {required bool everyone}) async =>
       http.request(
@@ -254,11 +291,16 @@ class DmApi {
         'reaction',
       ], body: emoji == null ? null : {'emoji': emoji});
 
-  Future<void> report(String id, String reason) async => http.request(
-    'POST',
-    ['dm', 'messages', id, 'report'],
-    body: {'reason': reason},
-  );
+  Future<void> report(String id, String reason) async {
+    if (!validDmText(reason, chatReportLimit)) {
+      throw ArgumentError('Invalid report reason');
+    }
+    await http.request(
+      'POST',
+      ['dm', 'messages', id, 'report'],
+      body: {'reason': dmSingleLine(reason)},
+    );
+  }
 
   Future<void> mute(String id, DateTime? until) async => http.request(
     'PATCH',

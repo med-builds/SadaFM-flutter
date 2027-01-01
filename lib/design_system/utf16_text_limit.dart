@@ -44,20 +44,24 @@ InputCounterWidgetBuilder utf16Counter(
       required isFocused,
       required maxLength,
     }) {
-      final count = controller.text.length;
-      if (count < limit * .9) return null;
-      final local = MaterialLocalizations.of(context);
-      return Semantics(
-        label: local.remainingTextFieldCharacterCount(
-          (limit - count).clamp(0, limit),
-        ),
-        child: ExcludeSemantics(
-          child: Text(
-            '${local.formatDecimal(count)}/${local.formatDecimal(limit)}',
-            style: count > limit
-                ? TextStyle(color: Theme.of(context).colorScheme.error)
-                : null,
-          ),
-        ),
-      );
+      return utf16CountText(context, controller.text.length, limit);
     };
+
+/// Also used by native Cupertino dialogs which have no Material counter.
+Widget? utf16CountText(BuildContext context, int count, int limit) {
+  if (count < limit * .9) return null;
+  final local = MaterialLocalizations.of(context);
+  return Semantics(
+    label: local.remainingTextFieldCharacterCount(
+      (limit - count).clamp(0, limit),
+    ),
+    child: ExcludeSemantics(
+      child: Text(
+        '${local.formatDecimal(count)}/${local.formatDecimal(limit)}',
+        style: count > limit
+            ? TextStyle(color: Theme.of(context).colorScheme.error)
+            : null,
+      ),
+    ),
+  );
+}

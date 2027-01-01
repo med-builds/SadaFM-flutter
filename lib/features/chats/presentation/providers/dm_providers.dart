@@ -373,6 +373,9 @@ class DmThread extends ChangeNotifier {
 
   Future<bool> send(DmDraft draft, {void Function(DmDraft)? onUploaded}) =>
       mutate(() async {
+        if (!draft.canSend || draft.clientMsgId == null) {
+          throw ArgumentError('Invalid message draft');
+        }
         if (draft.inviteRoomId case final roomId?) {
           if (conversation?.active != true || roomApi == null) {
             throw const ApiFailure(403);
@@ -402,7 +405,19 @@ class DmThread extends ChangeNotifier {
   Future<bool> decision(bool accept) =>
       mutate(() => api.requestDecision(id, accept: accept));
   Future<bool> edit(DmMessage message, String text) => mutate(() async {
-    final updated = await api.edit(message.id, text);
+    if (message.conversationId != id ||
+        message.deleted ||
+        (message.kind != 'TEXT' && !message.linkedCorrection)) {
+      throw ArgumentError('Message cannot be edited');
+    }
+    final updated = await api.edit(
+      message.id,
+      text,
+      correction: message.linkedCorrection,
+    );
+    if (updated.conversationId != id || updated.senderId != message.senderId) {
+      throw const FormatException('Message edit belongs to another thread');
+    }
     if (!_invalid) _merge([updated]);
   });
   Future<bool> remove(DmMessage message, bool everyone) => mutate(() async {

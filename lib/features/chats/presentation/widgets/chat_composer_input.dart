@@ -6,6 +6,9 @@ import 'package:cupertino_ui/cupertino_ui.dart'
         CupertinoTextField,
         GlobalCupertinoLocalizations;
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/chats/models/dm_text_constraints.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/text_selection_menu.dart';
@@ -24,6 +27,7 @@ class ChatComposerInput extends StatelessWidget {
     this.requestStatus,
     this.enabled = true,
     this.retry = false,
+    this.validateText = true,
     this.attachment,
     this.idleAction,
     this.accent = SadaAccent.ocean,
@@ -38,12 +42,23 @@ class ChatComposerInput extends StatelessWidget {
   final DmOutgoingRequestStatus? requestStatus;
   final FocusNode? focusNode;
   final int maxLength, maxLines;
-  final bool enabled, retry;
+  final bool enabled, retry, validateText;
   final VoidCallback? onSend;
   final ValueChanged<String>? onChanged;
   final Widget? attachment, idleAction;
   final SadaAccent accent;
   final IconData sendIcon;
+
+  bool _canSend(TextEditingValue value) =>
+      onSend != null &&
+      (!validateText ||
+          (!(value.isComposingRangeValid && !value.composing.isCollapsed) &&
+              value.text.length <= maxLength &&
+              validDmText(value.text, maxLength)));
+
+  void _submit() {
+    if (_canSend(controller.value)) onSend?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,11 +84,13 @@ class ChatComposerInput extends StatelessWidget {
               minLines: 1,
               maxLines: maxLines,
               maxLength: maxLength,
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              inputFormatters: [Utf16LengthFormatter(maxLength)],
+              buildCounter: utf16Counter(controller, maxLength),
               textCapitalization: TextCapitalization.sentences,
               textInputAction: TextInputAction.newline,
               decoration: InputDecoration(
                 hintText: hint,
-                counterText: '',
                 isDense: true,
                 suffixIcon: attachment,
                 constraints: const BoxConstraints(minHeight: 48),
@@ -100,14 +117,17 @@ class ChatComposerInput extends StatelessWidget {
             ),
           ),
           idleAction ??
-              ChatComposerAction(
-                key: const ValueKey('dm-send'),
-                label: retry
-                    ? context.l.tryAgain
-                    : (sendLabel ?? context.l.send),
-                icon: retry ? Icons.refresh : sendIcon,
-                accent: accent,
-                onPressed: onSend,
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, value, _) => ChatComposerAction(
+                  key: const ValueKey('dm-send'),
+                  label: retry
+                      ? context.l.tryAgain
+                      : (sendLabel ?? context.l.send),
+                  icon: retry ? Icons.refresh : sendIcon,
+                  accent: accent,
+                  onPressed: _canSend(value) ? _submit : null,
+                ),
               ),
         ],
       ),
@@ -462,10 +482,12 @@ class ChatTextDialog extends StatefulWidget {
     required this.actionLabel,
     required this.initial,
     required this.maxLength,
+    this.requireChange = false,
     super.key,
   });
   final String title, fieldLabel, actionLabel, initial;
   final int maxLength;
+  final bool requireChange;
 
   @override
   State<ChatTextDialog> createState() => _ChatTextDialogState();
@@ -473,6 +495,19 @@ class ChatTextDialog extends StatefulWidget {
 
 class _ChatTextDialogState extends State<ChatTextDialog> {
   late final _controller = TextEditingController(text: widget.initial);
+
+  bool _valid(TextEditingValue value) =>
+      !(value.isComposingRangeValid && !value.composing.isCollapsed) &&
+      value.text.length <= widget.maxLength &&
+      validDmText(value.text, widget.maxLength) &&
+      (!widget.requireChange ||
+          dmSingleLine(value.text) != dmSingleLine(widget.initial));
+
+  void _submit() {
+    if (_valid(_controller.value)) {
+      Navigator.pop(context, dmSingleLine(_controller.text));
+    }
+  }
 
   @override
   void dispose() {
@@ -493,20 +528,38 @@ class _ChatTextDialogState extends State<ChatTextDialog> {
             padding: const EdgeInsets.only(top: Space.sm),
             child: Semantics(
               label: widget.fieldLabel,
-              child: CupertinoTextField(
-                controller: _controller,
-                placeholder: widget.fieldLabel,
-                maxLength: widget.maxLength,
-                minLines: 2,
-                maxLines: 4,
-                autofocus: true,
-                style: context.text.bodyLarge,
-                textCapitalization: TextCapitalization.sentences,
-                contextMenuBuilder: sadaTextSelectionMenu,
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(SadaRadii.medium),
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  CupertinoTextField(
+                    controller: _controller,
+                    placeholder: widget.fieldLabel,
+                    maxLength: widget.maxLength,
+                    maxLengthEnforcement: MaxLengthEnforcement.none,
+                    inputFormatters: [Utf16LengthFormatter(widget.maxLength)],
+                    minLines: 2,
+                    maxLines: 4,
+                    autofocus: true,
+                    style: context.text.bodyLarge,
+                    textCapitalization: TextCapitalization.sentences,
+                    contextMenuBuilder: sadaTextSelectionMenu,
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(SadaRadii.medium),
+                    ),
+                  ),
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _controller,
+                    builder: (context, value, _) =>
+                        utf16CountText(
+                          context,
+                          value.text.length,
+                          widget.maxLength,
+                        ) ??
+                        const SizedBox.shrink(),
+                  ),
+                ],
               ),
             ),
           ),
@@ -519,9 +572,7 @@ class _ChatTextDialogState extends State<ChatTextDialog> {
               valueListenable: _controller,
               builder: (context, value, _) => CupertinoDialogAction(
                 isDefaultAction: true,
-                onPressed: value.text.trim().isEmpty
-                    ? null
-                    : () => Navigator.pop(context, value.text.trim()),
+                onPressed: _valid(value) ? _submit : null,
                 child: Text(widget.actionLabel),
               ),
             ),
@@ -535,6 +586,9 @@ class _ChatTextDialogState extends State<ChatTextDialog> {
       content: TextField(
         controller: _controller,
         maxLength: widget.maxLength,
+        maxLengthEnforcement: MaxLengthEnforcement.none,
+        inputFormatters: [Utf16LengthFormatter(widget.maxLength)],
+        buildCounter: utf16Counter(_controller, widget.maxLength),
         minLines: 2,
         maxLines: 4,
         autofocus: true,
@@ -550,9 +604,7 @@ class _ChatTextDialogState extends State<ChatTextDialog> {
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: _controller,
           builder: (context, value, _) => FilledButton(
-            onPressed: value.text.trim().isEmpty
-                ? null
-                : () => Navigator.pop(context, value.text.trim()),
+            onPressed: _valid(value) ? _submit : null,
             child: Text(widget.actionLabel),
           ),
         ),

@@ -1,5 +1,3 @@
-const chatTextLimit = 1000;
-
 class ChatRoomShare {
   const ChatRoomShare({
     required this.roomId,

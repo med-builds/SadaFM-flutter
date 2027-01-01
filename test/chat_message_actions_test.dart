@@ -10,6 +10,55 @@ import 'package:sadafm_mobile/features/chats/presentation/widgets/dm_message_bub
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
 
 void main() {
+  testWidgets('owned linked corrections expose copy and edit actions', (
+    tester,
+  ) async {
+    final actions = <DmMessageAction>[];
+    final message = DmMessage.fromJson({
+      'id': 'correction',
+      'conversationId': 'thread',
+      'senderId': 'me',
+      'clientMsgId': 'client',
+      'kind': 'CORRECTION',
+      'body': null,
+      'correctedBody': 'I agree.',
+      'deleted': false,
+      'createdAt': '2026-12-19T00:00:00Z',
+      'reactions': [],
+      'reply': {
+        'messageId': 'original',
+        'snippet': 'I am agree.',
+        'deleted': false,
+      },
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SadaTheme.light,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Center(
+            child: DmMessageBubble(
+              message: message,
+              own: true,
+              active: true,
+              onAction: actions.add,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('dm-actions-correction')));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy'), findsOneWidget);
+    expect(find.text('Edit message'), findsOneWidget);
+    await tester.tap(find.text('Edit message'));
+    await tester.pumpAndSettle();
+    expect(actions, [DmMessageAction.edit]);
+    expect(message.readableText, 'I agree.');
+  });
+
   testWidgets('an ended session dismisses the shared menu without acting', (
     tester,
   ) async {

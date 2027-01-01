@@ -12,8 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
 import 'package:sadafm_mobile/features/chats/presentation/widgets/chat_composer_input.dart';
-import 'package:sadafm_mobile/features/chats/models/message.dart'
-    show chatTextLimit;
+import 'package:sadafm_mobile/features/chats/models/dm_text_constraints.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/chats/models/dm_models.dart';
@@ -127,7 +126,11 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
   Future<void> _send(DmThread thread) async {
     if (thread.busy ||
         thread.conversation?.canCompose != true ||
-        !_draft.hasContent) {
+        !_draft.canSend ||
+        (!_draft.needsRetry &&
+            (_draft.kind == 'TEXT' || _draft.kind == 'CORRECTION') &&
+            _text.value.isComposingRangeValid &&
+            !_text.value.composing.isCollapsed)) {
       return;
     }
     final draft = _draft.freeze();
@@ -141,7 +144,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
       },
     );
     if (!mounted) return;
-    if (sent) {
+    if (sent && _draft.clientMsgId == draft.clientMsgId) {
       _clear();
       if (_scroll.hasClients) _scroll.jumpTo(0);
     }
@@ -170,7 +173,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
           DmDraft(
             text: _draft.text,
             replyTo: message.id,
-            replyPreview: message.body ?? context.l.message,
+            replyPreview: message.readableText ?? context.l.message,
           ),
         );
       case DmMessageAction.correct:
@@ -179,7 +182,8 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
           context.l.dmCorrection,
           fieldLabel: context.l.correctedSentence,
           initial: message.body ?? '',
-          max: 300,
+          max: chatCorrectionLimit,
+          requireChange: true,
         );
         if (corrected == null || !mounted) return;
         _store(
@@ -192,13 +196,20 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
         );
         _text.text = corrected;
       case DmMessageAction.copy:
-        await Clipboard.setData(ClipboardData(text: message.body ?? ''));
+        await Clipboard.setData(
+          ClipboardData(text: message.readableText ?? ''),
+        );
       case DmMessageAction.edit:
         final edited = await _textDialog(
           context.l.dmEdit,
-          fieldLabel: context.l.message,
-          initial: message.body ?? '',
-          max: 1000,
+          fieldLabel: message.linkedCorrection
+              ? context.l.correctedSentence
+              : context.l.message,
+          initial: message.linkedCorrection
+              ? message.correctedBody ?? ''
+              : message.body ?? '',
+          max: message.linkedCorrection ? chatCorrectionLimit : chatTextLimit,
+          requireChange: true,
         );
         if (edited != null && mounted) await thread.edit(message, edited);
       case DmMessageAction.removeSelf:
@@ -216,7 +227,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
           context.l.dmReport,
           fieldLabel: context.l.dmReportReason,
           actionLabel: context.l.send,
-          max: 64,
+          max: chatReportLimit,
         );
         if (reason != null &&
             mounted &&
@@ -234,6 +245,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
     required String fieldLabel,
     String? actionLabel,
     required int max,
+    bool requireChange = false,
   }) => showAdaptiveDialog<String>(
     context: context,
     builder: (_) => ChatTextDialog(
@@ -242,6 +254,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
       actionLabel: actionLabel ?? context.l.save,
       initial: initial,
       maxLength: max,
+      requireChange: requireChange,
     ),
   );
 
@@ -716,7 +729,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                                     ? SadaAccent.lavender
                                     : SadaAccent.ocean,
                                 maxLength: draft.kind == 'CORRECTION'
-                                    ? 300
+                                    ? chatCorrectionLimit
                                     : chatTextLimit,
                                 hint: draft.kind == 'VOICE_NOTE'
                                     ? context.l.dmVoiceNote
@@ -734,12 +747,21 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                                       kind: draft.kind,
                                     ),
                                   );
-                                  if (value.trim().isNotEmpty) {
+                                  if (validDmText(
+                                    value,
+                                    draft.kind == 'CORRECTION'
+                                        ? chatCorrectionLimit
+                                        : chatTextLimit,
+                                  )) {
                                     thread.sendTyping();
                                   }
                                 },
                                 retry: draft.needsRetry && !thread.busy,
-                                onSend: thread.busy || !draft.hasContent
+                                validateText:
+                                    !draft.needsRetry &&
+                                    (draft.kind == 'TEXT' ||
+                                        draft.kind == 'CORRECTION'),
+                                onSend: thread.busy || !draft.canSend
                                     ? null
                                     : () => _send(thread),
                               ),
