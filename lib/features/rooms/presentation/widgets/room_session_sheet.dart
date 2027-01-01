@@ -1,9 +1,6 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoModalPopupRoute;
 import 'package:sadafm_mobile/design_system/content_sheet.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sadafm_mobile/features/rooms/models/room_session.dart';
-import 'package:sadafm_mobile/features/rooms/presentation/providers/room_session_provider.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
@@ -33,63 +30,6 @@ Future<T?> showRoomContentSheet<T>({
   wideDialog: wideDialog,
   iosTopGap: iosTopGap,
 );
-
-/// Preview sheets use the same native presentation and close only their own
-/// route when the local room or its required activity is no longer available.
-Future<T?> showPreviewRoomContentSheet<T>({
-  required BuildContext context,
-  required String roomId,
-  required WidgetBuilder builder,
-  bool Function(RoomSession)? available,
-  bool wideDialog = false,
-  double? iosTopGap,
-}) async {
-  final container = ProviderScope.containerOf(context, listen: false);
-  bool valid(RoomSession session) =>
-      session.room?.id == roomId && (available?.call(session) ?? true);
-  if (!valid(container.read(roomSessionProvider))) return null;
-  ModalRoute<T>? route;
-  var finished = false;
-  void dismissIfUnavailable() {
-    if (valid(container.read(roomSessionProvider))) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final current = route;
-      if (!finished &&
-          current != null &&
-          current.isActive &&
-          !valid(container.read(roomSessionProvider))) {
-        current.navigator?.removeRoute(current);
-      }
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
-  final subscription = container.listen(roomSessionProvider.select(valid), (
-    _,
-    active,
-  ) {
-    if (!active) dismissIfUnavailable();
-  });
-  try {
-    final result = await showRoomContentSheet<T>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      shape: SadaShapes.sheet,
-      wideDialog: wideDialog,
-      iosTopGap: iosTopGap,
-      builder: (context) {
-        route = ModalRoute.of<T>(context);
-        dismissIfUnavailable();
-        return builder(context);
-      },
-    );
-    return valid(container.read(roomSessionProvider)) ? result : null;
-  } finally {
-    finished = true;
-    subscription.close();
-  }
-}
 
 /// Dismiss only this room's sheet if its session is released. Reconnecting
 /// keeps the room ID, so a temporary connection loss does not discard forms.

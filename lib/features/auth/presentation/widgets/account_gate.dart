@@ -250,7 +250,7 @@ class _SignedOutPageState extends State<_SignedOutPage> {
       context.l.signInHint,
       style: context.text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
     );
-    final preview = _WelcomeRoomPreview(
+    final preview = _WelcomeArtwork(
       stageHeight: wide
           ? (height - 160).clamp(235.0, 400.0)
           : editorial
@@ -449,9 +449,9 @@ class _WelcomeHeading extends StatelessWidget {
       : Text(label.replaceAll('\n', ' '), style: style);
 }
 
-/// Bundled artwork, not a live listing or an unauthenticated room entrance.
-class _WelcomeRoomPreview extends StatelessWidget {
-  const _WelcomeRoomPreview({required this.stageHeight});
+/// Decorative artwork; no room listing is shown before authentication.
+class _WelcomeArtwork extends StatelessWidget {
+  const _WelcomeArtwork({required this.stageHeight});
 
   final double stageHeight;
 
@@ -461,19 +461,6 @@ class _WelcomeRoomPreview extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: Space.xs,
     children: [
-      Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: Space.sm,
-        children: [
-          Text(
-            context.l.welcomeRoomPreview,
-            style: context.text.labelMedium?.copyWith(
-              color: context.colors.secondary,
-            ),
-          ),
-          Text(context.l.welcomeRoomTitle, style: context.text.titleSmall),
-        ],
-      ),
       ExcludeSemantics(
         child: SizedBox(
           key: const ValueKey('welcome-portrait-stage'),
@@ -555,7 +542,7 @@ class _PortraitCollage extends StatelessWidget {
               interval: Interval(0.14, 0.86, curve: SadaMotion.spatialCurve),
               lift: 18,
               child: _PreviewPortrait(
-                asset: 'assets/avatars/jilali.jpg',
+                asset: 'assets/brand/portrait-one.jpg',
                 shape: CircleBorder(),
               ),
             ),
@@ -569,7 +556,7 @@ class _PortraitCollage extends StatelessWidget {
               interval: Interval(0.26, 1, curve: SadaMotion.spatialCurve),
               lift: 24,
               child: _PreviewPortrait(
-                asset: 'assets/avatars/chadia.jpg',
+                asset: 'assets/brand/portrait-two.jpg',
                 shape: CircleBorder(),
               ),
             ),
@@ -590,21 +577,21 @@ class _CompactPortraits extends StatelessWidget {
       SizedBox.square(
         dimension: 42,
         child: _PreviewPortrait(
-          asset: 'assets/avatars/jilali.jpg',
+          asset: 'assets/brand/portrait-one.jpg',
           shape: MaterialShapeBorder(shape: MaterialShapes.arch),
         ),
       ),
       SizedBox.square(
         dimension: 54,
         child: _PreviewPortrait(
-          asset: 'assets/avatars/nora.jpg',
+          asset: 'assets/brand/portrait-three.jpg',
           shape: MaterialShapeBorder(shape: MaterialShapes.cookie6Sided),
         ),
       ),
       SizedBox.square(
         dimension: 46,
         child: _PreviewPortrait(
-          asset: 'assets/avatars/chadia.jpg',
+          asset: 'assets/brand/portrait-two.jpg',
           shape: MaterialShapeBorder(shape: MaterialShapes.puffy),
         ),
       ),

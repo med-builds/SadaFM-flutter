@@ -217,27 +217,20 @@ class ChatComposerAction extends StatelessWidget {
 
 /// Keep request state in the writing dock, not in a second floating surface.
 class DmOutgoingRequestStatus extends StatelessWidget {
-  const DmOutgoingRequestStatus({
-    required this.sent,
-    this.demo = false,
-    super.key,
-  });
-  final bool sent, demo;
+  const DmOutgoingRequestStatus({required this.sent, super.key});
+  final bool sent;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final positive = SadaAccent.positive.colors(colors);
     final ink = sent ? positive.ink : colors.onPrimaryContainer;
-    final centered = demo && sent;
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(Space.xs, 0, Space.xs, 0),
       child: Semantics(
         liveRegion: true,
         child: Row(
-          mainAxisAlignment: centered
-              ? MainAxisAlignment.center
-              : MainAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.start,
           spacing: Space.xs,
           children: [
             ExcludeSemantics(
@@ -248,16 +241,12 @@ class DmOutgoingRequestStatus extends StatelessWidget {
               ),
             ),
             Flexible(
-              fit: centered ? FlexFit.loose : FlexFit.tight,
+              fit: FlexFit.tight,
               child: Text(
-                demo
-                    ? (sent
-                          ? context.l.demoRequestSaved
-                          : context.l.demoFirstRequest)
-                    : sent
+                sent
                     ? context.l.dmGreetingRequestSent
                     : context.l.dmGreetingFirstRequest,
-                textAlign: centered ? TextAlign.center : TextAlign.start,
+                textAlign: TextAlign.start,
                 style: context.text.bodySmall?.copyWith(
                   color: sent ? colors.onSurface : ink,
                 ),

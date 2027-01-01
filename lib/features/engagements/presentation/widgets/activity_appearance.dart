@@ -4,7 +4,6 @@ import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
-import 'package:sadafm_mobile/features/engagements/models/activity.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
 
 /// Visual identity only; eligibility, answers and scores remain server-owned.
@@ -206,26 +205,6 @@ class ActivityRoundProgress extends StatelessWidget {
         ),
     ],
   );
-}
-
-extension DemoActivityPresentation on DemoActivity {
-  String get code => switch (this) {
-    DemoActivity.quiz => 'QUIZ_ROUND',
-    DemoActivity.wordClue => 'WORD_CHALLENGE',
-    DemoActivity.hotSeat => 'HOT_SEAT',
-    DemoActivity.twoTruths => 'TWO_TRUTHS',
-    DemoActivity.storyChain => 'FINISH_SENTENCE',
-    DemoActivity.poll => 'POLL',
-  };
-
-  String label(BuildContext context) => switch (this) {
-    DemoActivity.quiz => context.l.quiz,
-    DemoActivity.wordClue => context.l.wordClue,
-    DemoActivity.hotSeat => context.l.hotSeat,
-    DemoActivity.twoTruths => context.l.twoTruths,
-    DemoActivity.storyChain => context.l.storyChain,
-    DemoActivity.poll => context.l.poll,
-  };
 }
 
 /// Compact web-parity preview: show the current task, not an entire game.

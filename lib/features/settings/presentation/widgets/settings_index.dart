@@ -9,14 +9,12 @@ class SettingsIndex extends StatelessWidget {
     required this.categories,
     required this.onOpen,
     this.appearance,
-    this.demo = false,
     super.key,
   });
 
   final List<SettingsCategory> categories;
   final ValueChanged<SettingsCategory> onOpen;
   final String? appearance;
-  final bool demo;
 
   static bool _accountCategory(SettingsCategory category) =>
       category == SettingsCategory.privacy ||
@@ -57,7 +55,7 @@ class SettingsIndex extends StatelessWidget {
             ],
             if (account.isNotEmpty) ...[
               const SizedBox(height: Space.lg),
-              if (!demo) _Heading(context.l.settingsYourAccount),
+              _Heading(context.l.settingsYourAccount),
               _group(context, account),
             ],
           ],
@@ -73,9 +71,7 @@ class SettingsIndex extends StatelessWidget {
       for (final (index, category) in group.indexed)
         _SettingsDestination(
           category: category,
-          subtitle: demo && category == SettingsCategory.privacy
-              ? context.l.blockedPeople
-              : category.summary(context),
+          subtitle: category.summary(context),
           onTap: () => onOpen(category),
           shape: group.length == 1
               ? SadaShapes.surface

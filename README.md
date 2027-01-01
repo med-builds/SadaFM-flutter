@@ -10,13 +10,15 @@ The default entry point uses Auth0 Universal Login and the two SadaFM services. 
 
 ```json
 {
-  "AUTH0_DOMAIN": "YOUR_TENANT_DOMAIN",
+  "AUTH0_DOMAIN": "dev-fffl5f080xabhazz.us.auth0.com",
   "AUTH0_NATIVE_CLIENT_ID": "YOUR_NATIVE_CLIENT_ID",
-  "AUTH0_AUDIENCE": "YOUR_API_IDENTIFIER",
-  "USER_API_ORIGIN": "https://YOUR_USER_SERVICE_HOST",
-  "LIVE_API_ORIGIN": "https://YOUR_LIVE_SERVICE_HOST"
+  "AUTH0_AUDIENCE": "https://api.jtalk.app",
+  "USER_API_ORIGIN": "https://sadafm.com",
+  "LIVE_API_ORIGIN": "https://sadafm.com"
 }
 ```
+
+Production requests use the existing HTTPS API gateway at sadafm.com, forwarding user, DM and notification requests to the User Service and voice-room requests to the Live Communication Service on Heroku. Both services allow this origin for DPoP proofs; do not use a raw Heroku hostname unless it is configured in the backend proof allowlist. The native client calls the same authenticated backend APIs as the web app, not a fake repository. The native client ID must be supplied from the authorized native Auth0 application (never reuse the browser SPA client or commit a secret). Override all settings for staging. CI reads the public native ID from repository variable AUTH0_NATIVE_CLIENT_ID.
 
 Register a native Auth0 application with the API audience and refresh-token grant configured, and authorize the native client for that API. For this build, add the following URLs to both Allowed Callback URLs and Allowed Logout URLs, replacing the domain with your tenant domain.
 
@@ -95,22 +97,7 @@ flutter run --dart-define-from-file=config.local.json --dart-define=LOCAL_DEVELO
 
 The local HTTP exception is limited to Android debug builds and the loopback proxy on port 4200. Do not point the app directly at backend ports 8080 or 8081. For iOS local development, use an HTTPS tunnel or HTTPS frontend preview; local cleartext HTTP is not enabled for iOS.
 
-For a separate local preview with sample rooms, messages and achievements, run `flutter run -t lib/main_preview.dart`. The preview uses in-memory data. The signed-in app also uses the audited DM contract; preview chats never contact it.
-
-In the offline preview, open **Micro-Mic practice** to try an invitation and a
-30-second turn, **Travel stories — full stage** to switch between the poll and
-quiz, or **Solo warm-up** to try host actions. These scenarios never send room
-commands or use a real microphone.
-
-The **Android offline preview** workflow builds the demo from `main` and
-uploads a debug APK named for the source commit. It installs alongside the
-signed-in app as **SadaFM Preview**. Use the same entry point and identifier
-locally with:
-
-```bash
-flutter build apk --debug --target lib/main_preview.dart --dart-define=SADAFM_ANDROID_PREVIEW=true
-./scripts/check-android-debug-apk.sh build/app/outputs/flutter-apk/app-debug.apk com.sadafm.mobile.preview
-```
+This branch contains only the authenticated backend-backed app. The separate offline demo, sample identities and preview APK workflow remain on the `main` branch for testing.
 
 ## Verification
 

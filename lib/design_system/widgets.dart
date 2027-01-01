@@ -305,16 +305,9 @@ class PersonAvatar extends StatelessWidget {
   final String? imageUrl;
   final Uri? imageOrigin;
 
-  String? get _assetPath {
-    final value = imageUrl;
-    if (value == null || !value.startsWith('asset:')) return null;
-    final path = value.substring('asset:'.length);
-    return path.isEmpty ? null : path;
-  }
-
   Uri? get resolvedImage {
     final value = imageUrl;
-    if (value == null || value.isEmpty || value.startsWith('asset:')) {
+    if (value == null || value.isEmpty) {
       return null;
     }
     final uri = Uri.tryParse(value);
@@ -337,25 +330,13 @@ class PersonAvatar extends StatelessWidget {
     final initials = Text(
       name.isEmpty ? '?' : name.characters.first.toUpperCase(),
     );
-    final asset = _assetPath;
     final uri = resolvedImage;
     return ExcludeSemantics(
       child: CircleAvatar(
         radius: radius,
         backgroundColor: bg,
         foregroundColor: fg,
-        child: asset != null
-            ? ClipOval(
-                child: Image.asset(
-                  asset,
-                  width: radius * 2,
-                  height: radius * 2,
-                  fit: BoxFit.cover,
-                  errorBuilder: (context, error, stackTrace) =>
-                      Center(child: initials),
-                ),
-              )
-            : uri == null
+        child: uri == null
             ? initials
             : ClipOval(
                 child: Image.network(
@@ -476,32 +457,6 @@ class SectionHeading extends StatelessWidget {
         Text(subtitle!, style: context.text.bodyMedium),
       ],
     ],
-  );
-}
-
-class DemoNote extends StatelessWidget {
-  const DemoNote({super.key});
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: Space.sm),
-    child: Row(
-      children: [
-        Icon(
-          Icons.science_outlined,
-          size: 16,
-          color: context.colors.onSurfaceVariant,
-        ),
-        const SizedBox(width: Space.sm),
-        Expanded(
-          child: Text(
-            context.l.demo,
-            style: context.text.labelSmall?.copyWith(
-              color: context.colors.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ],
-    ),
   );
 }
 

@@ -1,3 +1,4 @@
+import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_stage_speaker_tile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:http/testing.dart';
@@ -6,14 +7,10 @@ import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
-import 'package:sadafm_mobile/features/rooms/models/room.dart';
-import 'package:sadafm_mobile/features/rooms/models/room_session.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
-import 'package:sadafm_mobile/features/rooms/presentation/widgets/participant_stage.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_speakers.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_host_name.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_speaking_ring.dart';
-import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_stage_speaker_tile.dart';
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
 
 Map<String, dynamic> _speaker(String id, String name) => {
@@ -98,120 +95,89 @@ class _SpeakingVoice extends LiveVoice {
 }
 
 void main() {
-  testWidgets(
-    'shared preview and live tiles keep large-text timers out of avatars',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 720);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      final voice = _SpeakingVoice(
-        RoomApi(
-          ApiClient(
-            origin: Uri.https('rooms.test'),
-            client: MockClient(
-              (_) async => throw StateError('Unexpected call'),
-            ),
-            accessToken: () async => 'token',
-          ),
+  testWidgets('live speaker tiles keep large-text timers out of avatars', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 720);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final voice = _SpeakingVoice(
+      RoomApi(
+        ApiClient(
+          origin: Uri.https('rooms.test'),
+          client: MockClient((_) async => throw StateError('Unexpected call')),
+          accessToken: () async => 'token',
         ),
-      )..timeLeft = 25;
-      addTearDown(voice.dispose);
-      final semantics = tester.ensureSemantics();
-      try {
-        const preview = DemoRoom(
-          'english',
-          'Practice',
-          'en',
-          'Adam',
-          4,
-          entry: DemoRoomEntry.moderator,
-          previewSpeaker: 'Jilali',
-        );
-        await tester.pumpWidget(
-          MaterialApp(
-            locale: const Locale('ar'),
-            theme: SadaTheme.highContrastDark,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context)
-                  .copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    StageSpeakers(
-                      voice: voice,
-                      room: _room(hostMuted: ['speaker-2']),
-                      currentUserId: 'listener',
-                      allSpeakers: true,
-                    ),
-                    ParticipantStage(
-                      room: preview,
-                      session: const RoomSession(
-                        room: preview,
-                        microMicTurnSeconds: 25,
-                      ),
-                      allSpeakers: true,
-                    ),
-                  ],
-                ),
+      ),
+    )..timeLeft = 25;
+    addTearDown(voice.dispose);
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('ar'),
+          theme: SadaTheme.highContrastDark,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Column(
+                children: [
+                  StageSpeakers(
+                    voice: voice,
+                    room: _room(hostMuted: ['speaker-2']),
+                    currentUserId: 'listener',
+                    allSpeakers: true,
+                  ),
+                ],
               ),
             ),
           ),
-        );
-        final live = find.byKey(
-          const ValueKey('room-speaker-status-speaker-2'),
-        );
-        final demo = find.byKey(const ValueKey('preview-stage-speaker-Jilali'));
-        expect(tester.widget<RoomStageSpeakerTile>(live).seconds, 25);
-        expect(tester.widget<RoomStageSpeakerTile>(demo).seconds, 25);
-        final localizations = AppLocalizations.of(tester.element(live))!;
-        for (final tile in [live, demo]) {
-          expect(
-            find.descendant(
-              of: tile,
-              matching: find.byType(RoomShortTurnBadge),
-            ),
-            findsNothing,
-          );
-          expect(
-            find.descendant(
-              of: tile,
-              matching: find.text(localizations.microMicSecondsLeft(25)),
-            ),
-            findsOneWidget,
-          );
-          expect(
-            tester.getSemantics(tile).label,
-            contains(localizations.microMicSecondsLeft(25)),
-          );
-        }
+        ),
+      );
+      final live = find.byKey(const ValueKey('room-speaker-status-speaker-2'));
+      expect(tester.widget<RoomStageSpeakerTile>(live).seconds, 25);
+      final localizations = AppLocalizations.of(tester.element(live))!;
+      for (final tile in [live]) {
         expect(
-          tester
-              .widget<RoomSpeakingRing>(
-                find.byKey(const ValueKey('room-speaking-ring-speaker-2')),
-              )
-              .speaking,
-          isFalse,
+          find.descendant(of: tile, matching: find.byType(RoomShortTurnBadge)),
+          findsNothing,
         );
         expect(
-          tester.getSemantics(live).label,
-          contains(localizations.roomBannerMutedByHost),
+          find.descendant(
+            of: tile,
+            matching: find.text(localizations.microMicSecondsLeft(25)),
+          ),
+          findsOneWidget,
         );
         expect(
-          tester.getSemantics(demo).label,
-          contains(localizations.moderatorRole),
+          tester.getSemantics(tile).label,
+          contains(localizations.microMicSecondsLeft(25)),
         );
-        expect(tester.takeException(), isNull);
-      } finally {
-        semantics.dispose();
       }
-    },
-  );
+      expect(
+        tester
+            .widget<RoomSpeakingRing>(
+              find.byKey(const ValueKey('room-speaking-ring-speaker-2')),
+            )
+            .speaking,
+        isFalse,
+      );
+      expect(
+        tester.getSemantics(live).label,
+        contains(localizations.roomBannerMutedByHost),
+      );
+      expect(tester.takeException(), isNull);
+    } finally {
+      semantics.dispose();
+    }
+  });
 
   testWidgets('compact stage follows active speaker and host mute wins', (
     tester,
@@ -738,99 +704,6 @@ void main() {
     expect(
       tester.getTopLeft(third).dy,
       greaterThan(tester.getTopLeft(host).dy),
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('demo room stage does not force three columns at 200% text', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 780);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-
-    final room = DemoRoom('english', 'English practice', 'en', 'Chadia', 12);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: SadaTheme.light,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: const TextScaler.linear(2)),
-          child: child!,
-        ),
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: ParticipantStage(
-              room: room,
-              session: RoomSession(room: room),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    final first = find.text('Chadia');
-    final second = find.text('Jilali');
-    final third = find.text('Adam');
-    expect(
-      tester.getTopLeft(first).dy,
-      closeTo(tester.getTopLeft(second).dy, 1),
-    );
-    expect(
-      tester.getTopLeft(third).dy,
-      greaterThan(tester.getTopLeft(first).dy),
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('demo room shows four speakers per row on a regular phone', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(411, 900);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-
-    final room = DemoRoom('english', 'English practice', 'en', 'Chadia', 12);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: SadaTheme.light,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: SingleChildScrollView(
-            child: ParticipantStage(
-              room: room,
-              session: RoomSession(room: room),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    final first = find.text('Chadia');
-    final second = find.text('Jilali');
-    final third = find.text('Adam');
-    final fourth = find.text('Nora');
-    final fifth = find.text('Imane');
-    expect(
-      tester.getTopLeft(first).dy,
-      closeTo(tester.getTopLeft(second).dy, 1),
-    );
-    expect(
-      tester.getTopLeft(second).dy,
-      closeTo(tester.getTopLeft(third).dy, 1),
-    );
-    expect(
-      tester.getTopLeft(fourth).dy,
-      closeTo(tester.getTopLeft(first).dy, 1),
-    );
-    expect(
-      tester.getTopLeft(fifth).dy,
-      greaterThan(tester.getTopLeft(first).dy),
     );
     expect(tester.takeException(), isNull);
   });

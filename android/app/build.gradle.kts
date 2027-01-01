@@ -13,7 +13,6 @@ val dartDefines = providers.gradleProperty("dart-defines").orElse("").get()
 val isDebugBuild = gradle.startParameter.taskNames.any {
     it.contains("debug", ignoreCase = true)
 }
-val offlinePreview = isDebugBuild && dartDefines["SADAFM_ANDROID_PREVIEW"] == "true"
 val localDevelopment = isDebugBuild && dartDefines["LOCAL_DEVELOPMENT"] == "true"
 
 android {
@@ -28,12 +27,12 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = if (offlinePreview) "com.sadafm.mobile.preview" else "com.sadafm.mobile"
-        manifestPlaceholders["appLabel"] = if (offlinePreview) "SadaFM Preview" else "SadaFM"
+        applicationId = "com.sadafm.mobile"
+        manifestPlaceholders["appLabel"] = "SadaFM"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(26, flutter.minSdkVersion)
-        manifestPlaceholders["auth0Domain"] = dartDefines["AUTH0_DOMAIN"] ?: "unconfigured.invalid"
+        manifestPlaceholders["auth0Domain"] = dartDefines["AUTH0_DOMAIN"] ?: "dev-fffl5f080xabhazz.us.auth0.com"
         manifestPlaceholders["auth0Scheme"] = "com.sadafm.mobile"
         manifestPlaceholders["usesCleartextTraffic"] = localDevelopment.toString()
         // FirebaseInitProvider needs native resources when Android starts the

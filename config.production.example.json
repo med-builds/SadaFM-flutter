@@ -1,0 +1,7 @@
+{
+  "AUTH0_DOMAIN": "dev-fffl5f080xabhazz.us.auth0.com",
+  "AUTH0_NATIVE_CLIENT_ID": "YOUR_NATIVE_CLIENT_ID",
+  "AUTH0_AUDIENCE": "https://api.jtalk.app",
+  "USER_API_ORIGIN": "https://sadafm.com",
+  "LIVE_API_ORIGIN": "https://sadafm.com"
+}

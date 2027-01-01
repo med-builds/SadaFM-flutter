@@ -10,7 +10,7 @@ The app has `achievements`, `auth`, `chats`, `connections`, `discovery`, `engage
 |---|---|
 | `core/network` | Shared HTTP client, cursor queries and server event transport |
 | `design_system` | Material theme, semantic theme access, cross-feature primitives and request feedback |
-| `features/<name>/data` | Feature-owned HTTP adapters and fixtures that are explicitly demo-only |
+| `features/<name>/data` | Feature-owned HTTP adapters; controlled service fixtures belong in tests |
 | `features/<name>/models` | Feature-owned response and domain models |
 | `features/<name>/presentation/providers` | Riverpod data access, shared feature state, mutations and reconciliation |
 | `features/<name>/presentation/screens` | Route composition, screen-level state and navigation |

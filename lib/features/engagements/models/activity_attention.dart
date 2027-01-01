@@ -1,8 +1,6 @@
-import 'package:sadafm_mobile/features/engagements/models/activity.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_input_mode.dart';
 import 'package:sadafm_mobile/features/engagements/models/quiz_flag.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
-import 'package:sadafm_mobile/features/rooms/models/room_session.dart';
 
 /// Presentation priority, not authorization or a new participation state.
 /// Only confirmed room data may make a live activity actionable.
@@ -102,35 +100,4 @@ ActivityAttention liveGameAttention(JoinedRoom room, String me) {
     default:
       return ActivityAttention.idle;
   }
-}
-
-/// Offline fixture responses never become a live participation contract.
-ActivityAttention previewAttention(RoomSession session, DemoActivity activity) {
-  if (!session.activities.contains(activity)) return ActivityAttention.idle;
-  final response = session.responseFor(activity);
-  return switch (activity) {
-    DemoActivity.poll || DemoActivity.quiz || DemoActivity.twoTruths =>
-      response.choice == null
-          ? ActivityAttention.respond
-          : ActivityAttention.idle,
-    DemoActivity.storyChain when session.previewStoryCompleted =>
-      ActivityAttention.idle,
-    DemoActivity.storyChain || DemoActivity.hotSeat || DemoActivity.wordClue =>
-      response.answer.isEmpty
-          ? ActivityAttention.respond
-          : ActivityAttention.idle,
-  };
-}
-
-/// Stable ordering: preserve the existing server/fixture order on ties.
-DemoActivity? preferredPreviewActivity(RoomSession session) {
-  DemoActivity? preferred;
-  for (final activity in session.activities) {
-    if (preferred == null ||
-        previewAttention(session, activity).index >
-            previewAttention(session, preferred).index) {
-      preferred = activity;
-    }
-  }
-  return preferred;
 }

@@ -1,7 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sadafm_mobile/features/rooms/presentation/providers/room_session_provider.dart';
-import 'package:sadafm_mobile/features/rooms/data/demo_avatars.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_appearance.dart';
@@ -130,42 +127,7 @@ class _RoomStandings extends StatelessWidget {
   );
 }
 
-Future<void> showPreviewStandings(
-  BuildContext context,
-  String roomId,
-  RoomStandingMode mode,
-) async {
-  final wide = SadaLayout.windowMode(context) != SadaWindowMode.compact;
-  await showPreviewRoomContentSheet<void>(
-    context: context,
-    roomId: roomId,
-    wideDialog: wide,
-    builder: (context) => Consumer(
-      builder: (context, ref, _) {
-        final session = ref.watch(roomSessionProvider);
-        final room = session.room;
-        if (room == null || room.id != roomId) return const SizedBox.shrink();
-        return SizedBox(
-          width: SadaBreakpoints.modalMaxWidth,
-          height: MediaQuery.sizeOf(context).height * .78,
-          child: RoomStandingsView(
-            initialMode: mode,
-            standings: session.previewStandings,
-            people: {
-              for (final name in {...session.speakers, ...session.listeners})
-                name: RoomSpeaker(name, name, demoAvatarFor(name)),
-            },
-            currentUserId: room.viewer,
-            stale: false,
-            demo: true,
-          ),
-        );
-      },
-    ),
-  );
-}
-
-/// A single ranking surface for the actual live snapshot and offline preview.
+/// Rankings from the confirmed room snapshot.
 class RoomStandingsView extends StatelessWidget {
   const RoomStandingsView({
     super.key,
@@ -175,7 +137,6 @@ class RoomStandingsView extends StatelessWidget {
     required this.currentUserId,
     required this.stale,
     this.quizResults = false,
-    this.demo = false,
     this.onNext,
   });
 
@@ -183,7 +144,7 @@ class RoomStandingsView extends StatelessWidget {
   final RoomStandings standings;
   final Map<String, RoomSpeaker> people;
   final String currentUserId;
-  final bool stale, quizResults, demo;
+  final bool stale, quizResults;
   final VoidCallback? onNext;
 
   @override
@@ -218,11 +179,6 @@ class RoomStandingsView extends StatelessWidget {
                           : context.l.roomStandings,
                       style: context.text.roomSheetTitle,
                     ),
-                    if (demo)
-                      Text(
-                        context.l.activityDemo,
-                        style: context.text.labelSmall,
-                      ),
                   ],
                 ),
               ),

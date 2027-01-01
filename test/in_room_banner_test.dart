@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
-import 'package:sadafm_mobile/app/app.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/auth/data/native_auth.dart';
@@ -296,50 +295,6 @@ void main() {
     expect(_bar, findsNothing);
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets(
-    'preview room player persists in a chat thread and above keyboard',
-    (tester) async {
-      _size(tester, const Size(390, 844));
-      addTearDown(tester.view.resetViewInsets);
-      await tester.pumpWidget(const ProviderScope(child: SadaApp.preview()));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Join room').first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Minimize room'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('sada-nav-destination-2')));
-      await tester.pumpAndSettle();
-      final preview = find.byKey(const ValueKey('preview-room-return-bar'));
-      expect(preview, findsOneWidget);
-      await tester.tap(find.text('Chadia'));
-      await tester.pumpAndSettle();
-      expect(preview, findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('dm-composer')),
-        'Draft',
-      );
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      await tester.pumpAndSettle();
-      expect(tester.getRect(preview).bottom, lessThanOrEqualTo(544));
-      expect(
-        tester.getRect(find.byKey(const ValueKey('dm-send'))).bottom,
-        lessThanOrEqualTo(544),
-      );
-      expect(tester.takeException(), isNull);
-      tester.view.resetViewInsets();
-      await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: preview, matching: _return));
-      await tester.pumpAndSettle();
-      expect(preview, findsNothing);
-      expect(find.byTooltip('Minimize room'), findsOneWidget);
-      await tester.tap(find.byTooltip('Minimize room'));
-      await tester.pumpAndSettle();
-      expect(preview, findsOneWidget);
-      expect(find.text('Draft'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   testWidgets(
     'banner returns to room, follows host handoff and confirms leave',

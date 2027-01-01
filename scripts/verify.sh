@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 scripts/check_structure.py
+python3 scripts/check_live_only.py
 command -v flutter >/dev/null || { echo 'Flutter SDK missing; verification blocked.' >&2; exit 1; }
 # Use the committed resolution in both CI and local checks. Offline mode
 # is useful for a pre-populated cache; missing dependencies still fail.

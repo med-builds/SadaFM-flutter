@@ -8,14 +8,12 @@ class ProfileLiveRoomCard extends StatelessWidget {
     required this.title,
     required this.count,
     required this.onReturnToRoom,
-    this.preview = false,
     super.key,
   });
 
   final String title;
   final int count;
   final VoidCallback onReturnToRoom;
-  final bool preview;
 
   @override
   Widget build(BuildContext context) {
@@ -31,10 +29,8 @@ class ProfileLiveRoomCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             SadaStatusCue(
-              icon: preview ? Icons.visibility_outlined : Icons.graphic_eq,
-              label: preview
-                  ? context.l.demoPreview
-                  : context.l.profileYouAreLive,
+              icon: Icons.graphic_eq,
+              label: context.l.profileYouAreLive,
               color: tone.onContainer,
             ),
             const SizedBox(height: Space.xs),

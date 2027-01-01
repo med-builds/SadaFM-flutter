@@ -69,7 +69,7 @@ void main() {
   );
 
   testWidgets(
-    'welcome shows an example room without offering unauthenticated joining',
+    'welcome artwork contains no fake room listing or unauthenticated joining',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(320, 568);
@@ -97,11 +97,11 @@ void main() {
         find
             .descendant(of: preview, matching: find.text('Example voice room'))
             .hitTestable(),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(of: preview, matching: find.text('English practice')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(of: preview, matching: find.byType(Image)),
@@ -187,10 +187,7 @@ void main() {
     final createStyle = tester.widget<FilledButton>(create).style!;
     expect(createStyle.backgroundColor!.resolve({}), brand.tertiaryContainer);
     expect(createStyle.foregroundColor!.resolve({}), brand.onTertiaryContainer);
-    expect(
-      tester.widget<Text>(find.text('Example voice room')).style!.color,
-      brand.secondary,
-    );
+    expect(find.text('Example voice room'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -311,7 +308,7 @@ void main() {
         ),
       );
       final hero = picture('welcome-conversation.webp');
-      final satellite = picture('chadia.jpg');
+      final satellite = picture('portrait-two.jpg');
       final arrow = find.descendant(
         of: signIn,
         matching: find.byIcon(Icons.arrow_forward_rounded),

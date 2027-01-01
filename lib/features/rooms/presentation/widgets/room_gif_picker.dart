@@ -16,12 +16,7 @@ class RoomGifPicker extends StatefulWidget {
     super.key,
   });
 
-  const RoomGifPicker.offline({super.key})
-    : apiKey = null,
-      customerId = null,
-      language = null;
-
-  final String? apiKey, customerId, language;
+  final String apiKey, customerId, language;
 
   @override
   State<RoomGifPicker> createState() => _RoomGifPickerState();
@@ -37,17 +32,14 @@ class _RoomGifPickerState extends State<RoomGifPicker> {
   bool _loading = false;
   bool _failed = false;
   int _request = 0;
-  bool get _offline => _search == null;
 
   @override
   void initState() {
     super.initState();
-    if (widget.apiKey case final key?) {
-      final client = http.Client();
-      _client = client;
-      _search = RoomGifSearch(client: client, apiKey: key);
-      unawaited(_load(++_request));
-    }
+    final client = http.Client();
+    _client = client;
+    _search = RoomGifSearch(client: client, apiKey: widget.apiKey);
+    unawaited(_load(++_request));
   }
 
   @override
@@ -66,15 +58,10 @@ class _RoomGifPickerState extends State<RoomGifPicker> {
     _search?.cancel();
     if (_resultsScroll.hasClients) _resultsScroll.jumpTo(0);
     setState(() {
-      _loading = !_offline;
+      _loading = true;
       _failed = false;
     });
-    if (!_offline) {
-      _debounce = Timer(
-        const Duration(milliseconds: 350),
-        () => _load(request),
-      );
-    }
+    _debounce = Timer(const Duration(milliseconds: 350), () => _load(request));
   }
 
   Future<void> _load(int request) async {
@@ -88,7 +75,7 @@ class _RoomGifPickerState extends State<RoomGifPicker> {
       final results = await search.search(
         _query.text,
         customerId: widget.customerId,
-        locale: RoomGifSearch.localeForLanguage(widget.language ?? ''),
+        locale: RoomGifSearch.localeForLanguage(widget.language),
       );
       if (!mounted || request != _request) return;
       setState(() {
@@ -104,55 +91,11 @@ class _RoomGifPickerState extends State<RoomGifPicker> {
     }
   }
 
-  List<RoomGif> _samples(BuildContext context, String query) {
-    final l = context.l;
-    return [
-          (
-            id: 'wave',
-            title: l.roomGifHello,
-            keywords: 'wave hi hello salut hola welcome',
-          ),
-          (
-            id: 'laugh',
-            title: l.roomGifLaugh,
-            keywords: 'laugh funny rire risa lol',
-          ),
-          (
-            id: 'thanks',
-            title: l.roomGifThanks,
-            keywords: 'thanks heart love merci gracias شكر',
-          ),
-          (
-            id: 'cheer',
-            title: l.roomGifExcited,
-            keywords: 'excited celebration cheer bravo super fiesta حماس',
-          ),
-          (
-            id: 'idea',
-            title: l.roomGifNiceIdea,
-            keywords: 'idea tip lightbulb idée consejo فكرة',
-          ),
-          (
-            id: 'coffee',
-            title: l.roomGifCoffee,
-            keywords: 'coffee café pause قهوة',
-          ),
-        ]
-        .where(
-          (sample) =>
-              query.isEmpty ||
-              sample.title.toLowerCase().contains(query) ||
-              sample.keywords.contains(query),
-        )
-        .map((sample) => RoomGif.asset(id: sample.id, title: sample.title))
-        .toList();
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = context.l;
     final query = _query.text.trim().toLowerCase();
-    final results = _offline ? _samples(context, query) : _results;
+    final results = _results;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
@@ -245,10 +188,7 @@ class _RoomGifPickerState extends State<RoomGifPicker> {
                         ],
                       ),
                       if (query.isEmpty && !_loading && !_failed)
-                        Text(
-                          _offline ? l.gifs : l.roomGifTrending,
-                          style: context.text.labelLarge,
-                        ),
+                        Text(l.roomGifTrending, style: context.text.labelLarge),
                     ],
                   ),
                 ),
@@ -330,12 +270,6 @@ class _RoomGifPickerState extends State<RoomGifPicker> {
             child: SizedBox.expand(
               child: poster == null
                   ? fallback()
-                  : gif.isAsset
-                  ? Image.asset(
-                      poster,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => fallback(),
-                    )
                   : Image.network(
                       poster,
                       fit: BoxFit.cover,

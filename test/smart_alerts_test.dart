@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:sadafm_mobile/app/app.dart';
 import 'package:sadafm_mobile/app/live_router.dart';
 import 'package:sadafm_mobile/features/auth/data/native_auth.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
@@ -176,27 +175,6 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets('preview alerts do not advertise unavailable account settings', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const ProviderScope(child: SadaApp.preview()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('sada-nav-destination-3')));
-    await tester.pumpAndSettle();
-    final header = find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byTooltip('More actions'),
-    );
-    await tester.tap(header);
-    await tester.pumpAndSettle();
-    expect(find.text('Notification settings'), findsNothing);
-    expect(find.text('Clear notification history'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
 
   testWidgets(
     'mark all read is a direct native app-bar action without a duplicate menu item',
@@ -625,139 +603,6 @@ void main() {
     expect(clearRequests.single.queryParameters, {'filter': 'unread'});
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets(
-    'long swipe opens a single confirmation and never removes before approval',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      await tester.pumpWidget(const ProviderScope(child: SadaApp.preview()));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('sada-nav-destination-3')));
-      await tester.pumpAndSettle();
-
-      final view = find.byType(LiveAlertsView);
-      final haptics = <Object?>[];
-      final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'HapticFeedback.vibrate') {
-          haptics.add(call.arguments);
-        }
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-      );
-      List<InboxItem> entries() => tester.widget<LiveAlertsView>(view).items;
-      final firstId = entries().first.id;
-      final initialCount = entries().length;
-      final row = find.byKey(ValueKey('alert-swipe-$firstId'));
-      final prompt = find.text('Remove this notification?');
-
-      final reversing = await tester.startGesture(tester.getCenter(row));
-      await reversing.moveBy(const Offset(145, 0));
-      await tester.pump();
-      expect(haptics, ['HapticFeedbackType.lightImpact']);
-      expect(prompt, findsNothing);
-      await reversing.moveBy(const Offset(-145, 0));
-      await reversing.up();
-      await tester.pumpAndSettle();
-      expect(prompt, findsNothing);
-      expect(entries(), hasLength(initialCount));
-
-      final confirming = await tester.startGesture(tester.getCenter(row));
-      await confirming.moveBy(const Offset(155, 0));
-      await confirming.moveBy(const Offset(-40, 0));
-      await confirming.moveBy(const Offset(40, 0));
-      await tester.pump();
-      expect(haptics, List.filled(2, 'HapticFeedbackType.lightImpact'));
-      expect(prompt, findsNothing);
-      await confirming.up();
-      await tester.pumpAndSettle();
-      expect(prompt, findsOneWidget);
-      expect(entries(), hasLength(initialCount));
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(prompt, findsNothing);
-      expect(entries(), hasLength(initialCount));
-
-      await tester.drag(row, const Offset(155, 0));
-      await tester.pumpAndSettle();
-      expect(prompt, findsOneWidget);
-      await tester.tap(find.text('Remove'));
-      await tester.pumpAndSettle();
-      expect(entries(), hasLength(initialCount - 1));
-      expect(entries().map((item) => item.id), isNot(contains(firstId)));
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
-
-  testWidgets(
-    'demo covers the five alert types and clears only the chosen category',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            userClientProvider.overrideWith(
-              (_) => throw StateError('Unexpected live service in demo'),
-            ),
-            roomClientProvider.overrideWith(
-              (_) => throw StateError('Unexpected live service in demo'),
-            ),
-          ],
-          child: const SadaApp.preview(),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('sada-nav-destination-3')));
-      await tester.pumpAndSettle();
-      final view = find.byType(LiveAlertsView);
-      expect(
-        tester.widget<LiveAlertsView>(view).items.map((item) => item.type),
-        containsAll([
-          'HOST_WENT_LIVE',
-          'ROOM_DIRECT_INVITE',
-          'COMMENT_MENTION',
-          'COMMENT_REPLY',
-          'NEW_FOLLOWER',
-        ]),
-      );
-
-      await tester.tap(find.byKey(const ValueKey(NotificationFilter.live)));
-      await tester.pumpAndSettle();
-      expect(find.text('Join room'), findsOneWidget);
-      expect(find.text('Room ended'), findsOneWidget);
-      final more = find.descendant(
-        of: find.byType(AppBar),
-        matching: find.byTooltip('More actions'),
-      );
-      await tester.tap(more);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Clear Rooms alerts'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove').last);
-      await tester.pumpAndSettle();
-      final remaining = tester.widget<LiveAlertsView>(view).items;
-      expect(
-        remaining.map((item) => item.type),
-        containsAll(['COMMENT_MENTION', 'COMMENT_REPLY', 'NEW_FOLLOWER']),
-      );
-      expect(
-        remaining.where(isRoomAlert).map((e) => e.type),
-        isNot(contains('ROOM_DIRECT_INVITE')),
-      );
-      expect(find.text('No room alerts'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
-  );
 
   testWidgets('checking an invite is on demand, read-only, and expires', (
     tester,

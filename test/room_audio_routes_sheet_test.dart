@@ -1,4 +1,3 @@
-import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoActionSheet;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
@@ -93,36 +92,6 @@ void main() {
     expect(find.text("Couldn't change audio output."), findsOneWidget);
     expect(find.bySemanticsLabel('Current: Speaker'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
-    semantics.dispose();
-  });
-
-  testWidgets('offline iOS preview uses a Cupertino action sheet', (
-    tester,
-  ) async {
-    final semantics = tester.ensureSemantics();
-    await tester.pumpWidget(
-      _app(
-        Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showPreviewRoomAudioRoutes(context),
-            child: const Text('Open audio'),
-          ),
-        ),
-        platform: TargetPlatform.iOS,
-      ),
-    );
-    await tester.tap(find.text('Open audio'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CupertinoActionSheet), findsOneWidget);
-    expect(find.text('Audio output · Demo preview'), findsOneWidget);
-    expect(find.bySemanticsLabel('Current: Speaker'), findsOneWidget);
-    await tester.tap(find.text('Bluetooth device'));
-    await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Current: Bluetooth device'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CupertinoActionSheet), findsNothing);
-    expect(tester.takeException(), isNull);
     semantics.dispose();
   });
 }

@@ -1,17 +1,10 @@
-import 'package:sadafm_mobile/app/router.dart';
-import 'package:cupertino_ui/cupertino_ui.dart'
-    show CupertinoButton, CupertinoSheetRoute;
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:sadafm_mobile/app/app.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/context_menu.dart';
 import 'package:sadafm_mobile/features/chats/presentation/widgets/chat_inbox_controls.dart';
 import 'package:sadafm_mobile/features/chats/presentation/widgets/chat_inbox_row.dart';
 import 'package:sadafm_mobile/features/chats/presentation/widgets/chat_composer_input.dart';
-import 'package:sadafm_mobile/features/chats/presentation/widgets/message_composer.dart';
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
 
 void main() {
@@ -147,11 +140,23 @@ void main() {
           home: Scaffold(
             body: Align(
               alignment: Alignment.bottomCenter,
-              child: MessageComposer(
-                draft: draft,
-                replying: null,
-                onCancelReply: () {},
-                onSend: () => sent++,
+              child: ValueListenableBuilder(
+                valueListenable: draft,
+                builder: (_, value, _) => ChatComposerInput(
+                  controller: draft,
+                  hint: 'Write a message',
+                  maxLength: 1000,
+                  idleAction: value.text.isEmpty
+                      ? ChatComposerAction(
+                          key: const ValueKey('dm-send'),
+                          label: 'Record',
+                          icon: Icons.mic,
+                          onPressed: () {},
+                          tonal: true,
+                        )
+                      : null,
+                  onSend: value.text.isEmpty ? null : () => sent++,
+                ),
               ),
             ),
           ),
@@ -184,130 +189,4 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
-
-  testWidgets(
-    'iOS preview chat uses Cupertino composer control and content sheet',
-    (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      addTearDown(() => debugDefaultTargetPlatformOverride = null);
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        ProviderScope(
-          child: Consumer(
-            builder: (context, ref, _) => MaterialApp.router(
-              theme: SadaTheme.build(
-                Brightness.light,
-                platform: TargetPlatform.iOS,
-              ),
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-              routerConfig: ref.watch(routerProvider),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('sada-nav-destination-2')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Chadia'));
-      await tester.pumpAndSettle();
-      final action = find.byKey(const ValueKey('dm-send'));
-      expect(
-        find.descendant(of: action, matching: find.byType(CupertinoButton)),
-        findsOneWidget,
-      );
-      final tools = find.descendant(
-        of: find.byType(ChatComposerInput),
-        matching: find.byIcon(Icons.add),
-      );
-      await tester.tap(tools);
-      await tester.pumpAndSettle();
-      final close = find.text('Close');
-      expect(close, findsOneWidget);
-      expect(ModalRoute.of(tester.element(close)), isA<CupertinoSheetRoute>());
-      await tester.tap(close);
-      await tester.pumpAndSettle();
-      expect(action, findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('preview uses shared composer and voice review is not a send', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 640);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final draft = TextEditingController();
-    addTearDown(draft.dispose);
-    var sends = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: SadaTheme.light,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: Align(
-            alignment: Alignment.bottomCenter,
-            child: MessageComposer(
-              draft: draft,
-              replying: null,
-              onCancelReply: () {},
-              onSend: () => sends++,
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(ChatComposerInput), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('dm-send')));
-    await tester.pump(const Duration(seconds: 2));
-    final stop = find.byTooltip('Stop recording');
-    expect(stop, findsOneWidget);
-    await tester.tap(stop);
-    await tester.pumpAndSettle();
-    expect(find.byType(LinearProgressIndicator), findsOneWidget);
-    expect(sends, 0);
-    await tester.tap(find.byKey(const ValueKey('dm-send')));
-    await tester.pumpAndSettle();
-    expect(sends, 1);
-    expect(tester.takeException(), isNull);
-  });
-  testWidgets('preview message tools use a scrollable native sheet', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const ProviderScope(child: SadaApp.preview()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('sada-nav-destination-2')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Chadia'));
-    await tester.pumpAndSettle();
-    final tools = find.descendant(
-      of: find.byType(ChatComposerInput),
-      matching: find.byIcon(Icons.add),
-    );
-    expect(tools, findsOneWidget);
-    await tester.tap(tools);
-    await tester.pumpAndSettle();
-    final sheet = find.byType(BottomSheet);
-    expect(sheet, findsOneWidget);
-    expect(
-      find.descendant(of: sheet, matching: find.byType(ListTile)),
-      findsWidgets,
-    );
-    expect(
-      find.descendant(of: sheet, matching: find.byType(SingleChildScrollView)),
-      findsWidgets,
-    );
-    await tester.tapAt(const Offset(5, 5));
-    await tester.pumpAndSettle();
-    expect(sheet, findsNothing);
-    expect(tester.takeException(), isNull);
-  });
 }

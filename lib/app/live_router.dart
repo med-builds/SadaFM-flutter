@@ -363,6 +363,9 @@ class _FrameState extends ConsumerState<_LiveFrame> {
     });
     final voice = ref.watch(liveVoiceProvider);
     return Scaffold(
+      // The tab scaffold owns keyboard insets; a second resize here hides
+      // those insets from native tabs and the discovery action.
+      resizeToAvoidBottomInset: !_mainTabPaths.contains(widget.path),
       body: Column(
         children: [
           Expanded(child: widget.child),

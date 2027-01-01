@@ -45,7 +45,6 @@ class LiveAlertsView extends StatelessWidget {
     required this.onLoadMore,
     required this.onEmptyAction,
     this.viewerId,
-    this.preview = false,
     this.onRefresh,
     this.onMessage,
     this.messageBusy = false,
@@ -84,7 +83,7 @@ class LiveAlertsView extends StatelessWidget {
   final VoidCallback onEmptyAction;
   final AlertSwipe? revealedAlert;
   final String? viewerId;
-  final bool messageBusy, preview;
+  final bool messageBusy;
   final Future<void> Function()? onRefresh;
   final ValueChanged<InboxItem>? onMessage;
   final void Function(String id, SwipeRevealSide? side)? onSwipeChanged;
@@ -121,12 +120,11 @@ class LiveAlertsView extends StatelessWidget {
             icon: Icons.more_vert,
             enabled: !busy,
             items: [
-              if (!preview)
-                SadaMenuAction(
-                  icon: Icons.settings_outlined,
-                  label: context.l.notificationSettings,
-                  onPressed: onOpenSettings,
-                ),
+              SadaMenuAction(
+                icon: Icons.settings_outlined,
+                label: context.l.notificationSettings,
+                onPressed: onOpenSettings,
+              ),
               if (canClear)
                 SadaMenuAction(
                   icon: Icons.delete_sweep_outlined,
@@ -151,7 +149,6 @@ class LiveAlertsView extends StatelessWidget {
         value: filter,
         onChanged: busy ? null : onSetFilter,
         children: [
-          if (preview) const DemoNote(),
           if (streamError != null)
             _recovery(context, streamError!, onRetryStream),
 
@@ -305,7 +302,7 @@ class LiveAlertsView extends StatelessWidget {
       first: first,
       last: last,
       compact: compact,
-      resolveRelationships: !preview,
+      resolveRelationships: true,
     );
     if (swipe == null) return row;
     final remove = (

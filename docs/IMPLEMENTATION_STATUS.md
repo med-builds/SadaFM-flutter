@@ -1,5 +1,9 @@
 # SadaFM mobile implementation status
 
+## 2026-12-27 backend-only branch
+
+The refactor/flutter-ux branch removes the separate offline app, sample data and demo APK workflow. The authenticated SadaApp remains the sole entry, using the existing server-backed routes and controllers. See [Backend-only branch](BACKEND_ONLY_BRANCH.md) for configuration and verification. The main branch retains the offline preview.
+
 The default Android and iOS targets are the native Flutter app. The earlier v0.4–v0.6 demo notes have been superseded by the dated implementation records below. The app retains the feature-first architecture, Riverpod, go_router, and the existing Codex harness.
 
 ## Current implementation

@@ -21,20 +21,6 @@ import 'package:sadafm_mobile/l10n/language_labels.dart';
 const _defaultStageSeats = 8;
 const _stageSeatOptions = [_defaultStageSeats, 10, 12];
 
-typedef PreviewRoomCreation = ({
-  MemberProfile profile,
-  String? activeRoomId,
-  String? activeTitle,
-  String? Function({
-    required String title,
-    required String topic,
-    required String practiceLanguage,
-    required String speakerLanguage,
-    required int maxStageSeats,
-  })
-  open,
-});
-
 Future<String?> showCreateRoomSheet(
   BuildContext context, {
   String? initialTitle,
@@ -43,7 +29,6 @@ Future<String?> showCreateRoomSheet(
   String? initialTopic,
   int? initialMaxStageSeats,
   bool allowRoomSwitch = false,
-  PreviewRoomCreation? preview,
 }) {
   final size = MediaQuery.sizeOf(context);
   final fullScreen =
@@ -68,7 +53,6 @@ Future<String?> showCreateRoomSheet(
       initialTopic: initialTopic,
       initialMaxStageSeats: initialMaxStageSeats,
       allowRoomSwitch: allowRoomSwitch,
-      preview: preview,
     ),
   );
 }
@@ -81,7 +65,6 @@ class CreateRoomSheet extends ConsumerStatefulWidget {
     this.initialTopic,
     this.initialMaxStageSeats,
     this.allowRoomSwitch = false,
-    this.preview,
     super.key,
   });
 
@@ -91,7 +74,6 @@ class CreateRoomSheet extends ConsumerStatefulWidget {
   final String? initialTopic;
   final int? initialMaxStageSeats;
   final bool allowRoomSwitch;
-  final PreviewRoomCreation? preview;
 
   @override
   ConsumerState<CreateRoomSheet> createState() => _CreateRoomSheetState();
@@ -134,9 +116,6 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.preview case final preview?) {
-      return _frame(context, _buildForm(context, preview.profile, null));
-    }
     final profile = ref.watch(memberProfileProvider);
     final voice = ref.watch(liveVoiceProvider);
     return ListenableBuilder(
@@ -176,13 +155,13 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
   Widget _buildForm(
     BuildContext context,
     MemberProfile profile,
-    LiveVoice? voice,
+    LiveVoice voice,
   ) {
     final practiceLanguage = _practiceLanguageFor(profile);
     final speakerLanguage = _speakerLanguageFor(profile);
     final suggestion = _suggestionFor(profile, practiceLanguage);
-    final roomId = voice?.roomId ?? widget.preview?.activeRoomId;
-    final isBusy = _submitting || (voice?.busy ?? false);
+    final roomId = voice.roomId;
+    final isBusy = _submitting || voice.busy;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -195,22 +174,18 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
             ),
             leading: const Icon(Icons.graphic_eq),
             title: Text(
-              voice?.joined?.room.title ??
-                  widget.preview?.activeTitle ??
-                  context.l.returnRoom,
+              voice.joined?.room.title ?? context.l.returnRoom,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: voice == null
-                ? null
-                : Text(
-                    voice.micOn
-                        ? context.l.micOn
-                        : voice.reconnecting
-                        ? context.l.reconnecting
-                        : context.l.micOff,
-                  ),
-            trailing: voice != null && voice.micOn
+            subtitle: Text(
+              voice.micOn
+                  ? context.l.micOn
+                  : voice.reconnecting
+                  ? context.l.reconnecting
+                  : context.l.micOff,
+            ),
+            trailing: voice.micOn
                 ? IconButton(
                     tooltip: context.l.mute,
                     icon: const Icon(Icons.mic),
@@ -589,12 +564,12 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     String myId,
     String practiceLanguage,
     String speakerLanguage,
-    LiveVoice? voice,
+    LiveVoice voice,
     String? roomId,
     bool isBusy,
   ) {
     // A user decision may still be pending while the form is locked.
-    final opening = (voice?.busy ?? false) || (_submitting && roomId == null);
+    final opening = voice.busy || (_submitting && roomId == null);
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(
         Space.lg,
@@ -813,14 +788,13 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
   ) async {
     if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
-    final preview = widget.preview;
-    final voice = preview == null ? ref.read(liveVoiceProvider) : null;
-    final activeRoomId = voice?.roomId ?? preview?.activeRoomId;
+    final voice = ref.read(liveVoiceProvider);
+    final activeRoomId = voice.roomId;
     if (activeRoomId != null && !widget.allowRoomSwitch) {
       setState(() => _submissionError = context.l.alreadyInRoom);
       return;
     }
-    if (voice?.busy ?? false) return;
+    if (voice.busy) return;
     setState(() {
       _submitting = true;
       _submissionError = null;
@@ -835,31 +809,21 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
           action: context.l.createRoomSwitchAction,
         );
         if (!agreed || !mounted) return;
-        if (voice != null) {
-          if (voice.roomId != activeRoomId) return;
-          final left = await leaveLiveRoom(context, voice, myId);
-          if (!mounted || !left) return;
-        }
+        if (voice.roomId != activeRoomId) return;
+        final left = await leaveLiveRoom(context, voice, myId);
+        if (!mounted || !left) return;
       }
       final title = _title.text.trim();
       final topic = _selectedTopic;
-      final id = preview != null
-          ? preview.open(
-              title: title,
-              topic: topic,
-              practiceLanguage: practiceLanguage,
-              speakerLanguage: speakerLanguage,
-              maxStageSeats: _maxStageSeats,
-            )
-          : await voice!.create(
-              title: title,
-              topic: topic,
-              targetLanguage: practiceLanguage,
-              nativeLanguage: speakerLanguage,
-              maxStageSeats: _maxStageSeats,
-            );
+      final id = await voice.create(
+        title: title,
+        topic: topic,
+        targetLanguage: practiceLanguage,
+        nativeLanguage: speakerLanguage,
+        maxStageSeats: _maxStageSeats,
+      );
       if (mounted && id != null) Navigator.pop(context, id);
-      if (mounted && id == null && voice?.roomId == null) {
+      if (mounted && id == null && voice.roomId == null) {
         setState(() => _submissionError = context.l.roomStartFailed);
       }
     } catch (_) {

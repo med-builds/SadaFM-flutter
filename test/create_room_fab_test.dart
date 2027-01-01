@@ -1,10 +1,12 @@
+import 'package:sadafm_mobile/features/discovery/presentation/screens/live_discovery_screen.dart';
+import 'package:sadafm_mobile/features/settings/presentation/providers/account_preferences.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/app/app.dart';
-import 'package:sadafm_mobile/features/discovery/presentation/screens/rooms_screen.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/room_discovery_card.dart';
-import 'package:sadafm_mobile/features/settings/presentation/providers/preferences_provider.dart';
+
+import 'support/live_app_fixture.dart';
 
 void main() {
   testWidgets(
@@ -16,11 +18,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetViewInsets);
 
-      await tester.pumpWidget(const ProviderScope(child: SadaApp.preview()));
+      await tester.pumpWidget(liveAppFixture(tester, roomCount: 12));
       await tester.pumpAndSettle();
       final fab = find.byType(FloatingActionButton);
       final list = find.descendant(
-        of: find.byType(RoomsScreen),
+        of: find.byType(LiveDiscoveryScreen),
         matching: find.byWidgetPredicate(
           (widget) =>
               widget is Scrollable &&
@@ -38,7 +40,7 @@ void main() {
 
       expect(find.text('Join room').hitTestable(), findsWidgets);
 
-      final finalRoom = find.text('Charla española');
+      final finalRoom = find.text('Server room 12');
       await tester.scrollUntilVisible(finalRoom, 300, scrollable: list);
       final scroll = tester.state<ScrollableState>(list).position;
       scroll.jumpTo(scroll.maxScrollExtent);
@@ -74,7 +76,9 @@ void main() {
       final container = ProviderScope.containerOf(
         tester.element(find.byType(SadaApp)),
       );
-      container.read(localeProvider.notifier).select(const Locale('ar'));
+      await container
+          .read(accountPreferencesProvider.notifier)
+          .savePreferences(language: 'ar');
       await tester.pumpAndSettle();
       expect(tester.getRect(fab).center.dx, lessThan(195));
       expect(tester.takeException(), isNull);
@@ -90,7 +94,7 @@ void main() {
     addTearDown(
       tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
     );
-    await tester.pumpWidget(const ProviderScope(child: SadaApp.preview()));
+    await tester.pumpWidget(liveAppFixture(tester, roomCount: 12));
     await tester.pumpAndSettle();
     final fab = find.byType(FloatingActionButton);
     final rect = tester.getRect(fab);

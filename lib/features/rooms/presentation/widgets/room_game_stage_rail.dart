@@ -53,14 +53,12 @@ class RoomGameStageRail extends StatelessWidget {
     required this.audienceCount,
     required this.onStage,
     required this.onAudience,
-    this.preview = false,
     this.currentUserId,
     super.key,
   });
   final List<RoomGameStagePerson> people;
   final int capacity, audienceCount;
   final VoidCallback onStage, onAudience;
-  final bool preview;
   final String? currentUserId;
 
   @override
@@ -91,17 +89,6 @@ class RoomGameStageRail extends StatelessWidget {
         Row(
           children: [
             Expanded(child: Text(title, style: context.text.roomSectionTitle)),
-            if (preview)
-              Flexible(
-                child: Text(
-                  context.l.demoPreview,
-                  style: context.text.labelSmall?.copyWith(
-                    color: context.colors.onSurfaceVariant,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
             if (audienceCount > 0)
               TextButton.icon(
                 key: const ValueKey('room-game-audience-count'),

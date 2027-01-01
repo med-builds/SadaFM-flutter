@@ -1,0 +1,25 @@
+# Backend-only Flutter build
+
+This branch contains one app entry point, one authenticated router and the
+existing API integrations for both SadaFM services. The offline demo source,
+APK workflow and sample data remain in main; they are not part of this app.
+
+- Account gate: Auth0 native DPoP session and server profile. No signed-out sample room can be joined.
+- Rooms, stage, comments, Micro-Mic, moderation and activities: existing Live Communication Service API, SSE and LiveKit snapshots.
+- People, follows, profile, preferences, private messages and alerts: existing User Service API, notification stream and authenticated account state.
+- Game scores, votes, membership and message delivery remain server-authoritative.
+- Bundled authored conversation and game packs are real selectable content, not fabricated participant state. Welcome portraits are decorative brand artwork.
+- Tests use controlled service responses in test/; they are never bundled. Offline preview-specific suites remain on main; live and shared-widget tests stay here.
+
+The production gateway https://sadafm.com forwards to the current Heroku
+services and matches both backends' checked-in DPoP origin allowlists. Use
+config.production.example.json as a template for your untracked config.
+Supply the existing native Auth0 client ID through AUTH0_NATIVE_CLIENT_ID;
+the SPA's public client ID is not a substitute. These build-time values are
+public application configuration, not private credentials.
+
+Verification is separate from authenticated deployment: both raw Heroku health
+endpoints returned HTTP 200; both protected direct and gateway endpoints
+returned HTTP 401 without a token. No authenticated production write or
+physical-device login was performed. Do not advertise a release as end-to-end
+verified until the native registration and real account flow pass.

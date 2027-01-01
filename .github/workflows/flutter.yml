@@ -1,7 +1,7 @@
 name: Flutter checks
 on:
   push:
-    branches: [main]
+    branches: [refactor/flutter-ux]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -39,7 +39,9 @@ jobs:
       - run: sdkmanager "platforms;android-37.0" "platforms;android-36" "platforms;android-34" "build-tools;36.0.0" "ndk;28.2.13676358"
       - run: flutter pub get --enforce-lockfile
       - run: flutter gen-l10n
-      - run: flutter build apk --debug --no-pub
+      - run: flutter build apk --debug --no-pub --dart-define=AUTH0_NATIVE_CLIENT_ID="$AUTH0_NATIVE_CLIENT_ID"
+        env:
+          AUTH0_NATIVE_CLIENT_ID: ${{ vars.AUTH0_NATIVE_CLIENT_ID }}
       - name: Verify the Android debug APK
         run: ./scripts/check-android-debug-apk.sh
   ios-build:
@@ -55,4 +57,6 @@ jobs:
       - run: xcodebuild -version
       - run: flutter pub get --enforce-lockfile
       - run: flutter gen-l10n
-      - run: flutter build ios --simulator --debug --no-pub
+      - run: flutter build ios --simulator --debug --no-pub --dart-define=AUTH0_NATIVE_CLIENT_ID="$AUTH0_NATIVE_CLIENT_ID"
+        env:
+          AUTH0_NATIVE_CLIENT_ID: ${{ vars.AUTH0_NATIVE_CLIENT_ID }}

@@ -1,10 +1,7 @@
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart'
-    show
-        CupertinoActionSheet,
-        CupertinoActionSheetAction,
-        showCupertinoModalPopup;
+    show CupertinoActionSheet, CupertinoActionSheetAction;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
@@ -39,64 +36,15 @@ Future<void> showRoomAudioRoutes(BuildContext context, LiveVoice voice) async {
   );
 }
 
-/// Offline fixtures only. No permissions, audio session or hardware reads.
-Future<void> showPreviewRoomAudioRoutes(BuildContext context) async {
-  final preview = RoomAudioRoutesSheet(
-    enabled: true,
-    onPreference: (_) async => false,
-    platform: _PreviewAudioRoutes(),
-    preview: true,
-  );
-  if (usesCupertinoRoomControls(context)) {
-    await showCupertinoModalPopup<void>(
-      context: context,
-      barrierDismissible: true,
-      semanticsDismissible: true,
-      builder: (_) => preview,
-    );
-  } else {
-    await showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) => preview,
-    );
-  }
-}
-
-class _PreviewAudioRoutes extends RoomAudioRoutePlatform {
-  static const _choices = <RoomAudioRoute>[
-    (id: 1, kind: RoomAudioRouteKind.speaker, name: null),
-    (id: 2, kind: RoomAudioRouteKind.earpiece, name: null),
-    (id: 3, kind: RoomAudioRouteKind.bluetooth, name: null),
-  ];
-
-  RoomAudioRoute _current = _choices.first;
-
-  @override
-  Future<RoomAudioRoutes> read() async =>
-      (current: _current, choices: _choices);
-
-  @override
-  Future<bool> select(int id) async {
-    final choice = _choices.where((route) => route.id == id).firstOrNull;
-    if (choice == null) return false;
-    _current = choice;
-    return true;
-  }
-}
-
 class RoomAudioRoutesSheet extends StatefulWidget {
   const RoomAudioRoutesSheet({
     required this.enabled,
     required this.onPreference,
     this.platform = const RoomAudioRoutePlatform(),
-    this.preview = false,
     super.key,
   });
 
-  final bool enabled, preview;
+  final bool enabled;
   final Future<bool> Function(bool) onPreference;
   final RoomAudioRoutePlatform platform;
 
@@ -115,15 +63,12 @@ class _RoomAudioRoutesSheetState extends State<RoomAudioRoutesSheet> {
     unawaited(_refresh());
     // Scoped to the open picker. The next read observes OS switches and
     // accessories being unplugged without a second room/session owner.
-    if (!widget.preview) {
-      _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (WidgetsBinding.instance.lifecycleState ==
-                AppLifecycleState.resumed ||
-            WidgetsBinding.instance.lifecycleState == null) {
-          unawaited(_refresh());
-        }
-      });
-    }
+    _refreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed ||
+          WidgetsBinding.instance.lifecycleState == null) {
+        unawaited(_refresh());
+      }
+    });
   }
 
   @override
@@ -215,9 +160,7 @@ class _RoomAudioRoutesSheetState extends State<RoomAudioRoutesSheet> {
         ),
       ],
     ];
-    final heading = widget.preview
-        ? '${l.roomAudioOutput} · ${l.demoPreview}'
-        : l.roomAudioOutput;
+    final heading = l.roomAudioOutput;
     final routeLabel = current == null
         ? l.roomAudioSystem
         : l.roomAudioPlayingOn(_name(context, current));

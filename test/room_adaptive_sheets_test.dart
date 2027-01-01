@@ -6,11 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
-import 'package:sadafm_mobile/features/rooms/presentation/providers/room_session_provider.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_session_sheet.dart';
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
-
-import 'demo_room_scenarios_test.dart' show openPreviewRoom;
 
 class _Voice extends LiveVoice {
   _Voice(super.api);
@@ -122,35 +119,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CupertinoAlertDialog), findsNothing);
     expect(result, isFalse);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('preview invite details open only on tap and expire locally', (
-    tester,
-  ) async {
-    final container = await openPreviewRoom(
-      tester,
-      'micro-mic',
-      size: const Size(390, 844),
-    );
-    expect(find.byType(BottomSheet), findsNothing);
-    final details = find.byKey(const ValueKey('room-micro-mic-invite-details'));
-    expect(details, findsOneWidget);
-    await tester.tap(details);
-    await tester.pumpAndSettle();
-    final sheet = find.byType(BottomSheet);
-    expect(sheet, findsOneWidget);
-    expect(
-      find.descendant(of: sheet, matching: find.text('Accept')),
-      findsOneWidget,
-    );
-    await tester.pump(const Duration(seconds: 46));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(of: sheet, matching: find.text('Accept')),
-      findsNothing,
-    );
-    expect(container.read(roomSessionProvider).onStage, isFalse);
     expect(tester.takeException(), isNull);
   });
 }

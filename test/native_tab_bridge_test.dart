@@ -1,14 +1,16 @@
+import 'package:sadafm_mobile/features/settings/presentation/providers/account_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/app/app.dart';
-import 'package:sadafm_mobile/features/settings/presentation/providers/preferences_provider.dart';
 import 'package:sadafm_mobile/design_system/platform_navigation.dart';
 
+import 'support/live_app_fixture.dart';
+
 void main() {
-  testWidgets('UIKit selection and badges follow the existing demo router', (
+  testWidgets('UIKit selection and badges follow the authenticated router', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -57,7 +59,7 @@ void main() {
       if (native != null) messenger.setMockMethodCallHandler(native!, null);
     });
 
-    await tester.pumpWidget(const ProviderScope(child: SadaApp.preview()));
+    await tester.pumpWidget(liveAppFixture(tester));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('sada-uikit-tabs')), findsOneWidget);
     expect(creation!['selectedId'], 'rooms');
@@ -94,7 +96,9 @@ void main() {
     final scope = ProviderScope.containerOf(
       tester.element(find.byType(SadaApp)),
     );
-    scope.read(localeProvider.notifier).select(const Locale('ar'));
+    await scope
+        .read(accountPreferencesProvider.notifier)
+        .savePreferences(language: 'ar');
     await tester.pumpAndSettle();
     expect(updates.last['rtl'], isTrue);
     expect(updates.last['selectedId'], 'people');

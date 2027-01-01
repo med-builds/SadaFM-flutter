@@ -16,11 +16,23 @@ class MobileConfiguration {
   });
   const MobileConfiguration.environment()
     : this(
-        const String.fromEnvironment('AUTH0_DOMAIN'),
+        const String.fromEnvironment(
+          'AUTH0_DOMAIN',
+          defaultValue: 'dev-fffl5f080xabhazz.us.auth0.com',
+        ),
         const String.fromEnvironment('AUTH0_NATIVE_CLIENT_ID'),
-        const String.fromEnvironment('AUTH0_AUDIENCE'),
-        const String.fromEnvironment('USER_API_ORIGIN'),
-        const String.fromEnvironment('LIVE_API_ORIGIN'),
+        const String.fromEnvironment(
+          'AUTH0_AUDIENCE',
+          defaultValue: 'https://api.jtalk.app',
+        ),
+        const String.fromEnvironment(
+          'USER_API_ORIGIN',
+          defaultValue: 'https://sadafm.com',
+        ),
+        const String.fromEnvironment(
+          'LIVE_API_ORIGIN',
+          defaultValue: 'https://sadafm.com',
+        ),
         localDevelopment: const bool.fromEnvironment('LOCAL_DEVELOPMENT'),
         klipyApiKey: const String.fromEnvironment('KLIPY_API_KEY'),
       );
@@ -42,7 +54,8 @@ class MobileConfiguration {
     }
 
     return RegExp(r'^[a-zA-Z0-9.-]+$').hasMatch(domain) &&
-        clientId.isNotEmpty &&
+        clientId.trim().isNotEmpty &&
+        !clientId.startsWith('YOUR_') &&
         audience.isNotEmpty &&
         isOrigin(userOrigin) &&
         isOrigin(roomOrigin);
