@@ -28,6 +28,50 @@ class RecordingProfile extends MemberProfileController {
 }
 
 void main() {
+  test(
+    'name and bio validation matches visible text and UTF-16 backend limits',
+    () {
+      expect(ProfileCreation.validName('😀' * 25), isTrue);
+      expect(ProfileCreation.validName('😀' * 26), isFalse);
+      expect(ProfileCreation.validName('\u200B\u3164'), isFalse);
+      expect(ProfileCreation.validBio(''), isTrue);
+      expect(ProfileCreation.validBio('\u200B\u3164'), isFalse);
+      expect(ProfileCreation.validBio('العربية 👩‍💻'), isTrue);
+      expect(ProfileCreation.validBio('😀' * 151), isFalse);
+    },
+  );
+
+  testWidgets('onboarding name uses actual UTF-16 units and rejects fillers', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: OnboardingForm(),
+        ),
+      ),
+    );
+    final name = find.byKey(const ValueKey('onboarding-name'));
+    await tester.enterText(name, '😀' * 26);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(name).controller!.text, '😀' * 25);
+    expect(find.text('50/50'), findsOneWidget);
+    await tester.enterText(name, '\u200B\u3164');
+    final gender = find.byType(ChoiceChip).first;
+    await tester.ensureVisible(gender);
+    await tester.tap(gender);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('onboarding-primary')));
+    await tester.pumpAndSettle();
+    expect(find.text('Name is required'), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboarding-native')), findsNothing);
+  });
+
   testWidgets('country opens a searchable sheet above the phone keyboard', (
     tester,
   ) async {

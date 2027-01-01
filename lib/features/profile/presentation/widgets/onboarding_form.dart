@@ -1,8 +1,8 @@
-import 'dart:typed_data';
-
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoButton, CupertinoNavigationBar;
 import 'package:material_ui/material_ui.dart';
@@ -82,6 +82,12 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
 
   Future<void> _save() async {
     if (_busy || _step != 2 || _native == null || _gender == null) return;
+    if (!ProfileCreation.validName(_name.text) ||
+        !ProfileCreation.validBio(_bio.text)) {
+      setState(() => _validateAbout = true);
+      _goTo(0);
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     final messenger = ScaffoldMessenger.of(context);
     final avatar = _avatar;
@@ -504,22 +510,30 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
           key: const ValueKey('onboarding-name'),
           controller: _name,
           maxLength: ProfileCreation.maxNameLength,
+          maxLengthEnforcement: MaxLengthEnforcement.none,
+          inputFormatters: const [
+            Utf16LengthFormatter(ProfileCreation.maxNameLength),
+          ],
           textCapitalization: TextCapitalization.words,
           autofillHints: const [AutofillHints.name],
           textInputAction: TextInputAction.done,
           contextMenuBuilder: sadaTextSelectionMenu,
           onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-          buildCounter: _counterNearLimit(ProfileCreation.maxNameLength),
+          buildCounter: utf16Counter(_name, ProfileCreation.maxNameLength),
           decoration: InputDecoration(
             labelText: context.l.displayName,
             prefixIcon: const Icon(Icons.person_outline_rounded),
           ),
           validator: (v) {
             final value = v?.trim() ?? '';
-            if (value.isEmpty) return context.l.nameRequired;
-            return value.length > ProfileCreation.maxNameLength
-                ? context.l.onboardingTextLimit(ProfileCreation.maxNameLength)
-                : null;
+            if (value.length > ProfileCreation.maxNameLength) {
+              return context.l.onboardingTextLimit(
+                ProfileCreation.maxNameLength,
+              );
+            }
+            return ProfileCreation.validName(value)
+                ? null
+                : context.l.nameRequired;
           },
         ),
         const SizedBox(height: Space.sm),
@@ -700,16 +714,28 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
                   onTapOutside: (_) =>
                       FocusManager.instance.primaryFocus?.unfocus(),
                   maxLength: ProfileCreation.maxBioLength,
+                  maxLengthEnforcement: MaxLengthEnforcement.none,
+                  inputFormatters: const [
+                    Utf16LengthFormatter(ProfileCreation.maxBioLength),
+                  ],
                   minLines: 2,
                   maxLines: 4,
-                  buildCounter: _counterNearLimit(ProfileCreation.maxBioLength),
+                  buildCounter: utf16Counter(
+                    _bio,
+                    ProfileCreation.maxBioLength,
+                  ),
                   decoration: InputDecoration(labelText: context.l.bio),
-                  validator: (value) =>
-                      (value?.trim().length ?? 0) > ProfileCreation.maxBioLength
-                      ? context.l.onboardingTextLimit(
-                          ProfileCreation.maxBioLength,
-                        )
-                      : null,
+                  validator: (value) {
+                    final text = value ?? '';
+                    if (text.trim().length > ProfileCreation.maxBioLength) {
+                      return context.l.onboardingTextLimit(
+                        ProfileCreation.maxBioLength,
+                      );
+                    }
+                    return ProfileCreation.validBio(text)
+                        ? null
+                        : context.l.profileVisibleText;
+                  },
                 ),
               ],
             ),
@@ -718,10 +744,6 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
       ],
     ),
   );
-
-  InputCounterWidgetBuilder _counterNearLimit(int limit) =>
-      (context, {required currentLength, required isFocused, maxLength}) =>
-          currentLength < limit - 10 ? null : Text('$currentLength / $limit');
 
   Widget _languagesStep(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,

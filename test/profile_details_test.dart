@@ -12,6 +12,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/features/profile/data/profile_api.dart';
+import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
+import 'package:sadafm_mobile/features/profile/models/profile_edit_values.dart';
 import 'package:sadafm_mobile/features/people/models/member_page.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
 import 'package:sadafm_mobile/features/profile/models/profile_details.dart';
@@ -386,6 +388,176 @@ void main() {
     },
   );
 
+  testWidgets('restored profile draft retains its original conflict baseline', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final writes = <Map<String, dynamic>>[];
+    final data = <String, dynamic>{
+      'id': 'me',
+      'displayName': 'Original',
+      'username': 'me',
+      'bio': '',
+      'nativeLanguage': 'en',
+      'learningLanguages': [],
+    };
+    final transport = MockClient((request) async {
+      if (request.method == 'PATCH') {
+        final patch = jsonDecode(request.body) as Map<String, dynamic>;
+        writes.add(patch);
+        data.addAll(patch);
+      }
+      return http.Response(jsonEncode(data), 200);
+    });
+    addTearDown(transport.close);
+    final api = ApiClient(
+      origin: Uri.https('service.test'),
+      client: transport,
+      accessToken: () async => 'token',
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [userClientProvider.overrideWithValue(api)],
+        child: MaterialApp(
+          restorationScopeId: 'profile-conflict-test',
+          theme: SadaTheme.light,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => openProfileEditorSheet(context),
+                child: const Text('Open editor'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open editor'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(1), 'My draft');
+    await tester.pumpAndSettle();
+    data['displayName'] = 'Remote name';
+    await tester.restartAndRestore();
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).at(1)).controller!.text,
+      'My draft',
+    );
+    await tester.tap(find.byKey(const ValueKey('profile-editor-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Keep my edits'), findsOneWidget);
+    expect(writes, isEmpty);
+  });
+
+  for (final keepMine in [true, false]) {
+    testWidgets(
+      'profile conflicts retain draft and offer explicit resolution ($keepMine)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        final writes = <Map<String, dynamic>>[];
+        final data = <String, dynamic>{
+          'id': 'me',
+          'displayName': 'Original',
+          'username': 'me',
+          'bio': 'Original bio',
+          'nativeLanguage': 'en',
+          'learningLanguages': [],
+          'interests': ['MUSIC'],
+        };
+        final transport = MockClient((request) async {
+          if (request.method == 'PATCH') {
+            final patch = jsonDecode(request.body) as Map<String, dynamic>;
+            writes.add(patch);
+            data.addAll(patch);
+          }
+          return http.Response(jsonEncode(data), 200);
+        });
+        addTearDown(transport.close);
+        final api = ApiClient(
+          origin: Uri.https('service.test'),
+          client: transport,
+          accessToken: () async => 'token',
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [userClientProvider.overrideWithValue(api)],
+            child: MaterialApp(
+              theme: SadaTheme.light,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: Consumer(
+                  builder: (context, ref, _) {
+                    final member = ref
+                        .watch(memberProfileProvider)
+                        .asData
+                        ?.value;
+                    return TextButton(
+                      onPressed: member == null
+                          ? null
+                          : () => showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              builder: (_) =>
+                                  ProfileEditorSheet(member: member),
+                            ),
+                      child: const Text('Open editor'),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open editor'));
+        await tester.pumpAndSettle();
+        final fields = find.byType(TextField);
+        final name = fields.at(1), bio = fields.at(2);
+        await tester.enterText(name, 'My name');
+        await tester.enterText(bio, 'My bio');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        data['displayName'] = 'Remote name';
+        data['interests'] = ['TRAVEL'];
+        final save = find.byKey(const ValueKey('profile-editor-save'));
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(writes, isEmpty);
+        expect(
+          find.text(
+            'Your profile changed elsewhere. Review the latest values or keep your edits.',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.widget<TextField>(name).controller!.text, 'My name');
+        expect(tester.widget<TextField>(bio).controller!.text, 'My bio');
+        await tester.tap(find.text(keepMine ? 'Keep my edits' : 'Use latest'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(name).controller!.text,
+          keepMine ? 'My name' : 'Remote name',
+        );
+        expect(tester.widget<TextField>(bio).controller!.text, 'My bio');
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(writes.single, {
+          if (keepMine) 'displayName': 'My name',
+          'bio': 'My bio',
+        });
+        expect(data['interests'], ['TRAVEL']);
+        expect(find.byType(ProfileEditorSheet), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets('weekly availability fits short RTL dark mode at large text', (
     tester,
   ) async {
@@ -550,6 +722,7 @@ class _TestMemberProfileController extends MemberProfileController {
     String bio, {
     String? username,
     ProfileDetails? details,
+    ProfileEditValues? baseline,
   }) async {
     savedDetails = details;
   }

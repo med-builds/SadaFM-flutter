@@ -1,4 +1,6 @@
 import 'package:sadafm_mobile/design_system/text_selection_menu.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/profile/models/profile_creation.dart';
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +27,7 @@ class ProfileEditorForm extends StatelessWidget {
     required this.detailsEditor,
     required this.onUsernameChanged,
     required this.onNameChanged,
+    required this.onBioChanged,
     required this.onRetryUsernameCheck,
     super.key,
   });
@@ -36,7 +39,7 @@ class ProfileEditorForm extends StatelessWidget {
   final bool isSaving;
   final Widget detailsEditor;
   final ValueChanged<String> onUsernameChanged;
-  final ValueChanged<String> onNameChanged;
+  final ValueChanged<String> onNameChanged, onBioChanged;
   final VoidCallback onRetryUsernameCheck;
 
   @override
@@ -126,26 +129,63 @@ class ProfileEditorForm extends StatelessWidget {
           TextField(
             controller: nameController,
             contextMenuBuilder: sadaTextSelectionMenu,
-            maxLength: 50,
+            maxLength: ProfileCreation.maxNameLength,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
+            inputFormatters: const [
+              Utf16LengthFormatter(ProfileCreation.maxNameLength),
+            ],
+            buildCounter: utf16Counter(
+              nameController,
+              ProfileCreation.maxNameLength,
+            ),
             enabled: !isSaving,
             onChanged: onNameChanged,
             textInputAction: TextInputAction.next,
             textCapitalization: TextCapitalization.words,
-            decoration: profileEditField(context, context.l.displayName),
+            decoration: profileEditField(context, context.l.displayName)
+                .copyWith(
+                  errorText: ProfileCreation.validName(nameController.text)
+                      ? null
+                      : nameController.text.trim().length >
+                            ProfileCreation.maxNameLength
+                      ? context.l.onboardingTextLimit(
+                          ProfileCreation.maxNameLength,
+                        )
+                      : context.l.nameRequired,
+                ),
           ),
           TextField(
             controller: bioController,
             contextMenuBuilder: sadaTextSelectionMenu,
-            maxLength: 300,
+            maxLength: ProfileCreation.maxBioLength,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
+            inputFormatters: const [
+              Utf16LengthFormatter(ProfileCreation.maxBioLength),
+            ],
+            buildCounter: utf16Counter(
+              bioController,
+              ProfileCreation.maxBioLength,
+            ),
+            onChanged: onBioChanged,
             minLines: 2,
             maxLines: 4,
             enabled: !isSaving,
             textCapitalization: TextCapitalization.sentences,
-            decoration: profileEditField(
-              context,
-              context.l.bio,
-              multiline: true,
-            ),
+            decoration:
+                profileEditField(
+                  context,
+                  context.l.bio,
+                  multiline: true,
+                ).copyWith(
+                  errorText: ProfileCreation.validBio(bioController.text)
+                      ? null
+                      : bioController.text.trim().length >
+                            ProfileCreation.maxBioLength
+                      ? context.l.onboardingTextLimit(
+                          ProfileCreation.maxBioLength,
+                        )
+                      : context.l.profileVisibleText,
+                ),
           ),
         ],
       ),

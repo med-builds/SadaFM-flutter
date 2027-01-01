@@ -8,6 +8,8 @@ import 'package:http/testing.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
+import 'package:sadafm_mobile/features/profile/models/profile_edit_values.dart';
+import 'package:sadafm_mobile/features/profile/models/profile_creation.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
 
 Map<String, Object?> _profile(String id, {String? avatar}) => {
@@ -99,7 +101,7 @@ void main() {
           );
           expect(
             firstReads,
-            1,
+            operation == 'edit' ? 2 : 1,
             reason: 'Do not reconcile an old account after switching',
           );
           expect(
@@ -145,6 +147,94 @@ void main() {
       'old-avatar',
     );
   });
+
+  test('profile patch preserves another devices unrelated edits, even with a lost response', () async {
+    final data = {
+      ..._profile('account-a'),
+      'bio': 'Old bio',
+      'interests': ['MUSIC'],
+    };
+    final writes = <Map<String, dynamic>>[];
+    final transport = MockClient((request) async {
+      if (request.method == 'PATCH') {
+        final patch = jsonDecode(request.body) as Map<String, dynamic>;
+        writes.add(patch);
+        data.addAll(patch);
+        return http.Response('', 503);
+      }
+      return http.Response(jsonEncode(data), 200);
+    });
+    addTearDown(transport.close);
+    final container = ProviderContainer(
+      overrides: [userClientProvider.overrideWithValue(_api(transport))],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(memberProfileProvider, (_, _) {});
+    addTearDown(subscription.close);
+    final profile = (await container.read(memberProfileProvider.future))!;
+    final base = ProfileEditValues.fromMember(profile);
+    data['bio'] = 'Remote bio';
+    data['interests'] = ['TRAVEL'];
+    await container
+        .read(memberProfileProvider.notifier)
+        .edit('New name', 'Old bio', baseline: base);
+    expect(writes, [
+      {'displayName': 'New name'},
+    ]);
+    final saved = container.read(memberProfileProvider).requireValue!;
+    expect(saved.name, 'New name');
+    expect(saved.bio, 'Remote bio');
+    expect(saved.details.interests, ['TRAVEL']);
+  });
+
+  test(
+    'profile creation does not publish another identity from avatar response',
+    () async {
+      var created = false;
+      final transport = MockClient((request) async {
+        if (request.method == 'POST') {
+          created = true;
+          return _json(_profile('account-a', avatar: 'original-avatar'));
+        }
+        if (request.method == 'PUT') {
+          return _json(_profile('account-b', avatar: 'wrong-identity'));
+        }
+        return created
+            ? _json(_profile('account-a', avatar: 'original-avatar'))
+            : http.Response(
+                jsonEncode({'type': 'urn:SadaFM:user:problem:user-not-found'}),
+                404,
+              );
+      });
+      addTearDown(transport.close);
+      final container = ProviderContainer(
+        overrides: [userClientProvider.overrideWithValue(_api(transport))],
+      );
+      addTearDown(container.dispose);
+      final subscription = container.listen(memberProfileProvider, (_, _) {});
+      addTearDown(subscription.close);
+      expect(await container.read(memberProfileProvider.future), isNull);
+      final saved = await container
+          .read(memberProfileProvider.notifier)
+          .create(
+            const ProfileCreation(
+              name: 'User',
+              nativeLanguage: 'fr',
+              gender: 'FEMALE',
+            ),
+            avatar: (bytes: [1, 2], contentType: 'image/jpeg'),
+          );
+      expect(saved, isFalse);
+      expect(
+        container.read(memberProfileProvider).requireValue?.id,
+        'account-a',
+      );
+      expect(
+        container.read(memberProfileProvider).requireValue?.avatarUrl,
+        'original-avatar',
+      );
+    },
+  );
 
   test('profile summaries cannot inherit another account’s details', () {
     final first = MemberProfile.fromJson(_profile('account-a'));

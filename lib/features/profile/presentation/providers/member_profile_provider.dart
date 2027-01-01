@@ -8,6 +8,7 @@ import 'package:sadafm_mobile/features/profile/models/language_matrix.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
 import 'package:sadafm_mobile/features/profile/models/profile_details.dart';
 import 'package:sadafm_mobile/features/profile/models/profile_creation.dart';
+import 'package:sadafm_mobile/features/profile/models/profile_edit_values.dart';
 
 final memberProfileProvider =
     AsyncNotifierProvider.autoDispose<MemberProfileController, MemberProfile?>(
@@ -71,6 +72,10 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
   }) async {
     final api = _api;
     if (!_isCurrent(api)) return false;
+    if (!ProfileCreation.validName(draft.name) ||
+        !ProfileCreation.validBio(draft.bio ?? '')) {
+      throw ArgumentError('Invalid profile text');
+    }
     MemberProfile? found;
     if (identical(_unconfirmedCreate, api)) {
       // An inconclusive follow-up read must not lead to a second POST.
@@ -108,9 +113,13 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     if (avatar != null && (!reconciled || created.avatarUrl == null)) {
       final previous = created.avatarUrl;
       try {
-        created = MemberProfile.fromJson(
+        final updated = MemberProfile.fromJson(
           (await api.uploadAvatar(avatar.bytes, avatar.contentType)).data,
-        ).withPreservedSummaryFrom(created);
+        );
+        if (updated.id != created.id || updated.avatarUrl == null) {
+          throw const FormatException('Invalid avatar response');
+        }
+        created = updated.withPreservedSummaryFrom(created);
         avatarSaved = true;
       } catch (_) {
         if (_isCurrent(api)) {
@@ -156,16 +165,56 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     String bio, {
     String? username,
     ProfileDetails? details,
+    ProfileEditValues? baseline,
   }) async {
     final api = _api;
     _requireCurrent(api);
+    final current = state.asData?.value;
+    if (current == null) throw StateError('Profile unavailable');
+    final base = baseline ?? ProfileEditValues.fromMember(current);
+    if (base.id != current.id) throw StateError('Account changed');
+    final desired = ProfileEditValues(
+      base.id,
+      name,
+      bio,
+      username ?? base.username,
+      details ?? base.details,
+    );
+    final intended = desired.changesFrom(base);
+    if (intended.isEmpty) return;
+    if ((intended.containsKey('displayName') &&
+            !ProfileCreation.validName(name)) ||
+        (intended.containsKey('bio') && !ProfileCreation.validBio(bio))) {
+      throw ArgumentError('Invalid profile text');
+    }
+
+    final latest = await _load(api);
+    _requireCurrent(api);
+    if (latest == null || latest.id != base.id) {
+      throw StateError('Profile unavailable or account changed');
+    }
+    final live = ProfileEditValues.fromMember(latest);
+    final before = base.fields, now = live.fields;
+    final conflicts = {
+      for (final entry in intended.entries)
+        if (!ProfileEditValues.equalField(before[entry.key], now[entry.key]) &&
+            !ProfileEditValues.equalField(entry.value, now[entry.key]))
+          entry.key,
+    };
+    if (conflicts.contains('availability') || conflicts.contains('timezone')) {
+      conflicts.addAll(['availability', 'timezone']);
+    }
+    state = AsyncData(latest.withPreservedSummaryFrom(current));
+    if (conflicts.isNotEmpty) throw ProfileEditConflict(live, conflicts);
+
+    final changes = {
+      for (final entry in intended.entries)
+        if (!ProfileEditValues.equalField(entry.value, now[entry.key]))
+          entry.key: entry.value,
+    };
+    if (changes.isEmpty) return;
     try {
-      final response = await api.edit(
-        name,
-        bio,
-        username: username,
-        details: details,
-      );
+      final response = await api.patch(changes);
       _requireCurrent(api);
       state = AsyncData(_updatedProfile(response.data));
     } catch (error) {
@@ -173,13 +222,15 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
       try {
         final saved = await _load(api);
         _requireCurrent(api);
-        if (saved != null &&
-            saved.name == name &&
-            saved.bio == bio &&
-            (username == null || saved.username == username) &&
-            (details == null || saved.details.matches(details))) {
-          state = AsyncData(saved);
-          return;
+        if (saved != null && saved.id == base.id) {
+          final actual = ProfileEditValues.fromMember(saved).fields;
+          state = AsyncData(saved.withPreservedSummaryFrom(latest));
+          if (changes.entries.every(
+            (entry) =>
+                ProfileEditValues.equalField(entry.value, actual[entry.key]),
+          )) {
+            return;
+          }
         }
       } catch (_) {
         // Preserve the mutation error if the verification read also fails.

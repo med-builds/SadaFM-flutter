@@ -1,19 +1,13 @@
-/// Match the service's visible-character and UTF-16 size checks. Do not
-/// normalize or rewrite the user's draft; the server owns final NFC/sanitizing.
-final _unwanted = RegExp(
-  r'(?![\u200C\u200D])[\p{Cc}\p{Cf}]|[\u115F\u1160\u180E\u2800\u3164\uFFA0]',
-  unicode: true,
-);
-final _visible = RegExp(r'[\p{L}\p{N}\p{M}\p{P}\p{S}]', unicode: true);
+import 'package:sadafm_mobile/core/text/visible_text.dart';
 
-String activityComparableText(String value) =>
-    value.replaceAll(_unwanted, '').trim().toLowerCase();
+/// Match the service's visible-character and UTF-16 size checks without
+/// rewriting a draft. The server owns final normalization and sanitizing.
+String activityComparableText(String value) => comparableSingleLineText(value);
 
-bool hasVisibleActivityText(String value) =>
-    _visible.hasMatch(activityComparableText(value));
+bool hasVisibleActivityText(String value) => hasVisibleText(value);
 
 bool validActivityText(String value, int limit) =>
-    value.trim().length <= limit && hasVisibleActivityText(value);
+    value.trim().length <= limit && hasVisibleText(value);
 
 /// The backend has a stricter minimum for Hot Seat and a longer poll maximum.
 List<int> activityDurationChoices(String mode) => switch (mode) {

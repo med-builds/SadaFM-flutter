@@ -88,7 +88,7 @@ class _RestoredProfileEditor extends ConsumerWidget {
         .when(
           data: (member) => member == null
               ? fallback(const SizedBox.shrink())
-              : ProfileEditorSheet(member: member),
+              : ProfileEditorSheet(key: ValueKey(member.id), member: member),
           loading: () => fallback(
             const Center(child: SadaLoadingIndicator(showLabel: true)),
           ),

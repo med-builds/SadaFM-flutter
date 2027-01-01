@@ -15,16 +15,16 @@ class ProfileApi {
     String bio, {
     String? username,
     ProfileDetails? details,
-  }) => http.request(
-    'PATCH',
-    ['users', 'me'],
-    body: {
-      'displayName': name,
-      'bio': bio,
-      'username': ?username,
-      if (details != null) ...details.toJson(),
-    },
-  );
+  }) => patch({
+    'displayName': name,
+    'bio': bio,
+    'username': ?username,
+    if (details != null) ...details.toJson(),
+  });
+
+  Future<ApiResponse> patch(Map<String, dynamic> fields) =>
+      http.request('PATCH', ['users', 'me'], body: fields);
+
   Future<ApiResponse> uploadAvatar(List<int> bytes, String contentType) =>
       http.request(
         'PUT',

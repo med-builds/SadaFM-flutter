@@ -1,4 +1,5 @@
 import 'package:sadafm_mobile/features/profile/models/language_matrix.dart';
+import 'package:sadafm_mobile/core/text/visible_text.dart';
 
 /// The existing CreateProfileRequest. Availability and username are not part
 /// of the mobile first-use form.
@@ -19,6 +20,13 @@ class ProfileCreation {
   static const maxLearning = 2;
   static const maxInterests = 8;
   static const maxObjectives = 4;
+
+  static bool validName(String text) =>
+      text.trim().length <= maxNameLength && hasVisibleText(text);
+
+  static bool validBio(String text) =>
+      text.trim().length <= maxBioLength &&
+      (text.trim().isEmpty || hasVisibleText(text));
 
   final String name;
   final String nativeLanguage;

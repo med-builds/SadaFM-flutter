@@ -12,6 +12,8 @@ import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
+import 'package:sadafm_mobile/features/profile/models/profile_edit_values.dart';
+import 'package:sadafm_mobile/features/profile/models/profile_creation.dart';
 import 'package:sadafm_mobile/features/profile/models/profile_details.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
 import 'package:sadafm_mobile/features/profile/presentation/widgets/profile_details_editor.dart';
@@ -32,6 +34,10 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
     with RestorationMixin {
   static final _usernamePattern = RegExp(r'^[a-z0-9_.]{3,30}$');
 
+  late ProfileEditValues _baseline = ProfileEditValues.fromMember(
+    widget.member,
+  );
+  late final _baselineDraft = RestorableString(jsonEncode(_baseline.toJson()));
   late final _name = RestorableTextEditingController(text: widget.member.name);
   late final _bio = RestorableTextEditingController(text: widget.member.bio);
   late final _username = RestorableTextEditingController(
@@ -70,10 +76,23 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
 
   @override
   void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    registerForRestoration(_baselineDraft, 'profile_baseline');
     registerForRestoration(_name, 'display_name');
     registerForRestoration(_bio, 'bio');
     registerForRestoration(_username, 'username');
     registerForRestoration(_detailsDraft, 'profile_details');
+    _baseline = ProfileEditValues.fromJson(
+      jsonDecode(_baselineDraft.value) as Map<String, dynamic>,
+    );
+    if (_baseline.id != widget.member.id) {
+      // A restored route must never show or submit another account's draft.
+      _baseline = ProfileEditValues.fromMember(widget.member);
+      _baselineDraft.value = jsonEncode(_baseline.toJson());
+      _name.value.text = _baseline.name;
+      _bio.value.text = _baseline.bio;
+      _username.value.text = _baseline.username;
+      _detailsDraft.value = jsonEncode(_baseline.details.toJson());
+    }
     final details = ProfileDetails.fromJson(
       jsonDecode(_detailsDraft.value) as Map<String, dynamic>,
     );
@@ -96,7 +115,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
   }
 
   bool get _usernameChanged =>
-      _username.value.text.trim() != widget.member.username;
+      _username.value.text.trim() != _baseline.username;
 
   ProfileDetails get _editedDetails => ProfileDetails(
     interests: _interests.toList(),
@@ -105,11 +124,14 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
     timezone: _timezone ?? (_availability.isEmpty ? null : _deviceTimezone),
   );
 
-  bool get _detailsChanged => !_editedDetails.matches(widget.member.details);
+  bool get _detailsChanged => !_editedDetails.matches(_baseline.details);
 
   bool get _canSave =>
       !_isSaving &&
-      _name.value.text.trim().isNotEmpty &&
+      _error is! ProfileEditConflict &&
+      _baseline.id == widget.member.id &&
+      ProfileCreation.validName(_name.value.text) &&
+      ProfileCreation.validBio(_bio.value.text) &&
       (!_usernameChanged ||
           _usernameStatus == ProfileUsernameStatus.available) &&
       (!_detailsChanged ||
@@ -119,6 +141,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
   @override
   void dispose() {
     _usernameTimer?.cancel();
+    _baselineDraft.dispose();
     _name.dispose();
     _bio.dispose();
     _username.dispose();
@@ -134,7 +157,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
     _usernameTimer?.cancel();
     final revision = ++_usernameRevision;
     final candidate = value.trim();
-    final nextStatus = candidate == widget.member.username
+    final nextStatus = candidate == _baseline.username
         ? ProfileUsernameStatus.unchanged
         : _usernamePattern.hasMatch(candidate)
         ? ProfileUsernameStatus.checking
@@ -142,7 +165,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
 
     setState(() {
       _usernameStatus = nextStatus;
-      _error = null;
+      if (_error is! ProfileEditConflict) _error = null;
     });
     if (nextStatus != ProfileUsernameStatus.checking) return;
 
@@ -237,6 +260,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
 
   Future<void> _save() async {
     if (!_canSave) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _isSaving = true;
       _error = null;
@@ -250,6 +274,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
             _bio.value.text.trim(),
             username: _usernameChanged ? _username.value.text.trim() : null,
             details: _detailsChanged ? _editedDetails : null,
+            baseline: _baseline,
           );
       if (mounted) Navigator.pop(context);
     } catch (error) {
@@ -269,6 +294,73 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
       if (mounted) setState(() => _isSaving = false);
     }
   }
+
+  void _resolveConflict(
+    ProfileEditConflict conflict, {
+    required bool keepMine,
+  }) {
+    final draft = ProfileEditValues(
+      _baseline.id,
+      _name.value.text,
+      _bio.value.text,
+      _username.value.text,
+      _editedDetails,
+    );
+    final changes = draft.changesFrom(_baseline);
+    if (!keepMine) {
+      changes.removeWhere((key, _) => conflict.fields.contains(key));
+    }
+    final rebased = ProfileEditValues.fromJson({
+      ...conflict.latest.toJson(),
+      ...changes,
+    });
+    setState(() {
+      _baseline = conflict.latest;
+      _baselineDraft.value = jsonEncode(_baseline.toJson());
+      _name.value.text = rebased.name;
+      _bio.value.text = rebased.bio;
+      _username.value.text = rebased.username;
+      _interests
+        ..clear()
+        ..addAll(rebased.details.interests);
+      _learningObjectives
+        ..clear()
+        ..addAll(rebased.details.learningObjectives);
+      _availability
+        ..clear()
+        ..addAll(rebased.details.availability);
+      _timezone = rebased.details.timezone;
+      _saveDetailsDraft();
+      _error = null;
+    });
+    _ensureTimezoneLoaded(_availability.isNotEmpty);
+    _checkUsername(_username.value.text);
+  }
+
+  Widget _conflictFeedback(
+    BuildContext context,
+    ProfileEditConflict conflict,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _feedback(context, context.l.profileChangedElsewhere),
+      Wrap(
+        alignment: WrapAlignment.end,
+        spacing: Space.xs,
+        children: [
+          TextButton(
+            onPressed: () => _resolveConflict(conflict, keepMine: false),
+            child: Text(context.l.profileUseLatest),
+          ),
+          TextButton(
+            onPressed: () => _resolveConflict(conflict, keepMine: true),
+            child: Text(context.l.profileKeepChanges),
+          ),
+        ],
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -380,6 +472,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
                         ),
                         onUsernameChanged: _checkUsername,
                         onNameChanged: (_) => setState(() {}),
+                        onBioChanged: (_) => setState(() {}),
                         onRetryUsernameCheck: () =>
                             _checkUsername(_username.value.text),
                       ),
@@ -391,6 +484,10 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
                 onSave: _canSave ? _save : null,
                 saving: _isSaving,
                 message: switch (_error) {
+                  final ProfileEditConflict conflict => _conflictFeedback(
+                    context,
+                    conflict,
+                  ),
                   final String text => _feedback(context, text),
                   final Object error => _feedback(
                     context,
