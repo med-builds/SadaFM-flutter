@@ -4,6 +4,7 @@ set -euo pipefail
 
 apk=${1:-build/app/outputs/flutter-apk/app-debug.apk}
 application_id=${2:-com.sadafm.mobile}
+auth0_domain=${3:-dev-fffl5f080xabhazz.us.auth0.com}
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 build_tools=36.0.0
 
@@ -49,5 +50,40 @@ for entry in \
   /assets/flutter_assets/kernel_blob.bin; do
   grep -Fxq "$entry" <<< "$files" || fail "Required runtime file missing: $entry"
 done
+# Verify the final package exposes only the intended Auth0 redirect.
+manifest=$("$analyzer" manifest print "$apk")
+python3 -c '
+import sys
+import xml.etree.ElementTree as ET
+
+application_id, domain = sys.argv[1:]
+android = "{http://schemas.android.com/apk/res/android}"
+root = ET.parse(sys.stdin).getroot()
+app = root.find("application")
+activities = [
+    activity for activity in app.findall("activity")
+    if activity.get(android + "name") == "com.auth0.android.provider.RedirectActivity"
+]
+if len(activities) != 1 or activities[0].get(android + "exported") != "true":
+    sys.exit("Expected exactly one exported Auth0 RedirectActivity.")
+activity = activities[0]
+filters = activity.findall("intent-filter")
+if len(filters) != 1:
+    sys.exit("Expected exactly one Auth0 redirect filter.")
+intent = filters[0]
+actions = {node.get(android + "name") for node in intent.findall("action")}
+categories = {node.get(android + "name") for node in intent.findall("category")}
+if actions != {"android.intent.action.VIEW"} or categories != {
+    "android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"
+}:
+    sys.exit("Auth0 redirect cannot be opened by the browser.")
+data = intent.findall("data")
+if len(data) != 1 or any(data[0].get(android + key) != value for key, value in {
+    "scheme": application_id,
+    "host": domain,
+    "pathPrefix": f"/android/{application_id}/callback",
+}.items()):
+    sys.exit("Unexpected Auth0 callback filter in the APK.")
+' "$application_id" "$auth0_domain" <<< "$manifest"
 "$tools/apksigner" verify --verbose "$apk"
 grep -E '^(package:|sdkVersion:|targetSdkVersion:|native-code:)' <<< "$badging"

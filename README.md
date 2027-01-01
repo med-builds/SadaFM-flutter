@@ -114,8 +114,10 @@ flutter build apk --debug --no-pub
 ```
 
 The check requires Android Build Tools 36.0.0. It verifies the debug package ID,
-ARM64 native libraries and APK signature. It does not replace testing on a
-device or verifying a signed release build.
+ARM64 native libraries, APK signature and the exact Auth0 browser callback.
+For a staging tenant, pass the APK path, application ID and Auth0 domain
+as the three arguments to the check. It does not replace testing on a device
+or verifying a signed release build.
 
 Run `./scripts/verify.sh` for the local suite. With a native device or emulator connected, run `flutter test integration_test/account_journey_test.dart -d DEVICE_ID`. That runner test uses controlled account and service responses. Real identity, audio, interruptions and notification delivery require a staging environment and devices. The build log records observed results in [harness/build-log.md](harness/build-log.md). Run `python3 scripts/check_release.py` for the release audit.
 
