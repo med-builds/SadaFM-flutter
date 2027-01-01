@@ -13,12 +13,14 @@ Source: user-provided HTTP and realtime route map (10 December 2026). Paths norm
 | POST | `/api/v1/users/batch` | Up to 500 IDs |
 | GET | `/api/v1/users/search` | Prefix q max 50; size 1–50 default 20 |
 | GET | `/api/v1/users/matchmaking` | nativeLang, learningLang, size 1–100 default 20; paired afterCreatedAt and afterId; includes server-scored `matchExplanation` reason codes and values |
-| GET | `/api/v1/users/me/languages` | Owner language matrix with native languages and learning proficiency |
+| GET | `/api/v1/users/me/languages` | Owner language matrix with native languages and learning proficiency; read before changes or when profile summary is incomplete |
 | GET | `/api/v1/users/{userId}/languages` | Public language matrix with native languages and learning proficiency |
-| POST | `/api/v1/users/me/languages` | Add/update learning entry; proficiency defaults to BEGINNER; list write limit 20; configurable total |
-| DELETE | `/api/v1/users/me/languages/{languageCode}` | Remove listed language; primary native language is protected by the service |
+| POST | `/api/v1/users/me/languages` | Add/update entry; at most two learning languages, configurable total (default 20); upserts may change language type; returns authoritative userId and matrix |
+| DELETE | `/api/v1/users/me/languages/{languageCode}` | Remove listed language; primary native language protected, secondary native rows removable; returns authoritative userId and matrix |
 | PUT | `/api/v1/users/me/avatar` | Authenticated raw JPEG/PNG owner upload |
 | GET | `/api/v1/users/{userId}/avatar/{version}` | Anonymous versioned avatar; current immutable; older resolves current short cache |
+
+The mobile language manager uses complete profile language data, rechecks a pending action against the owner matrix, and applies the returned matrix instead of reloading the entire profile. It does not offer native-language conversion or deletion. Its preflight is **not** an atomic conditional write: the backend would need expected role/level or a version to close a cross-device race between read and write.
 
 ## Social
 | Method | Path | Contract |

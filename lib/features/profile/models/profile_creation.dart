@@ -17,7 +17,7 @@ class ProfileCreation {
 
   static const maxNameLength = 50;
   static const maxBioLength = 300;
-  static const maxLearning = 2;
+  static const maxLearning = LanguageMatrix.maxLearning;
   static const maxInterests = 8;
   static const maxObjectives = 4;
 

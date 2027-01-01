@@ -311,6 +311,7 @@
   "messagePreview": "معاينة الرسالة",
   "you": "أنت",
   "profileVisibleText": "أدخل نصًا مرئيًا",
+  "profileLanguagesChanged": "تغيّرت لغاتك. تحقّق من القائمة الحالية.",
   "profileChangedElsewhere": "تغيّر ملفك الشخصي على جهاز آخر. استخدم أحدث البيانات أو احتفظ بتعديلاتك.",
   "profileUseLatest": "استخدام الأحدث",
   "profileKeepChanges": "الاحتفاظ بتعديلاتي",

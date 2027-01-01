@@ -19,6 +19,7 @@ final memberProfileProvider =
 class MemberProfileController extends AsyncNotifier<MemberProfile?> {
   late ProfileApi _api;
   ProfileApi? _unconfirmedCreate;
+  ProfileApi? _languageWrite;
 
   @override
   Future<MemberProfile?> build() async {
@@ -299,62 +300,98 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
   Future<void> addLearning(
     String code, {
     String proficiencyLevel = 'BEGINNER',
+    String? expectedLevel,
+  }) => _changeLearning(code, proficiencyLevel, expectedLevel: expectedLevel);
+
+  Future<void> removeLearning(String code, {String? expectedLevel}) =>
+      _changeLearning(code, null, expectedLevel: expectedLevel);
+
+  Future<void> _changeLearning(
+    String code,
+    String? desiredLevel, {
+    String? expectedLevel,
   }) async {
     final api = _api;
     _requireCurrent(api);
-    try {
-      await api.addLearning(code, proficiencyLevel: proficiencyLevel);
-    } catch (error) {
-      _requireCurrent(api);
-      try {
-        final matrix = await _languageMatrix(api);
-        if (matrix.learningLanguages.any(
-          (entry) =>
-              entry.languageCode == code &&
-              entry.proficiencyLevel == proficiencyLevel,
-        )) {
-          await _refresh(api);
-          return;
-        }
-      } catch (_) {}
-      rethrow;
+    final profile = state.asData?.value;
+    if (profile == null) throw StateError('Profile unavailable');
+    if (identical(_languageWrite, api)) {
+      throw StateError('Another language change is pending');
     }
-    await _refresh(api);
+    _languageWrite = api;
+    try {
+      final baselineLevel = expectedLevel;
+      // POST can convert a native language, and DELETE can remove a secondary
+      // native language. Check the fresh role before either operation.
+      final current = await _languageMatrix(api, profile.id);
+      await _publishLanguages(api, profile.id, current);
+      _requireCurrent(api);
+      bool confirmed(LanguageMatrix matrix) =>
+          !matrix.nativeLanguages.contains(code) &&
+          matrix.levelOf(code) == desiredLevel;
+      if (confirmed(current)) return;
+      if (current.nativeLanguages.contains(code) ||
+          current.levelOf(code) != baselineLevel ||
+          (desiredLevel != null &&
+              current.levelOf(code) == null &&
+              !current.canAddLearning)) {
+        throw const LanguageChangeConflict();
+      }
+      try {
+        final response = desiredLevel == null
+            ? await api.removeLearning(code)
+            : await api.addLearning(code, proficiencyLevel: desiredLevel);
+        _requireCurrent(api);
+        final saved = LanguageMatrix.forUser(response.data, profile.id);
+        await _publishLanguages(api, profile.id, saved);
+        if (confirmed(saved)) return;
+        throw const FormatException('Language change not confirmed');
+      } catch (error) {
+        _requireCurrent(api);
+        try {
+          final saved = await _languageMatrix(api, profile.id);
+          await _publishLanguages(api, profile.id, saved);
+          if (confirmed(saved)) return;
+        } catch (_) {
+          // Keep the original error if the verification read also fails.
+        }
+        rethrow;
+      }
+    } finally {
+      if (identical(_languageWrite, api)) _languageWrite = null;
+    }
   }
 
-  Future<void> removeLearning(String code) async {
-    final api = _api;
-    _requireCurrent(api);
-    try {
-      await api.removeLearning(code);
-    } catch (error) {
-      _requireCurrent(api);
-      try {
-        final matrix = await _languageMatrix(api);
-        if (!matrix.nativeLanguages.contains(code) &&
-            !matrix.learningLanguages.any(
-              (entry) => entry.languageCode == code,
-            )) {
-          await _refresh(api);
-          return;
-        }
-      } catch (_) {}
-      rethrow;
-    }
-    await _refresh(api);
-  }
-
-  Future<LanguageMatrix> _languageMatrix(ProfileApi api) async {
+  Future<LanguageMatrix> _languageMatrix(ProfileApi api, String id) async {
     _requireCurrent(api);
     final response = await api.languages();
     _requireCurrent(api);
-    return LanguageMatrix.fromJson(response.data as Map<String, dynamic>);
+    return LanguageMatrix.forUser(response.data, id);
   }
 
-  Future<void> _refresh(ProfileApi api) async {
+  Future<void> _publishLanguages(
+    ProfileApi api,
+    String id,
+    LanguageMatrix matrix,
+  ) async {
     _requireCurrent(api);
-    final profile = await _load(api);
-    _requireCurrent(api);
-    state = AsyncData(profile);
+    var profile = state.asData?.value;
+    if (profile?.id != id) throw StateError('Account changed');
+    // The matrix does not identify which native language is primary.
+    // If the old primary disappeared, only a complete profile can resolve it.
+    if (!matrix.nativeLanguages.contains(profile!.nativeLanguage)) {
+      final latest = await _load(api);
+      _requireCurrent(api);
+      if (latest?.id != id ||
+          !matrix.nativeLanguages.contains(latest!.nativeLanguage)) {
+        throw StateError('Profile changed');
+      }
+      profile = latest.withPreservedSummaryFrom(state.asData?.value);
+    }
+    state = AsyncData(profile.withLanguageMatrix(matrix));
   }
+}
+
+class LanguageChangeConflict implements Exception {
+  const LanguageChangeConflict();
 }

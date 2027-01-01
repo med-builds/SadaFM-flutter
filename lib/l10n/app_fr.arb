@@ -311,6 +311,7 @@
   "messagePreview": "Aperçu du message",
   "you": "Vous",
   "profileVisibleText": "Saisissez du texte visible",
+  "profileLanguagesChanged": "Vos langues ont changé. Vérifiez la liste actuelle.",
   "profileChangedElsewhere": "Votre profil a changé ailleurs. Utilisez les dernières valeurs ou conservez vos modifications.",
   "profileUseLatest": "Utiliser les dernières valeurs",
   "profileKeepChanges": "Garder mes modifications",

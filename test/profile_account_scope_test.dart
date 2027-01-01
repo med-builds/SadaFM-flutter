@@ -23,6 +23,12 @@ Map<String, Object?> _profile(String id, {String? avatar}) => {
   'socialStats': {'followingCount': 2, 'followerCount': 3},
 };
 
+Map<String, Object?> _matrix(
+  String id, {
+  List<Map<String, String>> learning = const [],
+  List<String> native = const ['fr'],
+}) => {'userId': id, 'nativeLanguages': native, 'learningLanguages': learning};
+
 http.Response _json(Map<String, Object?> data) =>
     http.Response(jsonEncode(data), 200);
 
@@ -44,6 +50,21 @@ void main() {
           final first = MockClient((request) async {
             if (request.method == 'GET') {
               firstReads++;
+              if (request.url.path.endsWith('/languages')) {
+                return _json(
+                  _matrix(
+                    'account-a',
+                    learning: operation == 'remove'
+                        ? [
+                            {
+                              'languageCode': 'en',
+                              'proficiencyLevel': 'BEGINNER',
+                            },
+                          ]
+                        : [],
+                  ),
+                );
+              }
               return _json(_profile('account-a'));
             }
             started.complete();
@@ -77,7 +98,7 @@ void main() {
             'delete' => controller.deleteAccount(),
             'avatar' => controller.uploadAvatar([1, 2, 3], 'image/jpeg'),
             'add' => controller.addLearning('en'),
-            _ => controller.removeLearning('en'),
+            _ => controller.removeLearning('en', expectedLevel: 'BEGINNER'),
           };
           final rejected = expectLater(attempt, throwsA(isA<StateError>()));
           await started.future;
@@ -101,7 +122,7 @@ void main() {
           );
           expect(
             firstReads,
-            operation == 'edit' ? 2 : 1,
+            ['edit', 'add', 'remove'].contains(operation) ? 2 : 1,
             reason: 'Do not reconcile an old account after switching',
           );
           expect(

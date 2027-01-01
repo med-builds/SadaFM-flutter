@@ -35,7 +35,7 @@ class _LanguageMatrixSectionState extends ConsumerState<LanguageMatrixSection> {
         .read(profileLanguagesProvider(widget.userId))
         .asData
         ?.value;
-    if (matrix == null) return;
+    if (matrix == null || !matrix.canAddLearning || pending.isNotEmpty) return;
     final existing = {
       ...matrix.nativeLanguages,
       for (final entry in matrix.learningLanguages) entry.languageCode,
@@ -58,7 +58,7 @@ class _LanguageMatrixSectionState extends ConsumerState<LanguageMatrixSection> {
   }
 
   Future<void> _manageLanguage(String code, String current) async {
-    if (pending.contains(code)) return;
+    if (pending.isNotEmpty) return;
     final next = await showLanguageLevelSheet(
       context,
       language: code,
@@ -68,26 +68,29 @@ class _LanguageMatrixSectionState extends ConsumerState<LanguageMatrixSection> {
     );
     if (!mounted || next == null || next == current) return;
     if (next == _removeAction) {
-      await _removeLanguage(code);
+      await _removeLanguage(code, current);
     } else {
-      await _updateLevel(code, next);
+      await _updateLevel(code, next, current);
     }
   }
 
-  Future<void> _updateLevel(String code, String level) => _mutate(
+  Future<void> _updateLevel(String code, String level, String current) =>
+      _mutate(
+        code,
+        () => ref
+            .read(memberProfileProvider.notifier)
+            .addLearning(code, proficiencyLevel: level, expectedLevel: current),
+      );
+
+  Future<void> _removeLanguage(String code, String current) => _mutate(
     code,
     () => ref
         .read(memberProfileProvider.notifier)
-        .addLearning(code, proficiencyLevel: level),
-  );
-
-  Future<void> _removeLanguage(String code) => _mutate(
-    code,
-    () => ref.read(memberProfileProvider.notifier).removeLearning(code),
+        .removeLearning(code, expectedLevel: current),
   );
 
   Future<void> _mutate(String code, Future<void> Function() action) async {
-    if (pending.contains(code)) return;
+    if (pending.isNotEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => pending.add(code));
     Object? failure;
@@ -97,13 +100,20 @@ class _LanguageMatrixSectionState extends ConsumerState<LanguageMatrixSection> {
       failure = error;
     } finally {
       if (mounted) {
-        ref.invalidate(profileLanguagesProvider(widget.userId));
+        // The confirmed matrix is already published by the controller.
+        // No second network read is required after a successful write.
         setState(() => pending.remove(code));
       }
     }
     if (failure != null && mounted) {
       messenger.showSnackBar(
-        SnackBar(content: Text(requestMessage(context, failure))),
+        SnackBar(
+          content: Text(
+            failure is LanguageChangeConflict
+                ? context.l.profileLanguagesChanged
+                : requestMessage(context, failure),
+          ),
+        ),
       );
     }
   }
@@ -150,7 +160,7 @@ class _LanguageMatrixSectionState extends ConsumerState<LanguageMatrixSection> {
                             paired: paired,
                             ownerLayout: widget.editable,
                             busy: pending.contains(entry.languageCode),
-                            onManage: widget.editable
+                            onManage: widget.editable && pending.isEmpty
                                 ? () => _manageLanguage(
                                     entry.languageCode,
                                     entry.proficiencyLevel,
@@ -165,6 +175,7 @@ class _LanguageMatrixSectionState extends ConsumerState<LanguageMatrixSection> {
                       child: Text(context.l.noLearningLanguages),
                     ),
                   if (widget.editable &&
+                      matrix.canAddLearning &&
                       languageCodes.any(
                         (code) =>
                             !matrix.nativeLanguages.contains(code) &&

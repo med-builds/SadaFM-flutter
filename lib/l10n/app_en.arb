@@ -330,6 +330,7 @@
   "messagePreview": "Message preview",
   "you": "You",
   "profileVisibleText": "Enter visible text",
+  "profileLanguagesChanged": "Your languages changed. Check the latest list.",
   "profileChangedElsewhere": "Your profile changed elsewhere. Review the latest values or keep your edits.",
   "profileUseLatest": "Use latest",
   "profileKeepChanges": "Keep my edits",

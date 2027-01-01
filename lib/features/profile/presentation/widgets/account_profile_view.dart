@@ -111,7 +111,11 @@ class AccountProfileView extends StatelessWidget {
         highlight,
         const SizedBox(height: Space.lg),
       ],
-      const LanguageMatrixSection(userId: 'me', editable: true),
+      LanguageMatrixSection(
+        key: ValueKey(member.id),
+        userId: 'me',
+        editable: true,
+      ),
       const SizedBox(height: Space.lg),
       if (_needsConversationStarter) ...[
         _ConversationStarterCard(onEditProfile),
