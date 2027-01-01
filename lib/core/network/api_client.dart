@@ -29,6 +29,7 @@ class ApiClient {
     required this.accessToken,
     this.requestHeaders,
     this.allowLocalDevelopmentHttp = false,
+    this.retrySleeper,
   }) {
     if (!isSupportedServiceOrigin(
       origin,
@@ -46,6 +47,9 @@ class ApiClient {
   requestHeaders;
   final bool allowLocalDevelopmentHttp;
 
+  /// Test seam for the bounded read-retry backoff; defaults to real delay.
+  final Future<void> Function(Duration)? retrySleeper;
+
   Future<Map<String, String>> headersForRequest(Uri uri, String method) async {
     final provider = requestHeaders;
     if (provider != null) {
@@ -61,7 +65,44 @@ class ApiClient {
     return {'Authorization': 'Bearer $token'};
   }
 
+  /// Reads retry transient gateway/transport failures with bounded backoff
+  /// (a cold dyno or proxy blip at startup must not strand Rooms/Profile on
+  /// a manual retry). Every attempt mints fresh auth headers, so a DPoP
+  /// proof is never replayed. Mutations are never retried automatically.
   Future<ApiResponse> request(
+    String method,
+    List<String> segments, {
+    Map<String, String>? query,
+    Object? body,
+    List<int>? bodyBytes,
+    String? contentType,
+    String? etag,
+    bool mergePatch = false,
+    bool retryTransient = false,
+  }) async {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return await _requestOnce(
+          method,
+          segments,
+          query: query,
+          body: body,
+          bodyBytes: bodyBytes,
+          contentType: contentType,
+          etag: etag,
+          mergePatch: mergePatch,
+        );
+      } catch (error) {
+        final delay = retryTransient && method.toUpperCase() == 'GET'
+            ? transientReadRetryDelay(attempt, error)
+            : null;
+        if (delay == null) rethrow;
+        await (retrySleeper ?? Future<void>.delayed)(delay);
+      }
+    }
+  }
+
+  Future<ApiResponse> _requestOnce(
     String method,
     List<String> segments, {
     Map<String, String>? query,

@@ -335,4 +335,59 @@ void main() {
       isA<ApiClient>(),
     );
   });
+  test('GET retries transient gateway failure with fresh DPoP proof', () async {
+    var calls = 0;
+    final proofs = <String?>[];
+    final client = MockClient((r) async {
+      calls++;
+      proofs.add(r.headers['dpop']);
+      if (calls < 3) return http.Response('{}', 502);
+      return http.Response('{"content":[]}', 200);
+    });
+    addTearDown(client.close);
+    final delays = <Duration>[];
+    final retrying = ApiClient(
+      origin: Uri.parse('https://example.test'),
+      client: client,
+      accessToken: () async => 'test-token',
+      requestHeaders: (uri, method) async => {
+        'authorization': 'DPoP test-token',
+        'DPoP': 'proof-$calls',
+      },
+      retrySleeper: (delay) async => delays.add(delay),
+    );
+    final response = await DiscoveryApi(retrying).rooms();
+    expect(response.status, 200);
+    expect(calls, 3);
+    expect(proofs.toSet(), hasLength(3));
+    expect(delays, [const Duration(seconds: 1), const Duration(seconds: 2)]);
+  });
+  test('mutations and auth failures are not retried', () async {
+    var calls = 0;
+    final client = MockClient((r) async {
+      calls++;
+      return http.Response('{}', r.method == 'GET' ? 401 : 503);
+    });
+    addTearDown(client.close);
+    final retrying = ApiClient(
+      origin: Uri.parse('https://example.test'),
+      client: client,
+      accessToken: () async => 'test-token',
+      retrySleeper: (_) async {},
+    );
+    await expectLater(
+      retrying.request('GET', ['users', 'me']),
+      throwsA(isA<ApiFailure>()),
+    );
+    await expectLater(
+      retrying.request(
+        'POST',
+        ['voice-rooms'],
+        body: {},
+        retryTransient: true,
+      ),
+      throwsA(isA<ApiFailure>()),
+    );
+    expect(calls, 2);
+  });
 }

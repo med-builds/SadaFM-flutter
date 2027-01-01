@@ -13,6 +13,7 @@ class DiscoveryApi {
   }) => http.request(
     'GET',
     ['voice-rooms'],
+    retryTransient: true,
     query: {
       ...cursorQuery(size, 100, afterCreatedAt, afterId),
       'targetLanguage': ?language,

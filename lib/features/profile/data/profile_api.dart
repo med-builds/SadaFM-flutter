@@ -10,8 +10,12 @@ class ProfileApi {
         .clamp(-840, 840)
         .toString(),
   };
-  Future<ApiResponse> me() =>
-      http.request('GET', ['users', 'me'], query: _discoveryQuery);
+  Future<ApiResponse> me() => http.request(
+    'GET',
+    ['users', 'me'],
+    query: _discoveryQuery,
+    retryTransient: true,
+  );
   Future<ApiResponse> deleteMe() => http.request('DELETE', ['users', 'me']);
   Future<ApiResponse> create(ProfileCreation draft) => http.request(
     'POST',
