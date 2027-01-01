@@ -380,12 +380,7 @@ void main() {
       throwsA(isA<ApiFailure>()),
     );
     await expectLater(
-      retrying.request(
-        'POST',
-        ['voice-rooms'],
-        body: {},
-        retryTransient: true,
-      ),
+      retrying.request('POST', ['voice-rooms'], body: {}, retryTransient: true),
       throwsA(isA<ApiFailure>()),
     );
     expect(calls, 2);
