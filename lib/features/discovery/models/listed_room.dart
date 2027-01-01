@@ -33,7 +33,7 @@ class RoomSpeakerPreview {
 
   factory RoomSpeakerPreview.fromJson(Map<String, dynamic> data) =>
       RoomSpeakerPreview(
-        data['userId'] as String,
+        data['id'] as String,
         data['displayName'] as String?,
         data['avatarUrl'] as String?,
       );

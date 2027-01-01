@@ -46,7 +46,7 @@ Map<String, dynamic> _room(
   'speakers': ['host'],
   'participantCount': 1,
   'handRaiseCount': 0,
-  'host': {'userId': 'host', 'displayName': 'Host', 'avatarUrl': null},
+  'host': {'id': 'host', 'displayName': 'Host', 'avatarUrl': null},
 };
 
 Map<String, dynamic> _page(
@@ -65,10 +65,14 @@ Map<String, dynamic> _page(
   'hasNext': hasNext,
 };
 
+// One initial request plus four bounded automatic retries.
+const _exhaustedReadAttempts = 5;
+
 ApiClient _api(http.Client client) => ApiClient(
   origin: Uri.https('rooms.test'),
   client: client,
   accessToken: () async => 'token',
+  retrySleeper: (_) async {},
 );
 
 Widget _app(
@@ -607,7 +611,9 @@ void main() {
           );
         }
         pageAttempts++;
-        if (pageAttempts == 1) return http.Response('', 503);
+        if (pageAttempts <= _exhaustedReadAttempts) {
+          return http.Response('', 503);
+        }
         return http.Response(jsonEncode(_page([_room('room-12')])), 200);
       }),
     );
@@ -628,7 +634,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(requests, hasLength(2));
+    expect(requests, hasLength(1 + _exhaustedReadAttempts));
     expect(find.text('Room 11'), findsOneWidget);
     expect(
       find.text('Couldn’t complete that request. Try again.'),
@@ -644,8 +650,11 @@ void main() {
     await tester.tap(retry.hitTestable());
     await tester.pumpAndSettle();
 
-    expect(requests, hasLength(3));
-    expect(requests.last.url.queryParameters['afterId'], 'room-11');
+    expect(requests, hasLength(2 + _exhaustedReadAttempts));
+    expect(
+      requests.skip(1).map((request) => request.url.queryParameters['afterId']),
+      everyElement('room-11'),
+    );
     expect(find.text('Room 11'), findsOneWidget);
     expect(find.text('room-12'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -819,6 +828,89 @@ void main() {
       expect(requests.single.headers['authorization'], 'Bearer token');
     },
   );
+
+  test(
+    'expanded room profiles match the live service REST and SSE contract',
+    () {
+      // RoomSpeakerSummary has id (unlike the participant snapshot's userId).
+      final room = {
+        ..._room('room', title: 'Conversation'),
+        'speakerProfiles': [
+          {
+            'id': 'host',
+            'username': 'host',
+            'displayName': 'Host',
+            'avatarUrl': null,
+            'countryCode': 'MA',
+            'nativeLanguage': 'ar',
+          },
+          {
+            'id': 'guest',
+            'displayName': null,
+            'avatarUrl': '/avatars/preset-1.svg',
+          },
+        ],
+      };
+      final page = RoomDirectoryPage.fromJson(_page([room]));
+      expect(page.rooms.single.speakerProfiles.map((speaker) => speaker.id), [
+        'host',
+        'guest',
+      ]);
+      expect(
+        page.rooms.single.speakerProfiles.last.avatarUrl,
+        '/avatars/preset-1.svg',
+      );
+
+      final directory = RoomDirectory();
+      final snapshot = directory.apply({
+        'type': 'SNAPSHOT',
+        'rooms': [room],
+      })!;
+      expect(snapshot.rooms.single.speakerProfiles.first.id, 'host');
+      final updated = directory.apply({
+        'type': 'ROOM_UPDATED',
+        'room': {
+          ...room,
+          'speakerProfiles': [
+            {'id': 'guest', 'displayName': 'Guest', 'avatarUrl': null},
+          ],
+        },
+      })!;
+      expect(updated.rooms.single.speakerProfiles.single.name, 'Guest');
+    },
+  );
+
+  testWidgets('expanded live room renders with real backend profile keys', (
+    tester,
+  ) async {
+    final room = {
+      ..._room('room', title: 'Live conversation'),
+      'speakerProfiles': [
+        {'id': 'host', 'displayName': 'Host', 'avatarUrl': null},
+      ],
+    };
+    final api = _api(
+      MockClient((_) async => http.Response(jsonEncode(_page([room])), 200)),
+    );
+    addTearDown(api.client.close);
+    final directory = RoomDirectory();
+    await tester.pumpWidget(
+      _app(
+        api,
+        directory.apply({
+          'type': 'SNAPSHOT',
+          'rooms': [room],
+        })!,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Live conversation'), findsWidgets);
+    expect(
+      find.text('Couldn’t complete that request. Try again.'),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   test('cursor pages preserve a server cursor beyond filtered rows', () {
     final page = RoomDirectoryPage.fromJson({
@@ -1432,7 +1524,9 @@ void main() {
     final api = _api(
       MockClient((_) async {
         attempts++;
-        if (attempts == 1) return http.Response('', 503);
+        if (attempts <= _exhaustedReadAttempts) {
+          return http.Response('', 503);
+        }
         return http.Response(
           jsonEncode(_page([_room('room-1', title: 'Available again')])),
           200,
@@ -1443,6 +1537,7 @@ void main() {
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
     await tester.pumpAndSettle();
 
+    expect(attempts, _exhaustedReadAttempts);
     expect(
       find.text('Couldn’t complete that request. Try again.'),
       findsOneWidget,
@@ -1450,7 +1545,7 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
 
-    expect(attempts, 2);
+    expect(attempts, _exhaustedReadAttempts + 1);
     expect(find.text('Available again'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1468,7 +1563,9 @@ void main() {
             200,
           );
         }
-        if (attempts == 2) return http.Response('', 503);
+        if (attempts <= 1 + _exhaustedReadAttempts) {
+          return http.Response('', 503);
+        }
         return http.Response(
           jsonEncode(_page([_room('fresh-room', title: 'Fresh room')])),
           200,
@@ -1488,7 +1585,7 @@ void main() {
     await tester.drag(scrollable, const Offset(0, 360));
     await tester.pumpAndSettle();
 
-    expect(attempts, 2);
+    expect(attempts, 1 + _exhaustedReadAttempts);
     expect(find.text('Recent room'), findsOneWidget);
     expect(
       find.text('Couldn’t complete that request. Try again.'),
@@ -1497,7 +1594,7 @@ void main() {
     await tester.tap(find.text('Try again').last);
     await tester.pumpAndSettle();
 
-    expect(attempts, 3);
+    expect(attempts, 2 + _exhaustedReadAttempts);
     expect(find.text('Recent room'), findsNothing);
     expect(find.text('Fresh room'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -1663,7 +1760,9 @@ void main() {
     final api = _api(
       MockClient((_) async {
         requests++;
-        if (requests == 2) return http.Response('', 503);
+        if (requests > 1 && requests <= 1 + _exhaustedReadAttempts) {
+          return http.Response('', 503);
+        }
         return http.Response(
           jsonEncode(
             _page([_room('rest-room', title: 'Older room', language: 'fr')]),
@@ -1691,7 +1790,7 @@ void main() {
     await tester.pumpAndSettle();
     stream.add(snapshot());
     await tester.pumpAndSettle();
-    expect(requests, 2);
+    expect(requests, 1 + _exhaustedReadAttempts);
     final rest = find.byKey(const ValueKey('live-discovery-room-rest-room'));
     expect(tester.widget<RoomDiscoveryCard>(rest).availabilityUnknown, isTrue);
     await tester.ensureVisible(rest);
@@ -1703,7 +1802,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     stream.add(snapshot());
     await tester.pumpAndSettle();
-    expect(requests, 3);
+    expect(requests, 2 + _exhaustedReadAttempts);
     expect(tester.widget<RoomDiscoveryCard>(rest).availabilityUnknown, isFalse);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
