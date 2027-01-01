@@ -16,6 +16,7 @@ import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_bluetooth_permission.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
 import 'package:sadafm_mobile/features/rooms/models/room_live_activity.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_text_constraints.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/room_live_activity_provider.dart';
 import 'package:sadafm_mobile/features/settings/presentation/providers/account_preferences.dart';
 
@@ -590,6 +591,11 @@ class LiveVoice extends ChangeNotifier {
     required int maxStageSeats,
   }) async {
     if (_closed || busy || roomId != null) return null;
+    title = title.trim();
+    topic = topic.trim();
+    if (!validRoomDetails(title, topic)) {
+      throw ArgumentError('Invalid room details');
+    }
     busy = true;
     error = null;
     _resetInvitationClock();
@@ -1810,6 +1816,11 @@ class LiveVoice extends ChangeNotifier {
         !fresh ||
         currentRoom?.role != 'HOST') {
       throw const ApiFailure(403);
+    }
+    title = title.trim();
+    topic = topic.trim();
+    if (!validRoomDetails(title, topic)) {
+      throw ArgumentError('Invalid room details');
     }
     busy = true;
     error = null;

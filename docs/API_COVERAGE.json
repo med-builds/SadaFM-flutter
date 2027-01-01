@@ -336,9 +336,9 @@
     "feature": "discovery",
     "method": "POST",
     "path": "/api/v1/voice-rooms",
-    "requirement": "Create/reconcile caller single active room; 201 session",
+    "requirement": "Create/reconcile active room; visible title max 80 UTF-16; optional topic max 255; 201",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/rooms/presentation/providers/live_voice_provider.dart; harness/build-log.md"
+    "evidence": "lib/features/rooms/presentation/providers/live_voice_provider.dart; harness/build-log.md; test/room_text_constraints_test.dart"
   },
   {
     "service": "live",
@@ -363,9 +363,9 @@
     "feature": "discovery",
     "method": "PATCH",
     "path": "/api/v1/voice-rooms/{roomId}",
-    "requirement": "Host title/topic/stage-seat update",
+    "requirement": "Host title/topic/stage-seat update; same text limits as creation",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/rooms/data/room_api.dart; lib/features/rooms/presentation/providers/live_voice_provider.dart; lib/features/rooms/presentation/screens/live_room_screen.dart; lib/features/rooms/presentation/widgets/room_host_settings_sheet.dart; test/room_host_settings_test.dart; harness/build-log.md"
+    "evidence": "lib/features/rooms/data/room_api.dart; lib/features/rooms/presentation/providers/live_voice_provider.dart; lib/features/rooms/presentation/screens/live_room_screen.dart; lib/features/rooms/presentation/widgets/room_host_settings_sheet.dart; test/room_host_settings_test.dart; harness/build-log.md; test/room_text_constraints_test.dart"
   },
   {
     "service": "live",
@@ -695,9 +695,9 @@
     "feature": "room_chat",
     "method": "POST",
     "path": "/api/v1/voice-rooms/{roomId}/comments",
-    "requirement": "Joined unmuted; TEXT/CORRECTION/GIF; content max 500, mentions max 10; 201",
+    "requirement": "Joined unmuted; TEXT/CORRECTION/GIF; visible content and correction max 500; tip max 200; mentions max 10; 201",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/rooms/presentation/widgets/live_conversation.dart; harness/build-log.md"
+    "evidence": "lib/features/rooms/presentation/widgets/live_conversation.dart; harness/build-log.md; test/room_text_constraints_test.dart"
   },
   {
     "service": "live",

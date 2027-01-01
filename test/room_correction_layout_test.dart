@@ -6,6 +6,75 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_correctio
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
 
 void main() {
+  testWidgets('correction and tip use server limits and valid composed text', (
+    tester,
+  ) async {
+    RoomCorrectionDraft? submitted;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: SadaTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                isScrollControlled: true,
+                builder: (_) => RoomCorrectionComposer(
+                  original: 'I am agree.',
+                  canSubmit: true,
+                  onSubmit: (draft) async {
+                    submitted = draft;
+                    return true;
+                  },
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    final text = find.byKey(const ValueKey('room-correction-text'));
+    final send = find.byType(FilledButton);
+    await tester.enterText(text, '\u3164\u200B');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    await tester.enterText(text, '😀' * 251);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(text).controller!.text, '😀' * 250);
+    expect(find.text('500/500'), findsOneWidget);
+    await tester.enterText(text, 'I agree.');
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'I agree.',
+        selection: TextSelection.collapsed(offset: 8),
+        composing: TextRange(start: 0, end: 8),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    await tester.enterText(text, 'I agree.');
+    await tester.tap(find.byKey(const ValueKey('room-correction-add-tip')));
+    await tester.pumpAndSettle();
+    final tip = find.byKey(const ValueKey('room-correction-tip'));
+    await tester.enterText(tip, '\u2800\u200B');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    await tester.enterText(tip, '😀' * 101);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(tip).controller!.text, '😀' * 100);
+    expect(find.text('200/200'), findsOneWidget);
+    await tester.ensureVisible(send);
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(submitted?.corrected, 'I agree.');
+    expect(submitted?.explanation, '😀' * 100);
+  });
+
   testWidgets('tap outside hides the keyboard without closing the correction', (
     tester,
   ) async {

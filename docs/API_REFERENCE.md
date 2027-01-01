@@ -60,10 +60,10 @@ The mobile language manager uses complete profile language data, rechecks a pend
 ## Discovery
 | Method | Path | Contract |
 |---|---|---|
-| POST | `/api/v1/voice-rooms` | Create/reconcile caller single active room; 201 session |
+| POST | `/api/v1/voice-rooms` | Create/reconcile caller single active room; visible title max 80 UTF-16 units, optional visible or empty topic max 255; 201 session |
 | GET | `/api/v1/voice-rooms` | targetLanguage, size 1–100 default 20, paired cursor, expand=speakers |
 | GET | `/api/v1/voice-rooms/{roomId}` | Active metadata; optional speakers |
-| PATCH | `/api/v1/voice-rooms/{roomId}` | Host title/topic/stage-seat update |
+| PATCH | `/api/v1/voice-rooms/{roomId}` | Host title/topic/stage-seat update; same title/topic limits as creation |
 | DELETE | `/api/v1/voice-rooms/{roomId}` | Host closes; 204 before asynchronous cleanup |
 | POST | `/api/v1/voice-rooms/{roomId}/transfer-host` | Host transfers to an active participant with `{"toUserId":"<participantId>"}`; 204 |
 | POST | `/api/v1/voice-rooms/{roomId}/keepalive` | Host resets solo idle countdown |
@@ -112,7 +112,7 @@ The mobile language manager uses complete profile language data, rechecks a pend
 | Method | Path | Contract |
 |---|---|---|
 | GET | `/api/v1/voice-rooms/{roomId}/comments` | Joined; last 50, pinned topic, reaction and mute state |
-| POST | `/api/v1/voice-rooms/{roomId}/comments` | Joined unmuted; TEXT/CORRECTION/GIF; content max 500, mentions max 10; 201 |
+| POST | `/api/v1/voice-rooms/{roomId}/comments` | Joined unmuted; TEXT/CORRECTION/GIF; visible content max 500 UTF-16 units; corrections require visible correctedContent max 500; optional tip max 200; mentions max 10; server sanitizes and normalizes; 201 |
 | PUT | `/api/v1/voice-rooms/{roomId}/comments/{commentId}/reaction` | Joined unmuted; one reaction per caller |
 | DELETE | `/api/v1/voice-rooms/{roomId}/comments/{commentId}/reaction` | Joined unmuted; one reaction per caller |
 | DELETE | `/api/v1/voice-rooms/{roomId}/comments/{commentId}` | Host/mod; moderator cannot delete host comment |

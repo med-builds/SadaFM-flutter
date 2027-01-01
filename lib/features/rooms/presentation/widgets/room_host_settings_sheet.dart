@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_text_constraints.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_session_sheet.dart';
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,7 +52,12 @@ class _RoomHostSettingsSheetState extends State<RoomHostSettingsSheet> {
   }
 
   Future<void> _save() async {
-    if (_busy || !_formKey.currentState!.validate()) return;
+    if (_busy ||
+        !_formKey.currentState!.validate() ||
+        !_title.value.composing.isCollapsed ||
+        !_topic.value.composing.isCollapsed) {
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -71,14 +79,14 @@ class _RoomHostSettingsSheetState extends State<RoomHostSettingsSheet> {
     }
   }
 
-  Widget? _nearLimitCounter(
-    BuildContext context, {
-    required int currentLength,
-    required int? maxLength,
-    required bool isFocused,
-  }) => maxLength == null || currentLength < maxLength - 16
-      ? const SizedBox.shrink()
-      : Text('$currentLength/$maxLength', style: context.text.labelSmall);
+  String? _validate(String? value, int limit, {bool optional = false}) {
+    final text = (value ?? '').trim();
+    if (text.length > limit) return context.l.roomTextTooLong;
+    if (validRoomText(text, limit, allowEmpty: optional)) return null;
+    return optional
+        ? context.l.roomTextOptionalVisible
+        : context.l.roomTitleRequired;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -121,23 +129,29 @@ class _RoomHostSettingsSheetState extends State<RoomHostSettingsSheet> {
               const SizedBox(height: Space.md),
               TextFormField(
                 key: const ValueKey('room-settings-title'),
+                autovalidateMode: AutovalidateMode.onUserInteractionIfError,
                 controller: _title,
                 enabled: !_busy,
-                maxLength: 80,
-                buildCounter: _nearLimitCounter,
+                maxLength: roomTitleLimit,
+                maxLengthEnforcement: MaxLengthEnforcement.none,
+                inputFormatters: const [Utf16LengthFormatter(roomTitleLimit)],
+                buildCounter: utf16Counter(_title, roomTitleLimit),
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(labelText: context.l.roomTitle),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? context.l.roomTitleRequired
-                    : null,
+                validator: (value) => _validate(value, roomTitleLimit),
               ),
               const SizedBox(height: Space.md),
               TextFormField(
                 key: const ValueKey('room-settings-topic'),
+                autovalidateMode: AutovalidateMode.onUserInteractionIfError,
                 controller: _topic,
                 enabled: !_busy,
-                maxLength: 255,
-                buildCounter: _nearLimitCounter,
+                maxLength: roomTopicLimit,
+                maxLengthEnforcement: MaxLengthEnforcement.none,
+                inputFormatters: const [Utf16LengthFormatter(roomTopicLimit)],
+                buildCounter: utf16Counter(_topic, roomTopicLimit),
+                validator: (value) =>
+                    _validate(value, roomTopicLimit, optional: true),
                 minLines: 1,
                 maxLines: 3,
                 textCapitalization: TextCapitalization.sentences,

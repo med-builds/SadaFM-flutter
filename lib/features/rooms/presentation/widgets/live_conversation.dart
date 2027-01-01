@@ -1,3 +1,4 @@
+import 'package:sadafm_mobile/features/rooms/models/room_text_constraints.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_audience_sheet.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_mention_controller.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_mention_bar.dart';
@@ -388,7 +389,10 @@ class _RoomCommentComposerState extends State<RoomCommentComposer> {
   Future<void> _sendText() async {
     final draft = _controller.text;
     final value = draft.trim();
-    if (value.isEmpty || value.length > roomCommentLimit) return;
+    if (!_controller.value.composing.isCollapsed ||
+        !validRoomText(value, roomCommentLimit)) {
+      return;
+    }
     final roomId = widget.room.room.id;
     final voice = widget.voice;
     if (voice.roomId != roomId || voice.joined?.chatMuted != false) return;

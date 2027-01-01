@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_text_constraints.dart';
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
@@ -42,9 +45,34 @@ class _RoomCorrectionComposerState extends State<RoomCorrectionComposer> {
 
   String get _draft => _corrected.text.trim();
 
-  bool get _hasChange => _draft.isNotEmpty && _draft != widget.original.trim();
+  bool get _hasChange =>
+      validRoomText(_draft, roomCommentLimit) &&
+      _draft != widget.original.trim();
+  bool get _validTip => validRoomText(
+    _explanation.text,
+    roomCorrectionTipLimit,
+    allowEmpty: true,
+  );
 
-  bool get _canSend => _hasChange && widget.canSubmit && !_submitting;
+  bool get _canSend =>
+      _hasChange &&
+      _validTip &&
+      validRoomText(widget.original, roomCommentLimit) &&
+      _corrected.value.composing.isCollapsed &&
+      _explanation.value.composing.isCollapsed &&
+      widget.canSubmit &&
+      !_submitting;
+
+  @override
+  void initState() {
+    super.initState();
+    _corrected.addListener(_editorChanged);
+    _explanation.addListener(_editorChanged);
+  }
+
+  void _editorChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void dispose() {
@@ -141,8 +169,12 @@ class _RoomCorrectionComposerState extends State<RoomCorrectionComposer> {
                   controller: _corrected,
                   autofocus: true,
                   readOnly: _submitting,
-                  maxLength: 500,
-                  buildCounter: _nearLimitCounter,
+                  maxLength: roomCommentLimit,
+                  maxLengthEnforcement: MaxLengthEnforcement.none,
+                  inputFormatters: const [
+                    Utf16LengthFormatter(roomCommentLimit),
+                  ],
+                  buildCounter: utf16Counter(_corrected, roomCommentLimit),
                   minLines: 1,
                   maxLines: 4,
                   style: context.text.bodyMedium?.copyWith(
@@ -154,6 +186,13 @@ class _RoomCorrectionComposerState extends State<RoomCorrectionComposer> {
                   onChanged: (_) => setState(() => _failed = false),
                   decoration: InputDecoration(
                     labelText: context.l.correctedSentence,
+                    errorText:
+                        _draft.isEmpty ||
+                            validRoomText(_draft, roomCommentLimit)
+                        ? null
+                        : _draft.length > roomCommentLimit
+                        ? context.l.roomTextTooLong
+                        : context.l.profileVisibleText,
                     floatingLabelStyle: TextStyle(color: palette.ink),
                     filled: true,
                     fillColor: palette.container,
@@ -174,8 +213,15 @@ class _RoomCorrectionComposerState extends State<RoomCorrectionComposer> {
                     controller: _explanation,
                     focusNode: _tipFocus,
                     readOnly: _submitting,
-                    maxLength: 200,
-                    buildCounter: _nearLimitCounter,
+                    maxLength: roomCorrectionTipLimit,
+                    maxLengthEnforcement: MaxLengthEnforcement.none,
+                    inputFormatters: const [
+                      Utf16LengthFormatter(roomCorrectionTipLimit),
+                    ],
+                    buildCounter: utf16Counter(
+                      _explanation,
+                      roomCorrectionTipLimit,
+                    ),
                     minLines: 1,
                     maxLines: 2,
                     textCapitalization: TextCapitalization.sentences,
@@ -183,6 +229,12 @@ class _RoomCorrectionComposerState extends State<RoomCorrectionComposer> {
                     onChanged: (_) => setState(() => _failed = false),
                     decoration: InputDecoration(
                       labelText: context.l.correctionExplanation,
+                      errorText: _validTip
+                          ? null
+                          : _explanation.text.trim().length >
+                                roomCorrectionTipLimit
+                          ? context.l.roomTextTooLong
+                          : context.l.roomTextOptionalVisible,
                     ),
                   )
                 else
@@ -256,15 +308,6 @@ class _RoomCorrectionComposerState extends State<RoomCorrectionComposer> {
     );
     return RoomKeyboardOutsideTap(enabled: keyboard, child: sheet);
   }
-
-  Widget? _nearLimitCounter(
-    BuildContext context, {
-    required int currentLength,
-    required bool isFocused,
-    required int? maxLength,
-  }) => maxLength != null && currentLength >= maxLength - 30
-      ? Text('$currentLength/$maxLength')
-      : null;
 
   TextDirection? _direction(String text) => text.isEmpty
       ? null

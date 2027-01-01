@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/rooms/models/room_text_constraints.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,8 +82,6 @@ class CreateRoomSheet extends ConsumerStatefulWidget {
 }
 
 class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
-  static const _maximumTitleLength = 80;
-
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _title;
   late String _selectedTopic;
@@ -100,7 +100,7 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     super.initState();
     _title = TextEditingController(text: widget.initialTitle ?? '');
     final initial = widget.initialTopic?.trim();
-    _selectedTopic = (initial != null && initial.isNotEmpty)
+    _selectedTopic = (initial != null && validRoomText(initial, roomTopicLimit))
         ? initial
         : defaultRoomTopic;
     _maxStageSeats = _validSeatCount(widget.initialMaxStageSeats)
@@ -210,9 +210,14 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
                 children: [
                   TextFormField(
                     key: const ValueKey('create-room-title'),
+                    autovalidateMode: AutovalidateMode.onUserInteractionIfError,
                     controller: _title,
                     enabled: !isBusy,
-                    maxLength: _maximumTitleLength,
+                    maxLength: roomTitleLimit,
+                    maxLengthEnforcement: MaxLengthEnforcement.none,
+                    inputFormatters: const [
+                      Utf16LengthFormatter(roomTitleLimit),
+                    ],
                     maxLines: 2,
                     minLines: 1,
                     textCapitalization: TextCapitalization.sentences,
@@ -224,7 +229,7 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
                       speakerLanguage,
                     ),
                     validator: _validateTitle,
-                    buildCounter: _titleCounter,
+                    buildCounter: utf16Counter(_title, roomTitleLimit),
                     decoration: InputDecoration(
                       labelText: context.l.roomTopicTitle,
                       hintText: context.l.roomTopicHint,
@@ -669,24 +674,12 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     ],
   );
 
-  Widget? _titleCounter(
-    BuildContext context, {
-    required int currentLength,
-    required bool isFocused,
-    required int? maxLength,
-  }) => currentLength < _maximumTitleLength - 16
-      ? const SizedBox.shrink()
-      : Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: Text(
-            context.l.roomTitleCount(currentLength, _maximumTitleLength),
-            style: context.text.labelSmall,
-          ),
-        );
-
   String? _validateTitle(String? value) {
     final title = value?.trim() ?? '';
-    if (title.isEmpty) return context.l.startRoomTitleRequired;
+    if (title.length > roomTitleLimit) return context.l.roomTextTooLong;
+    if (!validRoomText(title, roomTitleLimit)) {
+      return context.l.startRoomTitleRequired;
+    }
     return null;
   }
 
@@ -787,6 +780,12 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     String speakerLanguage,
   ) async {
     if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
+    final title = _title.text.trim();
+    final topic = _selectedTopic;
+    if (!_title.value.composing.isCollapsed ||
+        !validRoomDetails(title, topic)) {
+      return;
+    }
     FocusScope.of(context).unfocus();
     final voice = ref.read(liveVoiceProvider);
     final activeRoomId = voice.roomId;
@@ -813,8 +812,6 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
         final left = await leaveLiveRoom(context, voice, myId);
         if (!mounted || !left) return;
       }
-      final title = _title.text.trim();
-      final topic = _selectedTopic;
       final id = await voice.create(
         title: title,
         topic: topic,

@@ -68,6 +68,55 @@ class _ConnectedVoice extends LiveVoice {
 }
 
 void main() {
+  testWidgets('settings respect UTF-16 and do not save a blank-looking topic', (
+    tester,
+  ) async {
+    String? savedTopic;
+    String? savedTitle;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: RoomHostSettingsSheet(
+            title: 'Practice',
+            topic: 'Travel',
+            maxStageSeats: 8,
+            onSave: (title, topic, _) async {
+              savedTitle = title;
+              savedTopic = topic;
+            },
+          ),
+        ),
+      ),
+    );
+    final title = find.byKey(const ValueKey('room-settings-title'));
+    final topic = find.byKey(const ValueKey('room-settings-topic'));
+    final save = find.byKey(const ValueKey('room-settings-save'));
+    await tester.enterText(title, '😀' * 41);
+    await tester.enterText(topic, '\u200B\u3164');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(savedTitle, isNull);
+    expect(
+      find.text('Enter visible text or leave this blank.'),
+      findsOneWidget,
+    );
+    expect(find.text('80/80'), findsOneWidget);
+    await tester.enterText(topic, '😀' * 128);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(topic).controller!.text, '😀' * 127);
+    expect(find.text('254/255'), findsOneWidget);
+    expect(find.text('Enter visible text or leave this blank.'), findsNothing);
+    await tester.enterText(topic, '');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(savedTitle, '😀' * 40);
+    expect(savedTopic, '');
+  });
+
   test('room settings and close use authenticated service contracts', () async {
     final requests = <http.Request>[];
     final api = RoomApi(

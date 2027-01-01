@@ -68,6 +68,52 @@ void main() {
     },
   );
   testWidgets(
+    'invisible and composing drafts cannot be sent from either control',
+    (tester) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
+      final sends = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.android),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: RoomCommentInput(
+              fieldKey: const ValueKey('field'),
+              controller: controller,
+              onSend: () => sends.add(controller.text),
+            ),
+          ),
+        ),
+      );
+      final field = find.byKey(const ValueKey('field'));
+      final send = find.byKey(const ValueKey('room-send-comment'));
+      await tester.enterText(field, '\u2800\u200B');
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(send).onPressed, isNull);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(sends, isEmpty);
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'مرحبا',
+          selection: TextSelection.collapsed(offset: 5),
+          composing: TextRange(start: 0, end: 5),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(send).onPressed, isNull);
+      await tester.enterText(field, 'مرحبا 👋');
+      await tester.pumpAndSettle();
+      await tester.tap(send);
+      expect(sends, ['مرحبا 👋']);
+    },
+  );
+
+  testWidgets(
     'French iOS uses localized Cupertino selection and drag dismissal',
     (tester) async {
       final controller = TextEditingController();

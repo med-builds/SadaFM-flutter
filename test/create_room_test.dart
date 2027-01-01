@@ -886,6 +886,32 @@ void main() {
     expect(voice.attempts, 0);
   });
 
+  testWidgets('title uses server UTF-16 limits and rejects invisible text', (
+    tester,
+  ) async {
+    final voice = _Voice();
+    addTearDown(voice.dispose);
+    await tester.pumpWidget(_app(voice));
+    await tester.tap(find.text('Open room form'));
+    await tester.pumpAndSettle();
+    final title = find.byKey(const ValueKey('create-room-title'));
+    await tester.enterText(title, '\u200B\u3164');
+    await tester.ensureVisible(find.text('Open room'));
+    await tester.tap(find.text('Open room'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add a room title.'), findsOneWidget);
+    expect(voice.attempts, 0);
+    await tester.enterText(title, '😀' * 41);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(title).controller!.text, '😀' * 40);
+    expect(find.text('80/80'), findsOneWidget);
+    expect(find.text('Add a room title.'), findsNothing);
+    await tester.ensureVisible(find.text('Open room'));
+    await tester.tap(find.text('Open room'));
+    await tester.pumpAndSettle();
+    expect(voice.calls.single.$1, '😀' * 40);
+  });
+
   testWidgets('failures preserve title, languages, topic and seat choice', (
     tester,
   ) async {
@@ -977,6 +1003,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('result:active-room'), findsOneWidget);
+    expect(voice.attempts, 0);
+  });
+
+  testWidgets('invalid initial title cannot start a room switch', (
+    tester,
+  ) async {
+    final voice = _Voice()..roomId = 'active-room';
+    addTearDown(voice.dispose);
+    await tester.pumpWidget(
+      _app(voice, allowRoomSwitch: true, initialTitle: '😀' * 41),
+    );
+    await tester.tap(find.text('Open room form'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Leave and create'));
+    await tester.pumpAndSettle();
+    expect(find.text('Text is too long.'), findsOneWidget);
+    expect(voice.roomId, 'active-room');
+    expect(voice.departures, 0);
     expect(voice.attempts, 0);
   });
 

@@ -10,7 +10,7 @@ import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_participation_button.dart';
 
-const roomCommentLimit = 500;
+import 'package:sadafm_mobile/features/rooms/models/room_text_constraints.dart';
 
 /// Use the platform convention on the feed, not on reply/GIF/mention controls.
 /// Flutter's on-drag mode responds to a finger drag, not a jump to a comment.
@@ -53,113 +53,106 @@ class RoomCommentInput extends StatelessWidget {
   final String? disabledReason, hint, sendLabel;
   final int limit;
 
+  bool _canSubmit(TextEditingValue draft) =>
+      onSend != null &&
+      disabledReason == null &&
+      !(draft.isComposingRangeValid && !draft.composing.isCollapsed) &&
+      draft.text.length <= limit &&
+      validRoomText(draft.text, limit) &&
+      (isValidDraft?.call(draft.text) ?? true);
+
+  void _submit() {
+    if (_canSubmit(controller.value)) onSend?.call();
+  }
+
   @override
   Widget build(BuildContext context) =>
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: controller,
-        builder: (context, draft, _) => Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: RoomCommentShortcuts(
-                controller: controller,
-                onSend:
-                    disabledReason == null &&
-                        draft.text.length <= limit &&
-                        (isValidDraft?.call(draft.text) ?? true)
-                    ? onSend
-                    : null,
-                compact: compact,
-                child: TextField(
-                  key: fieldKey,
-                  controller: controller,
-                  focusNode: focusNode,
-                  enabled: disabledReason == null,
-                  maxLength: limit,
-                  maxLengthEnforcement: MaxLengthEnforcement.none,
-                  inputFormatters: [Utf16LengthFormatter(limit)],
-                  minLines: 1,
-                  maxLines: compact ? 2 : 3,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.newline,
-                  textAlignVertical: TextAlignVertical.center,
-                  style: context.text.bodyMedium,
-                  onChanged: onChanged,
-                  contextMenuBuilder: sadaTextSelectionMenu,
-                  decoration: InputDecoration(
-                    hintText:
-                        disabledReason ?? hint ?? context.l.roomWriteComment,
-                    hintMaxLines: 1,
-                    fillColor: inDock ? context.colors.surface : null,
-                    enabledBorder: inDock
-                        ? OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(
-                              SadaRadii.extraLarge,
-                            ),
-                            borderSide: BorderSide.none,
-                          )
-                        : null,
-                    focusedBorder: inDock
-                        ? OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(
-                              SadaRadii.extraLarge,
-                            ),
-                            borderSide: BorderSide(
-                              color: context.colors.primary,
-                              width: 2,
-                            ),
-                          )
-                        : null,
-                    constraints: const BoxConstraints(minHeight: Space.xxxxl),
-                    prefixIcon: attachmentAction,
-                    suffixIcon: reactionAction,
-                    suffixIconConstraints: const BoxConstraints(
-                      minWidth: Space.xxxxl,
-                      minHeight: Space.xxxxl,
+        builder: (context, draft, _) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: RoomCommentShortcuts(
+                  onSend: _submit,
+                  compact: compact,
+                  child: TextField(
+                    key: fieldKey,
+                    controller: controller,
+                    focusNode: focusNode,
+                    enabled: disabledReason == null,
+                    maxLength: limit,
+                    maxLengthEnforcement: MaxLengthEnforcement.none,
+                    inputFormatters: [Utf16LengthFormatter(limit)],
+                    buildCounter: utf16Counter(controller, limit),
+                    minLines: 1,
+                    maxLines: compact ? 2 : 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.newline,
+                    textAlignVertical: TextAlignVertical.center,
+                    style: context.text.bodyMedium,
+                    onChanged: onChanged,
+                    contextMenuBuilder: sadaTextSelectionMenu,
+                    decoration: InputDecoration(
+                      hintText:
+                          disabledReason ?? hint ?? context.l.roomWriteComment,
+                      hintMaxLines: 1,
+                      fillColor: inDock ? context.colors.surface : null,
+                      enabledBorder: inDock
+                          ? OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(
+                                SadaRadii.extraLarge,
+                              ),
+                              borderSide: BorderSide.none,
+                            )
+                          : null,
+                      focusedBorder: inDock
+                          ? OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(
+                                SadaRadii.extraLarge,
+                              ),
+                              borderSide: BorderSide(
+                                color: context.colors.primary,
+                                width: 2,
+                              ),
+                            )
+                          : null,
+                      constraints: const BoxConstraints(minHeight: Space.xxxxl),
+                      prefixIcon: attachmentAction,
+                      suffixIcon: reactionAction,
+                      suffixIconConstraints: const BoxConstraints(
+                        minWidth: Space.xxxxl,
+                        minHeight: Space.xxxxl,
+                      ),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: Space.xxxxl,
+                        minHeight: Space.xxxxl,
+                      ),
+                      isDense: true,
+                      contentPadding: inDock
+                          ? EdgeInsetsDirectional.fromSTEB(
+                              attachmentAction == null ? Space.md : Space.sm,
+                              Space.sm,
+                              Space.compact,
+                              Space.sm,
+                            )
+                          : null,
                     ),
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: Space.xxxxl,
-                      minHeight: Space.xxxxl,
-                    ),
-                    counterText: draft.text.length < limit * .9
-                        ? ''
-                        : '${draft.text.length}/$limit',
-                    semanticCounterText: MaterialLocalizations.of(context)
-                        .remainingTextFieldCharacterCount(
-                          (limit - draft.text.length).clamp(0, limit),
-                        ),
-                    counterStyle: draft.text.length > limit
-                        ? TextStyle(color: context.colors.error)
-                        : null,
-                    isDense: true,
-                    contentPadding: inDock
-                        ? EdgeInsetsDirectional.fromSTEB(
-                            attachmentAction == null ? Space.md : Space.sm,
-                            Space.sm,
-                            Space.compact,
-                            Space.sm,
-                          )
-                        : null,
                   ),
                 ),
               ),
-            ),
-            if (showSend && (!inDock || draft.text.trim().isNotEmpty)) ...[
-              const SizedBox(width: Space.xs),
-              RoomCommentSendButton(
-                onSend:
-                    disabledReason != null ||
-                        draft.text.trim().isEmpty ||
-                        draft.text.length > limit ||
-                        !(isValidDraft?.call(draft.text) ?? true)
-                    ? null
-                    : onSend,
-                label: sendLabel,
-              ),
+              if (showSend && (!inDock || draft.text.trim().isNotEmpty)) ...[
+                const SizedBox(width: Space.xs),
+                RoomCommentSendButton(
+                  onSend: _canSubmit(draft) ? _submit : null,
+                  label: sendLabel,
+                ),
+              ],
+              if (showKeyboardDismiss) const RoomHideKeyboardButton(),
             ],
-            if (showKeyboardDismiss) const RoomHideKeyboardButton(),
-          ],
-        ),
+          );
+        },
       );
 }
 
@@ -268,31 +261,24 @@ class RoomCommentSendButton extends StatelessWidget {
 /// submitting partially composed text from an input method.
 class RoomCommentShortcuts extends StatelessWidget {
   const RoomCommentShortcuts({
-    required this.controller,
     required this.onSend,
     required this.child,
     this.compact = false,
     super.key,
   });
 
-  final TextEditingController controller;
   final VoidCallback? onSend;
   final Widget child;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    void send() {
-      final draft = controller.value;
-      final composing =
-          draft.isComposingRangeValid && !draft.composing.isCollapsed;
-      if (!composing && draft.text.trim().isNotEmpty) onSend?.call();
-    }
-
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.enter, control: true): send,
-        const SingleActivator(LogicalKeyboardKey.enter, meta: true): send,
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): () =>
+            onSend?.call(),
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true): () =>
+            onSend?.call(),
         const SingleActivator(LogicalKeyboardKey.escape): dismissRoomKeyboard,
       },
       child: Semantics(
