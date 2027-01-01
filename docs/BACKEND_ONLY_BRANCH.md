@@ -71,3 +71,9 @@ verified until the native registration and real account flow pass.
 ### Room invitation eligibility
 
 Verified against live service `d4b33a1` and user service `273203c`. The invite picker checks the search results in one authenticated `POST /voice-rooms/{roomId}/invite-candidates` request, excludes self, and only offers backend-approved recipients. Previously claimed and privacy-restricted recipients are not offered on fresh search. A typed duplicate response confirms an existing room invite; a typed privacy or ban refusal disables the affected row without exposing the recipient's settings. Other failures remain retryable and never imply delivery. The send operation still revalidates on the server; local tests are not staging evidence.
+
+### Audience pagination and post-mutation snapshots
+
+The live service at `d4b33a1` pages listeners by their mutable Redis presence rank; the cursor is the final returned user ID, and a missing cursor returns an empty terminal page. It does not expose a stable roster revision or global audience search on main. The app preserves loaded pages across comment/activity updates, but invalidates them when the confirmed audience or stage roster changes, when the backend emits presence/profile changes, or on reconnect. In-flight old pages cannot repopulate a new roster; repeated/incomplete cursors offer a first-page reload, without losing the typed filter. Partial search results are labelled as such. Unauthorized page responses hide cached rows and revalidate the room session. This improves consistency without inventing stable server-side pagination; membership can still change between backend page reads.
+
+Room mutations now wait for a read started after the mutation, sharing one trailing snapshot rather than accepting an older in-flight response as confirmation. In particular, a committed Micro-Mic acceptance whose response is lost is reconciled before the action completes. Backend and main branch remain unchanged.

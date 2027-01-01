@@ -205,7 +205,7 @@ void main() {
   late List<Map<String, dynamic>> networkModeRequests;
   Completer<void>? unmuteResponse;
   Completer<void>? snapshotResponse, snapshotStarted;
-  late int snapshotStatus;
+  late int snapshotStatus, snapshotReads;
   setUp(() async {
     media = _Media();
     bluetoothPermission = _BluetoothPermission(
@@ -216,6 +216,7 @@ void main() {
     hostMuted = false;
     rejectMute = false;
     snapshotStatus = 200;
+    snapshotReads = 0;
     snapshotResponse = null;
     snapshotStarted = null;
     role = 'SPEAKER';
@@ -289,6 +290,7 @@ void main() {
         return http.Response('', 204);
       }
       if (r.url.path.endsWith('/snapshot')) {
+        snapshotReads++;
         if (snapshotStatus != 200) return http.Response('', snapshotStatus);
         final response = http.Response(
           jsonEncode({
@@ -819,11 +821,59 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(voice.canRespondToMicroMicInvite(true), isTrue);
     committedInviteResponseLost = true;
-    expect(await voice.respondToMicroMicInvite(true), isTrue);
+    snapshotResponse = Completer<void>();
+    final pending = snapshotResponse!;
+    snapshotStarted = Completer<void>();
+    final oldRead = voice.refresh();
+    await snapshotStarted!.future;
+    final readsBefore = snapshotReads;
+    final acceptance = voice.respondToMicroMicInvite(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.busy, isTrue);
+    expect(voice.joined?.role, 'LISTENER');
+    pending.complete();
+    await oldRead;
+    expect(await acceptance, isTrue);
+    expect(snapshotReads, readsBefore + 1);
     expect(voice.joined?.role, 'SPEAKER');
     expect(voice.microMicInvite, isNull);
     expect(voice.error, isNull);
     expect(voice.micOn, isFalse);
+  });
+
+  test(
+    'concurrent confirmation readers share exactly one trailing snapshot',
+    () async {
+      snapshotResponse = Completer<void>();
+      final pending = snapshotResponse!;
+      snapshotStarted = Completer<void>();
+      final oldRead = voice.refresh();
+      await snapshotStarted!.future;
+      final readsBefore = snapshotReads;
+      role = 'LISTENER';
+      final first = voice.refreshAfterCurrent();
+      final second = voice.refreshAfterCurrent();
+      pending.complete();
+      await Future.wait([oldRead, first, second]);
+      expect(voice.joined?.role, 'LISTENER');
+      expect(snapshotReads, readsBefore + 1);
+    },
+  );
+
+  test('presence and profile events invalidate the audience even at the same count', () async {
+    final revision = voice.audienceRevision;
+    for (final type in ['PRESENCE_CHANGED', 'PARTICIPANT_PROFILE_UPDATED']) {
+      media.events.streamCtrl.add(
+        lk.DataReceivedEvent(
+          participant: null,
+          participantIdentity: '',
+          topic: 'room-events',
+          data: utf8.encode(jsonEncode({'type': type, 'roomId': 'r'})),
+        ),
+      );
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.audienceRevision, revision + 2);
   });
 
   test('a received invitation survives terminal media disconnect until same-room rejoin', () async {

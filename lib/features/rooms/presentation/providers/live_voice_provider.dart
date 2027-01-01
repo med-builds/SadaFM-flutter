@@ -273,6 +273,9 @@ class LiveVoice extends ChangeNotifier {
   int? _lastMicroInviteServerExpiry;
   String? _lastMicroInviteId;
   bool _closed = false, _fetching = false, _refreshAgain = false;
+  Future<void>? _snapshotInFlight;
+  int _audienceRevision = 0;
+  int get audienceRevision => _audienceRevision;
   bool _sendingNetworkMode = false;
   bool busy = false, fresh = false;
   bool audioOutputBusy = false;
@@ -746,6 +749,12 @@ class LiveVoice extends ChangeNotifier {
       case 'ROOM_IDLE_WARNING':
         _handleRoomIdleWarning(payload);
         return;
+      case 'PRESENCE_CHANGED':
+      case 'PARTICIPANT_PROFILE_UPDATED':
+        // Membership can change outside the preview without changing its size.
+        _audienceRevision++;
+        _scheduleRefresh();
+        return;
       case 'HAND_RAISED':
         _handleStageHandRaise(payload);
         _scheduleRefresh();
@@ -967,6 +976,24 @@ class LiveVoice extends ChangeNotifier {
     if (delay != null) _scheduleRefresh(delay);
   }
 
+  /// Wait for a snapshot that started after the caller's request. Ordinary
+  /// realtime refreshes stay debounced, while mutations need a confirmed read.
+  Future<void> refreshAfterCurrent() async {
+    final id = roomId;
+    if (_closed || id == null || !connected) return;
+    final previous = _snapshotInFlight;
+    if (previous != null) {
+      await previous;
+      if (_closed || roomId != id || !connected) return;
+      final newer = _snapshotInFlight;
+      if (newer != null) {
+        await newer;
+        return;
+      }
+    }
+    await refresh();
+  }
+
   Future<void> refresh() async {
     final id = roomId, media = _media;
     if (_closed || id == null || !connected) return;
@@ -976,6 +1003,8 @@ class LiveVoice extends ChangeNotifier {
     }
     _timer?.cancel();
     _fetching = true;
+    final completion = Completer<void>();
+    _snapshotInFlight = completion.future;
     final epoch = _snapshotEpoch;
     bool isCurrent() =>
         !_closed &&
@@ -1069,11 +1098,13 @@ class LiveVoice extends ChangeNotifier {
       }
     } finally {
       _fetching = false;
+      _snapshotInFlight = null;
       notifyListeners();
       if (_refreshAgain) {
         _refreshAgain = false;
         _scheduleRefresh();
       }
+      completion.complete();
     }
   }
 
@@ -1487,11 +1518,14 @@ class LiveVoice extends ChangeNotifier {
     notifyListeners();
     try {
       await action(id);
-      await refresh();
-      return true;
+      if (_closed || roomId != id) return false;
+      await refreshAfterCurrent();
+      return !_closed && roomId == id;
     } catch (e) {
-      await refresh();
-      error = e;
+      if (!_closed && roomId == id) {
+        await refreshAfterCurrent();
+        if (!_closed && roomId == id) error = e;
+      }
       return false;
     } finally {
       busy = false;
@@ -1622,7 +1656,7 @@ class LiveVoice extends ChangeNotifier {
         topic: topic,
         maxStageSeats: maxStageSeats,
       );
-      await refresh();
+      if (roomId == id) await refreshAfterCurrent();
     } catch (e) {
       error = e;
       rethrow;
@@ -1790,10 +1824,11 @@ class LiveVoice extends ChangeNotifier {
           return false;
         }
       }
-      await refresh();
-      return true;
+      if (_closed || roomId != id) return false;
+      await refreshAfterCurrent();
+      return !_closed && roomId == id;
     } catch (e) {
-      error = e;
+      if (!_closed && roomId == id) error = e;
       return false;
     } finally {
       busy = false;
@@ -1823,15 +1858,16 @@ class LiveVoice extends ChangeNotifier {
         await api.kickParticipant(id, target);
       } catch (mutationError) {
         if (await _participantRemainsAfterKickError(id, target)) {
-          await refresh();
-          error = mutationError;
+          if (roomId == id) await refreshAfterCurrent();
+          if (roomId == id) error = mutationError;
           return false;
         }
       }
-      await refresh();
-      return true;
+      if (_closed || roomId != id) return false;
+      await refreshAfterCurrent();
+      return !_closed && roomId == id;
     } catch (e) {
-      error = e;
+      if (!_closed && roomId == id) error = e;
       return false;
     } finally {
       busy = false;
@@ -1840,8 +1876,9 @@ class LiveVoice extends ChangeNotifier {
   }
 
   Future<bool> _hostTransferWasApplied(String id, String targetUserId) async {
-    await refresh();
+    if (roomId == id) await refreshAfterCurrent();
     return roomId == id &&
+        fresh &&
         joined?.hostId == targetUserId &&
         joined?.role != 'HOST';
   }

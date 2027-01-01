@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -222,6 +223,14 @@ void main() {
 
       expect(pageAttempts, 2);
       expect(find.text('Listener 21'), findsOneWidget);
+      await voice.refresh();
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Listener 21'),
+        findsOneWidget,
+        reason: 'routine snapshots preserve the loaded page chain',
+      );
+      expect(pageAttempts, 2);
       expect(
         find.text("Couldn't load the listener list. Try again."),
         findsNothing,
@@ -592,4 +601,231 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+  testWidgets(
+    'a vanished audience cursor offers recovery from the first page',
+    (tester) async {
+      final listeners = List.generate(21, (i) => 'listener-${i + 1}');
+      final cursors = <String?>[];
+      final voice = _ConnectedVoice(
+        RoomApi(
+          ApiClient(
+            origin: Uri.https('rooms.test'),
+            client: MockClient((request) async {
+              if (request.url.path.endsWith('/snapshot')) {
+                return http.Response(
+                  jsonEncode(
+                    _snapshot(
+                      listeners: listeners,
+                      hasMore: true,
+                      nextCursor: 'listener-20',
+                    ),
+                  ),
+                  200,
+                );
+              }
+              final cursor = request.url.queryParameters['cursor'];
+              cursors.add(cursor);
+              return http.Response(
+                jsonEncode({
+                  'audiencePreview': cursor == null
+                      ? [
+                          _speaker('listener-21', 'Listener 21'),
+                          for (var i = 1; i <= 19; i++)
+                            _speaker('listener-$i', 'Listener $i'),
+                        ]
+                      : [],
+                  'hasMoreAudience': cursor == null,
+                  'nextCursor': cursor == null ? 'listener-19' : null,
+                }),
+                200,
+              );
+            }),
+            accessToken: () async => 'token',
+          ),
+        ),
+      )..roomId = 'room-1';
+      addTearDown(voice.dispose);
+      await voice.refresh();
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: RoomAudienceSheet(
+              voice: voice,
+              room: voice.joined!,
+              currentUserId: 'host',
+              imageOrigin: null,
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextFormField), 'Listener 21');
+      await tester.pumpAndSettle();
+      expect(find.text('No matches in loaded listeners'), findsOneWidget);
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Refresh listeners'), findsOneWidget);
+      expect(find.text('No matching room participants'), findsNothing);
+      await tester.tap(find.text('Refresh listeners'));
+      await tester.pumpAndSettle();
+      expect(cursors, ['listener-20', null]);
+      expect(find.text('Listener 21'), findsWidgets);
+      expect(find.text('Load more'), findsOneWidget);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        'Listener 21',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('older audience pages cannot reinsert departed listeners', (
+    tester,
+  ) async {
+    var listeners = List.generate(22, (i) => 'listener-${i + 1}');
+    final pending = Completer<http.Response>();
+    final cursors = <String?>[];
+    final voice = _ConnectedVoice(
+      RoomApi(
+        ApiClient(
+          origin: Uri.https('rooms.test'),
+          client: MockClient((request) async {
+            if (request.url.path.endsWith('/snapshot')) {
+              return http.Response(
+                jsonEncode(
+                  _snapshot(
+                    listeners: listeners,
+                    hasMore: true,
+                    nextCursor: listeners[19],
+                  ),
+                ),
+                200,
+              );
+            }
+            cursors.add(request.url.queryParameters['cursor']);
+            if (cursors.length == 1) return pending.future;
+            return http.Response(
+              jsonEncode({
+                'audiencePreview': [_speaker('listener-22', 'Listener 22')],
+                'hasMoreAudience': false,
+                'nextCursor': null,
+              }),
+              200,
+            );
+          }),
+          accessToken: () async => 'token',
+        ),
+      ),
+    )..roomId = 'room-1';
+    addTearDown(voice.dispose);
+    await voice.refresh();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: RoomAudienceSheet(
+            voice: voice,
+            room: voice.joined!,
+            currentUserId: 'host',
+            imageOrigin: null,
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextFormField), 'Listener 21');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Load more'));
+    await tester.pump();
+    // Membership changes during the pending request, invalidating its cursor.
+    listeners =
+        listeners
+            .where((id) => id != 'listener-1' && id != 'listener-21')
+            .toList()
+          ..add('listener-23')
+          ..add('listener-24');
+    await voice.refresh();
+    pending.complete(
+      http.Response(
+        jsonEncode({
+          'audiencePreview': [_speaker('listener-21', 'Listener 21')],
+          'hasMoreAudience': false,
+          'nextCursor': null,
+        }),
+        200,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('room-audience-member-listener-21')),
+      findsNothing,
+    );
+    expect(find.text('Load more'), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+      'Listener 21',
+    );
+    expect(cursors, ['listener-20']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'revoked audience access hides previous rows and rechecks the room',
+    (tester) async {
+      var revoked = false;
+      var snapshotReads = 0;
+      final voice = _ConnectedVoice(
+        RoomApi(
+          ApiClient(
+            origin: Uri.https('rooms.test'),
+            client: MockClient((request) async {
+              if (request.url.path.endsWith('/snapshot')) {
+                snapshotReads++;
+                if (revoked) return http.Response('', 403);
+                return http.Response(
+                  jsonEncode(
+                    _snapshot(hasMore: true, nextCursor: 'listener-1'),
+                  ),
+                  200,
+                );
+              }
+              revoked = true;
+              return http.Response('', 403);
+            }),
+            accessToken: () async => 'token',
+          ),
+        ),
+      )..roomId = 'room-1';
+      addTearDown(voice.dispose);
+      await voice.refresh();
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: RoomAudienceSheet(
+              voice: voice,
+              room: voice.joined!,
+              currentUserId: 'host',
+              imageOrigin: null,
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('room-audience-member-listener-1')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Load more'));
+      await tester.pumpAndSettle();
+      expect(snapshotReads, 2);
+      expect(voice.roomId, isNull);
+      expect(
+        find.byKey(const ValueKey('room-audience-member-listener-1')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
