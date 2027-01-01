@@ -32,11 +32,14 @@ class ProfileApi {
     if (details != null) ...details.toJson(),
   });
 
-  Future<ApiResponse> patch(Map<String, dynamic> fields) => http.request(
+  Future<ApiResponse> patch(
+    Map<String, dynamic> fields, {
+    String? expectedRevision,
+  }) => http.request(
     'PATCH',
     ['users', 'me'],
     query: _discoveryQuery,
-    body: fields,
+    body: {...fields, 'expectedRevision': ?expectedRevision},
   );
 
   Future<ApiResponse> uploadAvatar(List<int> bytes, String contentType) =>
@@ -49,6 +52,8 @@ class ProfileApi {
   Future<ApiResponse> addLearning(
     String code, {
     String proficiencyLevel = 'BEGINNER',
+    bool conditional = false,
+    String? expectedLevel,
   }) => http.request(
     'POST',
     ['users', 'me', 'languages'],
@@ -56,10 +61,25 @@ class ProfileApi {
       'languageCode': code,
       'languageType': 'LEARNING',
       'proficiencyLevel': proficiencyLevel,
+      if (conditional)
+        'expectedRole': expectedLevel == null ? 'ABSENT' : 'LEARNING',
+      if (conditional) 'expectedLevel': ?expectedLevel,
     },
   );
-  Future<ApiResponse> removeLearning(String code) =>
-      http.request('DELETE', ['users', 'me', 'languages', code]);
+  Future<ApiResponse> removeLearning(
+    String code, {
+    bool conditional = false,
+    String? expectedLevel,
+  }) => http.request(
+    'DELETE',
+    ['users', 'me', 'languages', code],
+    query: conditional
+        ? {
+            'expectedRole': expectedLevel == null ? 'ABSENT' : 'LEARNING',
+            'expectedLevel': ?expectedLevel,
+          }
+        : null,
+  );
   Future<ApiResponse> profile(String id) =>
       http.request('GET', ['users', id], query: {'expand': 'socialStats'});
   Future<ApiResponse> usernameAvailable(String username) {

@@ -23,6 +23,10 @@ class _Server {
   List<String> native = ['ar'];
   final requests = <String>[];
   bool loseResponse = false;
+  bool conditional = false;
+  bool conflict = false;
+  final writes = <Map<String, dynamic>>[];
+  final deleteQueries = <Map<String, String>>[];
   bool wrongIdentity = false;
   bool failReadAfterWrite = false;
   late final MockClient client = MockClient((request) async {
@@ -40,13 +44,25 @@ class _Server {
           'nativeLanguage': 'ar',
           'nativeLanguages': native,
           'learningLanguages': learning,
+          if (conditional) 'profileRevision': 'a' * 64,
         });
       }
       expect(path, '/api/v1/users/me/languages');
       return matrix();
     }
     if (request.method == 'POST') {
-      final data = jsonDecode(request.body);
+      final data = jsonDecode(request.body) as Map<String, dynamic>;
+      writes.add(data);
+      if (conflict) {
+        native = [...native, data['languageCode'] as String];
+        learning = learning
+            .where((entry) => entry['languageCode'] != data['languageCode'])
+            .toList();
+        return http.Response(
+          '{"type":"urn:SadaFM:user:problem:language-changed"}',
+          409,
+        );
+      }
       learning = [
         ...learning.where(
           (entry) => entry['languageCode'] != data['languageCode'],
@@ -57,6 +73,7 @@ class _Server {
         ),
       ];
     } else if (request.method == 'DELETE') {
+      deleteQueries.add(request.url.queryParameters);
       learning = learning
           .where((e) => e['languageCode'] != path.split('/').last)
           .toList();
@@ -96,6 +113,50 @@ Future<ProviderContainer> _container(_Server server) async {
 }
 
 void main() {
+  test(
+    'server capability enables role and level conditions for language writes',
+    () async {
+      final server = _Server()..conditional = true;
+      final container = await _container(server);
+      final controller = container.read(memberProfileProvider.notifier);
+      await controller.addLearning('fr');
+      expect(server.writes.single['expectedRole'], 'ABSENT');
+      expect(server.writes.single.containsKey('expectedLevel'), isFalse);
+      await controller.addLearning(
+        'fr',
+        proficiencyLevel: 'ADVANCED',
+        expectedLevel: 'BEGINNER',
+      );
+      expect(server.writes.last['expectedRole'], 'LEARNING');
+      expect(server.writes.last['expectedLevel'], 'BEGINNER');
+      await controller.removeLearning('fr', expectedLevel: 'ADVANCED');
+      expect(server.deleteQueries.single, {
+        'expectedRole': 'LEARNING',
+        'expectedLevel': 'ADVANCED',
+      });
+    },
+  );
+
+  test(
+    'conditional conflict refreshes actual language role without retrying',
+    () async {
+      final server = _Server()
+        ..conditional = true
+        ..conflict = true;
+      final container = await _container(server);
+      final controller = container.read(memberProfileProvider.notifier);
+      await expectLater(
+        controller.addLearning('fr'),
+        throwsA(isA<LanguageChangeConflict>()),
+      );
+      expect(server.writes.length, 1);
+      expect(
+        container.read(memberProfileProvider).requireValue?.nativeLanguages,
+        contains('fr'),
+      );
+    },
+  );
+
   test(
     'successful language matrix is authoritative without a second read',
     () async {

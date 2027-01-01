@@ -299,49 +299,88 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     if (latest == null || latest.id != base.id) {
       throw StateError('Profile unavailable or account changed');
     }
-    final live = ProfileEditValues.fromMember(latest);
-    final before = base.fields, now = live.fields;
-    final conflicts = {
-      for (final entry in intended.entries)
-        if (!ProfileEditValues.equalField(before[entry.key], now[entry.key]) &&
-            !ProfileEditValues.equalField(entry.value, now[entry.key]))
-          entry.key,
-    };
-    if (conflicts.contains('availability') || conflicts.contains('timezone')) {
-      conflicts.addAll(['availability', 'timezone']);
+    Set<String> conflictsBetween(
+      Map<String, dynamic> before,
+      Map<String, dynamic> now,
+    ) {
+      final conflicts = {
+        for (final entry in intended.entries)
+          if (!ProfileEditValues.equalField(
+                before[entry.key],
+                now[entry.key],
+              ) &&
+              !ProfileEditValues.equalField(entry.value, now[entry.key]))
+            entry.key,
+      };
+      if (conflicts.contains('availability') ||
+          conflicts.contains('timezone')) {
+        conflicts.addAll(['availability', 'timezone']);
+      }
+      return conflicts;
     }
-    state = AsyncData(latest.withPreservedSummaryFrom(current));
+
+    var observed = latest;
+    var live = ProfileEditValues.fromMember(observed);
+    var conflicts = conflictsBetween(base.fields, live.fields);
+    state = AsyncData(observed.withPreservedSummaryFrom(current));
     if (conflicts.isNotEmpty) throw ProfileEditConflict(live, conflicts);
 
-    final changes = {
-      for (final entry in intended.entries)
-        if (!ProfileEditValues.equalField(entry.value, now[entry.key]))
-          entry.key: entry.value,
-    };
-    if (changes.isEmpty) return;
-    try {
-      final response = await api.patch(changes);
-      _requireCurrent(api);
-      state = AsyncData(_updatedProfile(response.data));
-    } catch (error) {
-      _requireCurrent(api);
+    for (var attempt = 0; ; attempt++) {
+      final now = live.fields;
+      final changes = {
+        for (final entry in intended.entries)
+          if (!ProfileEditValues.equalField(entry.value, now[entry.key]))
+            entry.key: entry.value,
+      };
+      if (changes.isEmpty) return;
       try {
-        final saved = await _load(api);
+        final response = await api.patch(
+          changes,
+          expectedRevision: observed.profileRevision,
+        );
         _requireCurrent(api);
-        if (saved != null && saved.id == base.id) {
-          final actual = ProfileEditValues.fromMember(saved).fields;
-          state = AsyncData(saved.withPreservedSummaryFrom(latest));
-          if (changes.entries.every(
-            (entry) =>
-                ProfileEditValues.equalField(entry.value, actual[entry.key]),
-          )) {
-            return;
-          }
+        state = AsyncData(_updatedProfile(response.data));
+        return;
+      } catch (error, stack) {
+        _requireCurrent(api);
+        MemberProfile? saved;
+        try {
+          saved = await _load(api);
+          _requireCurrent(api);
+        } catch (_) {
+          Error.throwWithStackTrace(error, stack);
         }
-      } catch (_) {
-        // Preserve the mutation error if the verification read also fails.
+        if (saved == null || saved.id != base.id) {
+          Error.throwWithStackTrace(error, stack);
+        }
+        final actual = ProfileEditValues.fromMember(saved);
+        state = AsyncData(saved.withPreservedSummaryFrom(observed));
+        if (intended.entries.every(
+          (entry) => ProfileEditValues.equalField(
+            entry.value,
+            actual.fields[entry.key],
+          ),
+        )) {
+          return;
+        }
+        if (error is ApiFailure &&
+            error.status == 409 &&
+            error.problemType == 'urn:SadaFM:user:problem:profile-changed') {
+          conflicts = conflictsBetween(now, actual.fields);
+          if (conflicts.isNotEmpty) {
+            throw ProfileEditConflict(actual, conflicts);
+          }
+          // The server explicitly rejected the write, so one disjoint edit can
+          // safely be retried against the newly observed revision.
+          if (attempt == 0 && saved.profileRevision != null) {
+            observed = saved;
+            live = actual;
+            continue;
+          }
+          throw ProfileEditConflict(actual, changes.keys.toSet());
+        }
+        Error.throwWithStackTrace(error, stack);
       }
-      rethrow;
     }
   }
 
@@ -444,8 +483,17 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
       }
       try {
         final response = desiredLevel == null
-            ? await api.removeLearning(code)
-            : await api.addLearning(code, proficiencyLevel: desiredLevel);
+            ? await api.removeLearning(
+                code,
+                conditional: profile.supportsConditionalContracts,
+                expectedLevel: baselineLevel,
+              )
+            : await api.addLearning(
+                code,
+                proficiencyLevel: desiredLevel,
+                conditional: profile.supportsConditionalContracts,
+                expectedLevel: baselineLevel,
+              );
         _requireCurrent(api);
         final saved = LanguageMatrix.forUser(response.data, profile.id);
         await _publishLanguages(api, profile.id, saved);
@@ -459,6 +507,11 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
           if (confirmed(saved)) return;
         } catch (_) {
           // Keep the original error if the verification read also fails.
+        }
+        if (error is ApiFailure &&
+            error.status == 409 &&
+            error.problemType == 'urn:SadaFM:user:problem:language-changed') {
+          throw const LanguageChangeConflict();
         }
         rethrow;
       }

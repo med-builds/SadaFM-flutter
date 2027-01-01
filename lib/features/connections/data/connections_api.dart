@@ -28,6 +28,8 @@ class ConnectionsApi {
   );
   Future<ApiResponse> block(String id, bool enabled) =>
       http.request(enabled ? 'POST' : 'DELETE', ['users', id, 'block']);
+  Future<ApiResponse> blockStatus(String id) =>
+      http.request('GET', ['users', id, 'block']);
   Future<ApiResponse> blocks() =>
       http.request('GET', ['users', 'me', 'blocks']);
 }

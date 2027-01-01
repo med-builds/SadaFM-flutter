@@ -23,14 +23,39 @@ All 145 controller routes are classified in API_COVERAGE. 135 operations are cli
 
 Additional UI not backed by the supplied map: private audio calls, a browsable remote activity catalogue, standalone report endpoints, and cross-user badge progress. Verify elsewhere or explicitly defer; do not make unsupported buttons appear operational. The verified room-comment translation route is wired, but returns an unavailable result without a configured provider. The desktop screenshot is a visual reference, not evidence that every displayed action has a backend route. A production release requires a signed-off gap list; unsupported features must be disabled or absent rather than silently simulated.
 
-The live service delivers a targeted Micro-Mic invitation as a realtime event and exposes no read or replay route for pending invites. The mobile app can respond when it observes the event before it expires; recovery after an offline or reconnect gap needs a service contract.
+## Additive backend draft contracts
 
-## Backend changes still required for stronger guarantees
+The current audited main-branch inventory remains 145 routes. The two
+unmerged backend PRs introduce additional guarantees; this Flutter branch now
+consumes them conditionally and retains the existing legacy behavior when they
+are absent.
 
-- Notebook create-if-absent and conditional edit: retain existing notes and review timestamps when two devices save or edit concurrently. The mobile client detects observed conflicts but cannot close the read/write race.
-- Profile/language conditional writes: compare the expected role, level or profile version in the transaction.
-- Room discovery: return a cursor for the original scanned boundary or filter banned rooms before page creation; visible content and full cursor arrays must not be paired by position.
-- Targeted invite and room event recovery: replay an unexpired outstanding invitation or provide a caller-scoped snapshot. Room chat needs an older-history cursor for replies outside the latest 50.
-- Block status: a capped summary list cannot definitively establish absence for a particular target. A caller-scoped point lookup can resolve an ambiguous unblock.
+- User service draft #36: private owner profile responses carry a revision token.
+  PATCH compares it under the profile lock. Language mutations send the
+  observed role and level; notebook saves use create-only and edits send the
+  fresh entry revision. Exact caller-owned `GET /api/v1/users/{userId}/block`
+  resolves both positive and negative block state after an ambiguous response.
+  This new route is draft-only and does not change the main-branch inventory.
+- Live communication draft #21: discovery produces aligned visible cursors
+  after bans. Joined snapshots expose the caller's own unexpired
+  `engagement.microMicInvite` (explicit null when absent); the mobile client
+  ignores an obsolete snapshot if a newer realtime invite arrived meanwhile.
+  No separate polling route or extra normal-path network request is needed.
 
-No backend changes or production data mutations were made in this mobile pass.
+Both drafts require actual PostgreSQL/Redis HTTP integration verification before
+merging or deploying. No production service or database was changed. The
+client cannot claim the stronger atomic guarantees on a legacy deployment.
+The owner profile revision protects full profile PATCHes; the separate language
+contract checks role and level inside the current transaction.
+
+## Remaining production gates
+
+- Run the full backend build and database-backed integration suite on an
+  available runner, apply/review the notebook revision migration in staging,
+  and verify end-to-end rollout compatibility.
+- Perform authenticated Android/iOS device journeys, including a lost response,
+  simultaneous edits from two clients and reconnect with a pending invitation.
+- Room chat exposes the latest 50 comments only. Older-history pagination and
+  reply context outside that window still need a service contract. Translation
+  remains provider-dependent; private audio calls and standalone report
+  endpoints remain outside the verified contract.

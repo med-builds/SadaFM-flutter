@@ -276,6 +276,8 @@ class LiveVoice extends ChangeNotifier {
   bool _hasServerClock = false;
   int? _lastMicroInviteServerExpiry;
   String? _lastMicroInviteId;
+  int _microInviteEventGeneration = 0;
+  int? _microInviteSnapshotServerNow;
   bool _closed = false, _refreshAgain = false;
   Completer<void>? _snapshotRequest;
   Future<void>? get _snapshotInFlight => _snapshotRequest?.future;
@@ -834,7 +836,10 @@ class LiveVoice extends ChangeNotifier {
     feedback();
   }
 
-  void _handleMicroMicInvite(Map<String, dynamic> event) {
+  void _handleMicroMicInvite(
+    Map<String, dynamic> event, {
+    bool fromSnapshot = false,
+  }) {
     final targetUserId = event['targetUserId'];
     final localId = _media?.localParticipant?.identity;
     final engagement = event['engagement'];
@@ -873,6 +878,12 @@ class LiveVoice extends ChangeNotifier {
       return;
     }
     final eventClock = (engagement as Map<String, dynamic>)['serverNow'];
+    if (!fromSnapshot &&
+        eventClock is int &&
+        _microInviteSnapshotServerNow != null &&
+        eventClock < _microInviteSnapshotServerNow!) {
+      return;
+    }
     if (!_hasServerClock &&
         eventClock is int &&
         eventClock > 0 &&
@@ -889,6 +900,7 @@ class LiveVoice extends ChangeNotifier {
     final note = invitePayload['note'];
     _lastMicroInviteId = inviteId;
     _lastMicroInviteServerExpiry = expiry;
+    if (!fromSnapshot) _microInviteEventGeneration++;
     _setMicroMicInvite(
       MicroMicInvite(
         id: inviteId,
@@ -951,6 +963,7 @@ class LiveVoice extends ChangeNotifier {
     _stageInviteExpiry?.cancel();
     _stageInviteExpiry = null;
     _lastMicroInviteId = null;
+    _microInviteSnapshotServerNow = null;
     _lastMicroInviteServerExpiry = null;
     _serverClockOffsetMillis = 0;
     _hasServerClock = false;
@@ -1050,6 +1063,7 @@ class LiveVoice extends ChangeNotifier {
     final completion = Completer<void>();
     _snapshotRequest = completion;
     final epoch = _snapshotEpoch;
+    final inviteGeneration = _microInviteEventGeneration;
     bool isCurrent() =>
         !_closed &&
         roomId == id &&
@@ -1078,13 +1092,34 @@ class LiveVoice extends ChangeNotifier {
               result.activity?['statements'] != null) {
         truthsDraft = null;
       }
-      final serverNow = result.snapshot['engagement']?['serverNow'];
+      final engagement = result.snapshot['engagement'];
+      final serverNow = engagement is Map ? engagement['serverNow'] : null;
       if (serverNow is int && serverNow > 0 && serverNow <= 8640000000000000) {
         _setServerClock(serverNow);
       }
       _refreshSeatCountdown();
       _scheduleStageInviteExpiry();
-      if (result.role != 'LISTENER') _clearMicroMicInvite();
+      if (result.role != 'LISTENER') {
+        _clearMicroMicInvite();
+      } else if (engagement is Map &&
+          engagement.containsKey('microMicInvite') &&
+          inviteGeneration == _microInviteEventGeneration) {
+        // Old servers omit the field. A new server's explicit null means
+        // there is no outstanding pass. Never erase a newer realtime invite
+        // received while this snapshot was in flight.
+        final pending = engagement['microMicInvite'];
+        if (serverNow is int && serverNow > 0) {
+          _microInviteSnapshotServerNow = serverNow;
+        }
+        if (pending == null) {
+          _clearMicroMicInvite();
+        } else if (pending is Map<String, dynamic>) {
+          _handleMicroMicInvite({
+            'targetUserId': media?.localParticipant?.identity,
+            'engagement': {'invite': pending, 'serverNow': serverNow},
+          }, fromSnapshot: true);
+        }
+      }
       if (result.room.count > 1 || result.role != 'HOST') {
         soloRoomIdleWarningTargetUserId = null;
       }

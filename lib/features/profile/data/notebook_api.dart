@@ -29,6 +29,7 @@ class NotebookEntry {
     this.personalNote,
     this.languageCode,
     this.reviewedAt,
+    this.revision,
   });
 
   factory NotebookEntry.fromJson(Map<String, dynamic> json) => NotebookEntry(
@@ -40,10 +41,11 @@ class NotebookEntry {
     personalNote: json['personalNote'] as String?,
     languageCode: json['languageCode'] as String?,
     reviewedAt: json['reviewedAt'] as int?,
+    revision: json['revision'] as String?,
   );
 
   final String id, word, clue;
-  final String? categoryLabel, personalNote, languageCode;
+  final String? categoryLabel, personalNote, languageCode, revision;
   final int savedAt;
   final int? reviewedAt;
 
@@ -59,9 +61,10 @@ class NotebookEntry {
 }
 
 class NotebookApi {
-  NotebookApi(this._http);
+  NotebookApi(this._http, {this.supportsConditionalWrites});
 
   final ApiClient _http;
+  final bool Function()? supportsConditionalWrites;
   final _pendingSaves = <String, Future<NotebookEntry>>{};
   static const _path = ['users', 'me', 'notebook'];
 
@@ -82,8 +85,8 @@ class NotebookApi {
     return result;
   }
 
-  /// Merge only fields edited by this sheet, preserving a newer review and
-  /// metadata from another client. The server has no conditional edit route.
+  /// Merge only fields edited by this sheet. New servers compare the observed
+  /// revision atomically; older servers retain the preflight fallback.
   Future<NotebookEntry> edit(
     NotebookEntry original, {
     required String word,
@@ -113,31 +116,49 @@ class NotebookApi {
         updatedNote == (latest.personalNote ?? '')) {
       return latest;
     }
-    return upsert(
-      NotebookEntry(
-        id: latest.id,
-        word: updatedWord,
-        clue: updatedClue,
-        personalNote: updatedNote,
-        savedAt: latest.savedAt,
-        reviewedAt: latest.reviewedAt,
-        categoryLabel: latest.categoryLabel,
-        languageCode: latest.languageCode,
-      ),
-    );
+    try {
+      return await upsert(
+        NotebookEntry(
+          id: latest.id,
+          word: updatedWord,
+          clue: updatedClue,
+          personalNote: updatedNote,
+          savedAt: latest.savedAt,
+          reviewedAt: latest.reviewedAt,
+          categoryLabel: latest.categoryLabel,
+          languageCode: latest.languageCode,
+          revision: latest.revision,
+        ),
+      );
+    } on ApiFailure catch (error) {
+      if (error.status == 409 &&
+          error.problemType ==
+              'urn:SadaFM:user:problem:notebook-entry-changed') {
+        throw const NotebookEditConflict();
+      }
+      rethrow;
+    }
   }
 
-  Future<NotebookEntry> _put(NotebookEntry entry) async {
+  Future<NotebookEntry> _put(
+    NotebookEntry entry, {
+    bool createOnly = false,
+  }) async {
     _validateNotebookFields(entry.word, entry.clue, entry.personalNote ?? '');
     if (!RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(entry.id) ||
         !validNotebookText(entry.categoryLabel ?? '', 60, optional: true) ||
         !_validLanguage(entry.languageCode)) {
       throw ArgumentError('Invalid notebook metadata');
     }
-    final response = await _http.request('PUT', [
-      ..._path,
-      entry.id,
-    ], body: entry.toJson());
+    final response = await _http.request(
+      'PUT',
+      [..._path, entry.id],
+      body: {
+        ...entry.toJson(),
+        if (createOnly) 'createOnly': true,
+        'expectedRevision': ?entry.revision,
+      },
+    );
     return _parse(response.data);
   }
 
@@ -183,8 +204,8 @@ class NotebookApi {
     }
   }
 
-  /// Coalesce concurrent saves of the same reveal on this authenticated client.
-  /// The existing service does not provide an atomic create-if-absent route.
+  /// Coalesce concurrent saves locally and use the atomic create-only contract
+  /// when the authenticated user service advertises support.
   Future<NotebookEntry> saveWordClue(
     String word,
     String clue,
@@ -225,8 +246,11 @@ class NotebookApi {
     String clue,
     String? languageCode,
   ) async {
-    final existing = await _findWord(word);
-    if (existing != null) return existing;
+    final createOnly = supportsConditionalWrites?.call() == true;
+    if (!createOnly) {
+      final existing = await _findWord(word);
+      if (existing != null) return existing;
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final random = Random.secure();
     final id =
@@ -241,6 +265,7 @@ class NotebookApi {
           categoryLabel: 'Word Clue',
           savedAt: now,
         ),
+        createOnly: createOnly,
       );
       // The service may normalize Unicode and return an existing ID when
       // another client has saved the same word. Trust its returned entry.
@@ -264,6 +289,10 @@ class NotebookApi {
     bool validDate(int value) => value >= 0 && value <= 8640000000000000;
     if (!RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(entry.id) ||
         !hasVisibleText(entry.word) ||
+        (entry.revision != null &&
+            !RegExp(
+              r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+            ).hasMatch(entry.revision!)) ||
         !validDate(entry.savedAt) ||
         (entry.reviewedAt != null && !validDate(entry.reviewedAt!))) {
       throw const FormatException('Invalid notebook entry');

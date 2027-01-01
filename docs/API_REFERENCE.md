@@ -171,3 +171,9 @@ The owner GET/POST/PATCH requests opt into daily discovery using the local UTC o
 | DELETE | `/api/v1/users/me/notebook/{entryId}` | Idempotent owned delete, 204 |
 
 Notebook input validation, counters and keyboard composition match the DTO. Server NFC normalization remains authoritative. See CONTRACT_GAPS.md for the unresolved cross-device upsert race.
+
+## Draft mobile concurrency and recovery capabilities
+
+User service draft #36 advertises `profileRevision` on the owner profile. New clients send `expectedRevision` for profile PATCH, `expectedRole` and `expectedLevel` for language writes, and `createOnly` or the entry's `expectedRevision` for notebook PUT. A 409 means the server did not commit the stale edit. Flutter refreshes the current state and may retry once only for a disjoint profile change. It uses exact caller-owned GET `/api/v1/users/{userId}/block` only when the owner capability is present. Older backends keep their legacy preflight and recovery behavior.
+
+Live communication draft #21 supplies `snapshot.engagement.microMicInvite`. The client preserves an already-known invite when older servers omit it; explicit null is authoritative unless a newer realtime invite arrived in flight. These draft contracts are client-wired and locally tested, not deployed or staging-verified.

@@ -377,6 +377,67 @@ void main() {
     );
   });
 
+  for (final overlapping in [false, true]) {
+    test(
+      'conditional profile CAS respects concurrent changes (overlap: $overlapping)',
+      () async {
+        final server = {
+          ..._profile('account-a'),
+          'bio': 'Original',
+          'profileRevision': 'a' * 64,
+        };
+        final writes = <Map<String, dynamic>>[];
+        final client = MockClient((r) async {
+          if (r.method == 'GET') return _json(server);
+          final body = jsonDecode(r.body) as Map<String, dynamic>;
+          writes.add(body);
+          expect(r.method, 'PATCH');
+          if (writes.length == 1) {
+            expect(body['expectedRevision'], 'a' * 64);
+            server[overlapping ? 'bio' : 'interests'] = overlapping
+                ? 'Changed elsewhere'
+                : ['MUSIC'];
+            server['profileRevision'] = 'b' * 64;
+            return http.Response(
+              '{"type":"urn:SadaFM:user:problem:profile-changed"}',
+              409,
+            );
+          }
+          expect(body['expectedRevision'], 'b' * 64);
+          expect(body, {'bio': 'My draft', 'expectedRevision': 'b' * 64});
+          server['bio'] = body['bio'];
+          server['profileRevision'] = 'c' * 64;
+          return _json(server);
+        });
+        final container = ProviderContainer(
+          overrides: [userClientProvider.overrideWithValue(_api(client))],
+        );
+        addTearDown(container.dispose);
+        final subscription = container.listen(memberProfileProvider, (_, _) {});
+        addTearDown(subscription.close);
+        await container.read(memberProfileProvider.future);
+        final edit = container
+            .read(memberProfileProvider.notifier)
+            .edit('account-a', 'My draft');
+        if (overlapping) {
+          await expectLater(edit, throwsA(isA<ProfileEditConflict>()));
+          expect(writes.length, 1);
+          expect(
+            container.read(memberProfileProvider).requireValue!.bio,
+            'Changed elsewhere',
+          );
+        } else {
+          await edit;
+          expect(writes.length, 2);
+          final profile = container.read(memberProfileProvider).requireValue!;
+          expect(profile.bio, 'My draft');
+          expect(profile.details.interests, ['MUSIC']);
+          expect(profile.profileRevision, 'c' * 64);
+        }
+      },
+    );
+  }
+
   test('profile summaries cannot inherit another account’s details', () {
     final first = MemberProfile.fromJson(_profile('account-a'));
     final second = MemberProfile.fromJson({

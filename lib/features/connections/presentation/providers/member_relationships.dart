@@ -5,6 +5,7 @@ import 'package:sadafm_mobile/features/connections/data/connections_api.dart';
 import 'package:sadafm_mobile/features/people/data/presence_api.dart';
 import 'package:sadafm_mobile/features/profile/data/profile_api.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
+import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
 
 typedef MemberRelationship = ({bool following, bool followsMe});
 
@@ -57,23 +58,40 @@ final memberRelationshipProvider = FutureProvider.autoDispose
 
 final memberRelationshipActionsProvider = Provider((ref) {
   final client = ref.watch(userClientProvider);
-  return MemberRelationshipActions(ConnectionsApi(client), (id) {
-    if (!ref.mounted) return;
-    try {
-      if (!identical(ref.read(userClientProvider), client)) return;
-    } catch (_) {
-      return;
-    }
-    ref.read(memberRelationshipChangesProvider.notifier).forget(id);
-    ref.invalidate(memberRelationshipProvider(id));
-  });
+  return MemberRelationshipActions(
+    ConnectionsApi(client),
+    (id) {
+      if (!ref.mounted) return;
+      try {
+        if (!identical(ref.read(userClientProvider), client)) return;
+      } catch (_) {
+        return;
+      }
+      ref.read(memberRelationshipChangesProvider.notifier).forget(id);
+      ref.invalidate(memberRelationshipProvider(id));
+    },
+    () =>
+        ref.mounted &&
+        identical(ref.read(userClientProvider), client) &&
+        ref
+                .read(memberProfileProvider)
+                .asData
+                ?.value
+                ?.supportsConditionalContracts ==
+            true,
+  );
 });
 
 class MemberRelationshipActions {
-  const MemberRelationshipActions(this._api, [this._reconcile]);
+  const MemberRelationshipActions(
+    this._api, [
+    this._reconcile,
+    this._supportsConditionalContracts,
+  ]);
 
   final ConnectionsApi _api;
   final void Function(String)? _reconcile;
+  final bool Function()? _supportsConditionalContracts;
 
   Future<void> setFollowing(String memberId, bool following) async {
     try {
@@ -102,8 +120,15 @@ class MemberRelationshipActions {
     } catch (error, stack) {
       if (transientReadRetryDelay(0, error) == null) rethrow;
       var confirmed = false;
-      if (blocked) {
-        try {
+      try {
+        if (_supportsConditionalContracts?.call() == true) {
+          final response = await _api.blockStatus(memberId);
+          final data = response.data;
+          confirmed =
+              data is Map<String, dynamic> &&
+              data['blockedByMe'] is bool &&
+              data['blockedByMe'] == blocked;
+        } else if (blocked) {
           final response = await _api.blocks();
           final data = response.data;
           confirmed =
@@ -112,11 +137,11 @@ class MemberRelationshipActions {
                 (item) =>
                     item is Map<String, dynamic> && item['id'] == memberId,
               );
-        } catch (_) {
-          // The original error remains authoritative.
         }
+      } catch (_) {
+        // The original error remains authoritative if the read is unavailable.
       }
-      // The blocked-user list is capped, so absence never proves unblocking.
+      // Only a point lookup can prove absence; the legacy list is capped.
       _reconcile?.call(memberId);
       if (!confirmed) Error.throwWithStackTrace(error, stack);
       return;

@@ -19,6 +19,8 @@ class MemberProfile {
     this.socialStats,
     this.dailyDiscovery,
     this.languageMatrix,
+    this.profileRevision,
+    this.supportsConditionalContracts = false,
   });
   factory MemberProfile.fromJson(Object? value) {
     final data = value as Map<String, dynamic>;
@@ -36,6 +38,12 @@ class MemberProfile {
             'learningLanguages': entries,
           }, data['id'] as String)
         : null;
+    final revision = data['profileRevision'];
+    if (revision != null &&
+        (revision is! String ||
+            !RegExp(r'^[0-9a-f]{64}$').hasMatch(revision))) {
+      throw const FormatException('Invalid profile revision');
+    }
     return MemberProfile(
       data['id'] as String,
       data['displayName'] as String,
@@ -62,6 +70,8 @@ class MemberProfile {
       },
       socialStats: _memberSocialStats(data['socialStats']),
       dailyDiscovery: DailyDiscovery.tryParse(data['dailyDiscovery']),
+      profileRevision: revision as String?,
+      supportsConditionalContracts: revision != null,
     );
   }
   final String id, name, username, nativeLanguage, bio;
@@ -75,6 +85,8 @@ class MemberProfile {
   final MemberSocialStats? socialStats;
   final DailyDiscovery? dailyDiscovery;
   final LanguageMatrix? languageMatrix;
+  final String? profileRevision;
+  final bool supportsConditionalContracts;
 
   MemberProfile withLanguageMatrix(LanguageMatrix matrix) => MemberProfile(
     id,
@@ -92,6 +104,7 @@ class MemberProfile {
     createdAt: createdAt,
     socialStats: socialStats,
     dailyDiscovery: dailyDiscovery,
+    supportsConditionalContracts: supportsConditionalContracts,
   );
 
   MemberProfile withOwnerSummary({
@@ -113,12 +126,18 @@ class MemberProfile {
     socialStats: socialStats ?? this.socialStats,
     dailyDiscovery: dailyDiscovery ?? this.dailyDiscovery,
     languageMatrix: languageMatrix,
+    profileRevision: profileRevision,
+    supportsConditionalContracts: supportsConditionalContracts,
   );
 
   MemberProfile withPreservedSummaryFrom(MemberProfile? previous) {
     if (previous == null ||
         previous.id != id ||
-        (createdAt != null && socialStats != null && dailyDiscovery != null)) {
+        (createdAt != null &&
+            socialStats != null &&
+            dailyDiscovery != null &&
+            (supportsConditionalContracts ||
+                !previous.supportsConditionalContracts))) {
       return this;
     }
     return MemberProfile(
@@ -137,6 +156,9 @@ class MemberProfile {
       socialStats: socialStats ?? previous.socialStats,
       dailyDiscovery: dailyDiscovery ?? previous.dailyDiscovery,
       languageMatrix: languageMatrix,
+      profileRevision: profileRevision,
+      supportsConditionalContracts:
+          supportsConditionalContracts || previous.supportsConditionalContracts,
     );
   }
 }

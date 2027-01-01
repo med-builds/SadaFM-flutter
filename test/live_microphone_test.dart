@@ -795,6 +795,71 @@ void main() {
     expect(voice.microMicInvite, isNull);
   });
 
+  test('missed micro-mic invitation recovers from private snapshot and is cleared by explicit null', () async {
+    role = 'LISTENER';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    timedEngagement = {
+      'microMicInvite': {
+        'id': 'micro-invite',
+        'inviterId': 'host',
+        'expiresAt': now + 60000,
+        'note': 'Your turn',
+      },
+    };
+    await voice.refresh();
+    expect(voice.microMicInvite?.id, 'micro-invite');
+    expect(voice.microMicInvite?.note, 'Your turn');
+    expect(voice.canRespondToMicroMicInvite(true), isTrue);
+    timedEngagement = {}; // old servers omit field: preserve known invite
+    await voice.refresh();
+    expect(voice.microMicInvite?.id, 'micro-invite');
+    timedEngagement = {'microMicInvite': null};
+    await voice.refresh();
+    expect(voice.microMicInvite, isNull);
+  });
+
+  test(
+    'an old null snapshot cannot erase a newer realtime mic invitation',
+    () async {
+      role = 'LISTENER';
+      await voice.refresh();
+      timedEngagement = {'microMicInvite': null};
+      snapshotResponse = Completer<void>();
+      final pending = snapshotResponse!;
+      snapshotStarted = Completer<void>();
+      final oldRead = voice.refresh();
+      await snapshotStarted!.future;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      media.events.streamCtrl.add(
+        lk.DataReceivedEvent(
+          participant: null,
+          participantIdentity: '',
+          topic: 'room-events',
+          data: utf8.encode(
+            jsonEncode({
+              'type': 'MIC_INVITE',
+              'roomId': 'r',
+              'targetUserId': 'speaker',
+              'engagement': {
+                'serverNow': now,
+                'invite': {
+                  'id': 'micro-invite',
+                  'inviterId': 'host',
+                  'expiresAt': now + 60000,
+                },
+              },
+            }),
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(voice.microMicInvite?.id, 'micro-invite');
+      pending.complete();
+      await oldRead;
+      expect(voice.microMicInvite?.id, 'micro-invite');
+    },
+  );
+
   test('known invitation survives reconnect and lost acceptance reconciles from the seat', () async {
     role = 'LISTENER';
     await voice.refresh();

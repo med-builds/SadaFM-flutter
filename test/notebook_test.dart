@@ -34,16 +34,71 @@ class _Session extends AccountSession {
   void changeAccount() => state = const AsyncData('account-b');
 }
 
-NotebookApi _api(Future<http.Response> Function(http.Request) handler) =>
-    NotebookApi(
-      ApiClient(
-        origin: Uri.https('api.example.com'),
-        client: MockClient(handler),
-        accessToken: () async => 'test-account-token',
-      ),
-    );
+NotebookApi _api(
+  Future<http.Response> Function(http.Request) handler, {
+  bool conditional = false,
+}) => NotebookApi(
+  ApiClient(
+    origin: Uri.https('api.example.com'),
+    client: MockClient(handler),
+    accessToken: () async => 'test-account-token',
+  ),
+  supportsConditionalWrites: () => conditional,
+);
 
 void main() {
+  const revision = '12345678-1234-1234-1234-123456789abc';
+
+  test('atomic create-only saves use one request and preserve existing server note', () async {
+    final methods = <String>[];
+    final api = _api((request) async {
+      methods.add(request.method);
+      expect(request.method, 'PUT');
+      final body = jsonDecode(request.body);
+      expect(body['createOnly'], isTrue);
+      expect(body.containsKey('expectedRevision'), isFalse);
+      return http.Response(jsonEncode({..._saved, 'revision': revision}), 200);
+    }, conditional: true);
+    final result = await api.saveWordClue('All aboard', 'Replacement', 'en');
+    expect(result.id, 'web-entry');
+    expect(result.personalNote, 'Keep my web note');
+    expect(result.revision, revision);
+    expect(methods, ['PUT']);
+  });
+
+  test(
+    'conditional notebook edit supplies fresh revision and exposes conflict',
+    () async {
+      final methods = <String>[];
+      final api = _api((request) async {
+        methods.add(request.method);
+        if (request.method == 'GET') {
+          return http.Response(
+            jsonEncode([
+              {..._saved, 'revision': revision},
+            ]),
+            200,
+          );
+        }
+        expect(jsonDecode(request.body)['expectedRevision'], revision);
+        return http.Response(
+          '{"type":"urn:SadaFM:user:problem:notebook-entry-changed"}',
+          409,
+        );
+      });
+      await expectLater(
+        api.edit(
+          NotebookEntry.fromJson(_saved),
+          word: 'All aboard',
+          clue: 'A call to passengers',
+          note: 'New note',
+        ),
+        throwsA(isA<NotebookEditConflict>()),
+      );
+      expect(methods, ['GET', 'PUT']);
+    },
+  );
+
   test(
     'uses the private account notebook and does not overwrite existing words',
     () async {

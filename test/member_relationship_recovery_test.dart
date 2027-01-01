@@ -10,8 +10,9 @@ import 'package:sadafm_mobile/features/connections/presentation/providers/member
 void main() {
   MemberRelationshipActions actions(
     Future<http.Response> Function(http.Request) handle,
-    List<String> refreshed,
-  ) => MemberRelationshipActions(
+    List<String> refreshed, {
+    bool conditional = false,
+  }) => MemberRelationshipActions(
     ConnectionsApi(
       ApiClient(
         origin: Uri.https('users.test'),
@@ -20,7 +21,30 @@ void main() {
       ),
     ),
     refreshed.add,
+    () => conditional,
   );
+
+  for (final blocked in [true, false]) {
+    test(
+      'conditional block recovery reads exact caller status (blocked: $blocked)',
+      () async {
+        final methods = <String>[], refreshed = <String>[];
+        final api = actions(
+          (request) async {
+            methods.add(request.method);
+            expect(request.url.path, '/api/v1/users/member/block');
+            if (request.method != 'GET') return http.Response('', 503);
+            return http.Response(jsonEncode({'blockedByMe': blocked}), 200);
+          },
+          refreshed,
+          conditional: true,
+        );
+        await api.setBlocked('member', blocked);
+        expect(methods, [blocked ? 'POST' : 'DELETE', 'GET']);
+        expect(refreshed, ['member']);
+      },
+    );
+  }
 
   for (final intent in [true, false]) {
     test(
