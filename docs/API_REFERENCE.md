@@ -5,7 +5,7 @@ Source: current Java controller mappings at user-service `273203c125a42b23b7ce72
 | Method | Path | Contract |
 |---|---|---|
 | POST | `/api/v1/users/me` | Create profile; displayName, nativeLanguage, gender required; username optional; 201 |
-| GET | `/api/v1/users/me` | Owner profile, including username, interests, learning objectives, availability and timezone |
+| GET | `/api/v1/users/me` | Owner profile, including username, interests, learning objectives, availability and timezone; optional utcOffsetMinutes (-840..840) includes server daily discovery |
 | PATCH | `/api/v1/users/me` | Partial profile edit; username uses the 3–30 lowercase handle rule and server change interval; supplied `learningLanguages`, `interests`, `learningObjectives` and `availability` lists replace their stored values. Interests cap at 8, objectives at 4 and availability at 28 ISO weekday/slot entries. Omitted fields are preserved; empty lists clear a field. An empty timezone clears it. |
 | DELETE | `/api/v1/users/me` | Idempotently delete the owner profile and related data; Auth0 identity deletion is best-effort and server-configured; 204 |
 | GET | `/api/v1/users/username-available` | Authenticated username query; returns `username` and caller-specific `available`; 3–30 lowercase letters, digits, underscore or dot |
@@ -21,7 +21,7 @@ Source: current Java controller mappings at user-service `273203c125a42b23b7ce72
 | PUT | `/api/v1/users/me/avatar` | Authenticated raw JPEG/PNG owner upload |
 | GET | `/api/v1/users/{userId}/avatar/{version}` | Anonymous versioned avatar; current immutable; older resolves current short cache |
 
-The mobile language manager uses complete profile language data, rechecks a pending action against the owner matrix, and applies the returned matrix instead of reloading the entire profile. It does not offer native-language conversion or deletion. Its preflight is **not** an atomic conditional write: the backend would need expected role/level or a version to close a cross-device race between read and write.
+The owner GET/POST/PATCH requests opt into daily discovery using the local UTC offset. The Rooms banner uses server cards for the current local date first, including activity cards with English display text and a different practice-language creation action. “Another idea” rotates through the returned cards before local curated suggestions. The mobile language manager uses complete profile language data, rechecks a pending action against the owner matrix, and applies the returned matrix instead of reloading the entire profile. It does not offer native-language conversion or deletion. Its preflight is **not** an atomic conditional write: the backend would need expected role/level or a version to close a cross-device race between read and write.
 
 ## Social
 | Method | Path | Contract |
@@ -32,7 +32,7 @@ The mobile language manager uses complete profile language data, rechecks a pend
 | DELETE | `/api/v1/users/{userId}/follow` | Follow/unfollow; no self follow |
 | GET | `/api/v1/users/{userId}/followers` | Zero-based offset page, newest first |
 | GET | `/api/v1/users/{userId}/following` | Zero-based offset page, newest first |
-| GET | `/api/v1/users/{userId}/social` | Social counts |
+| GET | `/api/v1/users/{userId}/social` | Counts and caller relationship; refresh owner counters in place on Profile visibility/reconnect or relationship events |
 | POST | `/api/v1/users/{userId}/block` | Block/unblock |
 | DELETE | `/api/v1/users/{userId}/block` | Block/unblock |
 | GET | `/api/v1/users/me/blocks` | At most 500 IDs |
@@ -78,7 +78,7 @@ The mobile language manager uses complete profile language data, rechecks a pend
 | Method | Path | Contract |
 |---|---|---|
 | POST | `/api/v1/voice-rooms/{roomId}/participants/join` | Join/rejoin; room, LiveKit URL/token, role, publish/mute, snapshot |
-| GET | `/api/v1/voice-rooms/{roomId}/participants/snapshot` | Joined; reconcile stage, queue, moderators, invites, chat/topic, activity/poll on reconnect |
+| GET | `/api/v1/voice-rooms/{roomId}/participants/snapshot` | Joined; reconcile stage, queue, moderators, invites, chat/topic, activity/poll on reconnect; obsolete HTTP reads do not block a new media epoch |
 | POST | `/api/v1/voice-rooms/{roomId}/participants/leave` | Joined; optional host successorUserId if others remain; 204 |
 | GET | `/api/v1/voice-rooms/{roomId}/participants` | Signed-in summaries |
 | GET | `/api/v1/voice-rooms/{roomId}/participants/audience` | Joined; opaque cursor; 20 per page |

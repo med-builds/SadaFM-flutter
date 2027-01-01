@@ -94,10 +94,31 @@ class MemberProfile {
     dailyDiscovery: dailyDiscovery,
   );
 
+  MemberProfile withOwnerSummary({
+    MemberSocialStats? socialStats,
+    DailyDiscovery? dailyDiscovery,
+  }) => MemberProfile(
+    id,
+    name,
+    username,
+    nativeLanguage,
+    learning,
+    bio,
+    avatarUrl,
+    nativeLanguages: nativeLanguages,
+    countryCode: countryCode,
+    details: details,
+    matchExplanation: matchExplanation,
+    createdAt: createdAt,
+    socialStats: socialStats ?? this.socialStats,
+    dailyDiscovery: dailyDiscovery ?? this.dailyDiscovery,
+    languageMatrix: languageMatrix,
+  );
+
   MemberProfile withPreservedSummaryFrom(MemberProfile? previous) {
     if (previous == null ||
         previous.id != id ||
-        (createdAt != null && socialStats != null)) {
+        (createdAt != null && socialStats != null && dailyDiscovery != null)) {
       return this;
     }
     return MemberProfile(
@@ -123,7 +144,9 @@ class MemberProfile {
 MemberSocialStats? _memberSocialStats(Object? value) {
   if (value is! Map<String, dynamic> ||
       value['followerCount'] is! int ||
-      value['followingCount'] is! int) {
+      value['followingCount'] is! int ||
+      (value['followerCount'] as int) < 0 ||
+      (value['followingCount'] as int) < 0) {
     return null;
   }
   return MemberSocialStats.fromJson(value);
@@ -140,6 +163,9 @@ class MemberSocialStats {
         followerCount: data['followerCount'] as int,
         followingCount: data['followingCount'] as int,
       );
+
+  static MemberSocialStats? tryParse(Object? value) =>
+      _memberSocialStats(value);
 
   final int followerCount;
   final int followingCount;

@@ -257,6 +257,126 @@ void main() {
     },
   );
 
+  test('daily discovery is requested using local UTC offset without an extra request', () async {
+    final requests = <http.Request>[];
+    final client = MockClient((r) async {
+      requests.add(r);
+      expect(r.url.path, '/api/v1/users/me');
+      expect(
+        r.url.queryParameters['utcOffsetMinutes'],
+        DateTime.now().timeZoneOffset.inMinutes.toString(),
+      );
+      return _json(_profile('account-a'));
+    });
+    final container = ProviderContainer(
+      overrides: [userClientProvider.overrideWithValue(_api(client))],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(memberProfileProvider, (_, _) {});
+    addTearDown(sub.close);
+    await container.read(memberProfileProvider.future);
+    await container
+        .read(memberProfileProvider.notifier)
+        .refreshDailyDiscovery();
+    expect(requests.length, 1);
+  });
+
+  test(
+    'owner counters coalesce a burst and preserve the rest of the profile',
+    () async {
+      final first = Completer<http.Response>();
+      final started = Completer<void>();
+      var reads = 0;
+      final client = MockClient((r) async {
+        if (r.url.path.endsWith('/social')) {
+          expect(r.url.path, '/api/v1/users/account-a/social');
+          if (++reads == 1) {
+            started.complete();
+            return first.future;
+          }
+          return _json({'followerCount': 8, 'followingCount': 5});
+        }
+        return _json({..._profile('account-a'), 'bio': 'Learning Arabic'});
+      });
+      final container = ProviderContainer(
+        overrides: [userClientProvider.overrideWithValue(_api(client))],
+      );
+      addTearDown(container.dispose);
+      final sub = container.listen(memberProfileProvider, (_, _) {});
+      addTearDown(sub.close);
+      await container.read(memberProfileProvider.future);
+      final controller = container.read(memberProfileProvider.notifier);
+      final a = controller.refreshSocialStats();
+      await started.future;
+      final b = controller.refreshSocialStats();
+      final c = controller.refreshSocialStats();
+      first.complete(_json({'followerCount': 7, 'followingCount': 3}));
+      await Future.wait([a, b, c]);
+      expect(reads, 2);
+      final result = container.read(memberProfileProvider).requireValue!;
+      expect(result.socialStats?.followerCount, 8);
+      expect(result.socialStats?.followingCount, 5);
+      expect(result.bio, 'Learning Arabic');
+      expect(result.createdAt, isNotNull);
+    },
+  );
+
+  test('late owner counters cannot overwrite a replacement account', () async {
+    final pending = Completer<http.Response>(), started = Completer<void>();
+    final first = MockClient((r) async {
+      if (r.url.path.endsWith('/social')) {
+        started.complete();
+        return pending.future;
+      }
+      return _json(_profile('account-a'));
+    });
+    final second = MockClient((_) async => _json(_profile('account-b')));
+    final container = ProviderContainer(
+      overrides: [userClientProvider.overrideWithValue(_api(first))],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(memberProfileProvider, (_, _) {});
+    addTearDown(sub.close);
+    await container.read(memberProfileProvider.future);
+    final old = container
+        .read(memberProfileProvider.notifier)
+        .refreshSocialStats();
+    await started.future;
+    container.updateOverrides([
+      userClientProvider.overrideWithValue(_api(second)),
+    ]);
+    await container.read(memberProfileProvider.future);
+    pending.complete(_json({'followerCount': 999, 'followingCount': 999}));
+    await old;
+    final result = container.read(memberProfileProvider).requireValue!;
+    expect(result.id, 'account-b');
+    expect(result.socialStats?.followerCount, 3);
+  });
+
+  test('malformed counts preserve the confirmed profile', () async {
+    final client = MockClient(
+      (r) async => r.url.path.endsWith('/social')
+          ? _json({'followerCount': -1, 'followingCount': 0})
+          : _json(_profile('account-a')),
+    );
+    final container = ProviderContainer(
+      overrides: [userClientProvider.overrideWithValue(_api(client))],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(memberProfileProvider, (_, _) {});
+    addTearDown(sub.close);
+    await container.read(memberProfileProvider.future);
+    await container.read(memberProfileProvider.notifier).refreshSocialStats();
+    expect(
+      container
+          .read(memberProfileProvider)
+          .requireValue
+          ?.socialStats
+          ?.followerCount,
+      3,
+    );
+  });
+
   test('profile summaries cannot inherit another account’s details', () {
     final first = MemberProfile.fromJson(_profile('account-a'));
     final second = MemberProfile.fromJson({

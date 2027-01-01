@@ -13,7 +13,7 @@ class DailyConversationPrompt {
   factory DailyConversationPrompt.fromDiscovery(DailyDiscoveryCard card) =>
       DailyConversationPrompt(
         practiceLanguage: card.language,
-        topicLanguage: card.language,
+        topicLanguage: card.textLanguage,
         topic: card.title,
         category: card.category,
         discoveryCard: card,

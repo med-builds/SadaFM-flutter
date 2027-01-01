@@ -276,8 +276,9 @@ class LiveVoice extends ChangeNotifier {
   bool _hasServerClock = false;
   int? _lastMicroInviteServerExpiry;
   String? _lastMicroInviteId;
-  bool _closed = false, _fetching = false, _refreshAgain = false;
-  Future<void>? _snapshotInFlight;
+  bool _closed = false, _refreshAgain = false;
+  Completer<void>? _snapshotRequest;
+  Future<void>? get _snapshotInFlight => _snapshotRequest?.future;
   int _audienceRevision = 0;
   int get audienceRevision => _audienceRevision;
   bool _sendingNetworkMode = false;
@@ -354,7 +355,7 @@ class LiveVoice extends ChangeNotifier {
   bool get connected => _media?.connectionState == lk.ConnectionState.connected;
   bool get reconnecting =>
       _media?.connectionState == lk.ConnectionState.reconnecting;
-  bool get refreshing => _fetching;
+  bool get refreshing => _snapshotRequest != null;
   String? get localRoomUserId => _media?.localParticipant?.identity;
 
   /// No speculative room title, role or activity content is exported.
@@ -441,6 +442,7 @@ class LiveVoice extends ChangeNotifier {
   }
 
   void notifyActivityDeadline() => notifyListeners();
+
   bool get micOn => _media?.localParticipant?.isMicrophoneEnabled() ?? false;
   bool get canSwitchAudioOutput => _audioOutput.canSwitch;
   bool get speakerOutputPreferred => _audioOutput.speakerPreferred;
@@ -673,20 +675,20 @@ class LiveVoice extends ChangeNotifier {
         (_) => _scheduleActivityAudioUpdate(media),
       )
       ..on<lk.RoomReconnectingEvent>((_) {
-        _snapshotEpoch++;
-        _snapshotFailures = 0;
-        _timer?.cancel();
+        if (_closed || !identical(media, _media)) return;
+        _invalidateSnapshot();
         _roomElapsed.stop();
         fresh = false;
         if (micOn || _unmuteInFlight) unawaited(_stopMicrophone());
         notifyListeners();
       })
       ..on<lk.RoomReconnectedEvent>((_) {
+        if (_closed || !identical(media, _media)) return;
         unawaited(refresh());
       })
       ..on<lk.RoomDisconnectedEvent>((_) {
-        _snapshotEpoch++;
-        _timer?.cancel();
+        if (_closed || !identical(media, _media)) return;
+        _invalidateSnapshot();
         _roomElapsed.stop();
         fresh = false;
         if (micOn || _unmuteInFlight) {
@@ -704,17 +706,21 @@ class LiveVoice extends ChangeNotifier {
         notifyListeners();
       })
       ..on<lk.ParticipantPermissionsUpdatedEvent>((_) {
+        if (_closed || !identical(media, _media)) return;
         if (!mayPublish && (micOn || _unmuteInFlight)) {
           unawaited(microphone(false));
         }
         _scheduleRefresh();
       })
       ..on<lk.ParticipantAttributesChanged>((_) {
+        if (_closed || !identical(media, _media)) return;
         _refreshSeatCountdown();
         notifyListeners();
       })
       ..on<lk.ParticipantConnectionQualityUpdatedEvent>((event) {
-        if (event.participant.identity != media.localParticipant?.identity) {
+        if (_closed ||
+            !identical(media, _media) ||
+            event.participant.identity != media.localParticipant?.identity) {
           return;
         }
         final nextMode = switch (event.connectionQuality) {
@@ -727,7 +733,11 @@ class LiveVoice extends ChangeNotifier {
         if (nextMode != null) _queueNetworkMode(nextMode);
       })
       ..on<lk.DataReceivedEvent>((event) {
-        if (event.participantIdentity.isNotEmpty) return;
+        if (_closed ||
+            !identical(media, _media) ||
+            event.participantIdentity.isNotEmpty) {
+          return;
+        }
         if (event.topic == 'room-events') {
           _handleRoomEvent(event.data);
         } else if (event.topic == 'room-chat') {
@@ -992,6 +1002,20 @@ class LiveVoice extends ChangeNotifier {
     _timer = Timer(delay, refresh);
   }
 
+  // A read started before the media connection changed cannot authorize the
+  // new session. Release its waiters and let the new epoch fetch immediately.
+  // The HTTP completion is still safely ignored if it arrives later.
+  void _invalidateSnapshot() {
+    _snapshotEpoch++;
+    _snapshotFailures = 0;
+    _timer?.cancel();
+    _timer = null;
+    _refreshAgain = false;
+    final previous = _snapshotRequest;
+    _snapshotRequest = null;
+    if (previous != null && !previous.isCompleted) previous.complete();
+  }
+
   void _retrySnapshot(Object failure) {
     final delay = transientReadRetryDelay(_snapshotFailures++, failure);
     if (delay != null) _scheduleRefresh(delay);
@@ -1018,14 +1042,13 @@ class LiveVoice extends ChangeNotifier {
   Future<void> refresh() async {
     final id = roomId, media = _media;
     if (_closed || id == null || !connected) return;
-    if (_fetching) {
+    if (_snapshotRequest != null) {
       _refreshAgain = true;
       return;
     }
     _timer?.cancel();
-    _fetching = true;
     final completion = Completer<void>();
-    _snapshotInFlight = completion.future;
+    _snapshotRequest = completion;
     final epoch = _snapshotEpoch;
     bool isCurrent() =>
         !_closed &&
@@ -1109,7 +1132,7 @@ class LiveVoice extends ChangeNotifier {
           // Uncertain native teardown retains the audio lease. Still remove
           // the revoked room from the app rather than exposing stale state.
         }
-        if (_closed || roomId != id) return;
+        if (_closed || roomId != id || _media != null) return;
         final ended = _isClosedRoom(e);
         unavailableRoom = (roomId: id, ended: ended);
         _finishRoomSummary(completed: ended);
@@ -1122,18 +1145,20 @@ class LiveVoice extends ChangeNotifier {
         draftMentions = [];
         draftReplyTo = null;
         clearActivityDraft();
+        notifyListeners();
       } else if (isCurrent()) {
         _retrySnapshot(e);
       }
     } finally {
-      _fetching = false;
-      _snapshotInFlight = null;
-      notifyListeners();
-      if (_refreshAgain) {
-        _refreshAgain = false;
-        _scheduleRefresh();
+      if (identical(_snapshotRequest, completion)) {
+        _snapshotRequest = null;
+        notifyListeners();
+        if (_refreshAgain) {
+          _refreshAgain = false;
+          _scheduleRefresh();
+        }
       }
-      completion.complete();
+      if (!completion.isCompleted) completion.complete();
     }
   }
 
@@ -2130,9 +2155,7 @@ class LiveVoice extends ChangeNotifier {
       ..reset();
     _roomElapsed.stop();
     _micIntent++;
-    _snapshotEpoch++;
-    _snapshotFailures = 0;
-    _timer?.cancel();
+    _invalidateSnapshot();
     _reactionExpiry?.cancel();
     _stageInviteExpiry?.cancel();
     _stageInviteExpiry = null;

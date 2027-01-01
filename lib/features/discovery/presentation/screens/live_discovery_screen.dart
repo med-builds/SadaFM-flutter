@@ -33,6 +33,11 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   final RestorableBool _languageChosen = RestorableBool(false);
   final RestorableDouble _scrollOffset = RestorableDouble(0);
   final RestorableInt _promptRotation = RestorableInt(0);
+  final RestorableString _promptDate = RestorableString('');
+  int _rotationFor(DateTime now) =>
+      _promptDate.value == now.toIso8601String().split('T').first
+      ? _promptRotation.value
+      : 0;
   final RestorableBool _forYouOnly = RestorableBool(false);
   final RestorableBool _searchOpen = RestorableBool(false);
   final RestorableTextEditingController _search =
@@ -74,6 +79,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     registerForRestoration(_languageChosen, 'language_chosen');
     registerForRestoration(_scrollOffset, 'scroll_offset');
     registerForRestoration(_promptRotation, 'prompt_rotation');
+    registerForRestoration(_promptDate, 'prompt_date');
     registerForRestoration(_forYouOnly, 'for_you_only');
     registerForRestoration(_searchOpen, 'search_open');
     registerForRestoration(_search, 'room_search');
@@ -95,6 +101,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     _languageChosen.dispose();
     _scrollOffset.dispose();
     _promptRotation.dispose();
+    _promptDate.dispose();
     _forYouOnly.dispose();
     _searchOpen.dispose();
     _search.dispose();
@@ -122,6 +129,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
         _scrollOffset.value = 0;
         _restoreScrollAfterLoad = false;
       }
+      if (_selectedLanguage.value != language) _promptRotation.value = 0;
       _selectedLanguage.value = language;
       _languageChosen.value = true;
     } else if (!_languageChosen.value) {
@@ -294,6 +302,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       return;
     }
     setState(() {
+      if (_selectedLanguage.value != language) _promptRotation.value = 0;
       _selectedLanguage.value = language;
       _languageChosen.value = true;
       _scrollingRooms = null;
@@ -322,6 +331,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       _forYouOnly.value = false;
       _search.value.clear();
       _scrollingRooms = null;
+      if (_selectedLanguage.value != null) _promptRotation.value = 0;
       _selectedLanguage.value = null;
       _languageChosen.value = true;
       _scrollOffset.value = 0;
@@ -499,7 +509,11 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     });
   }
 
-  void _rotatePrompt() => setState(() => _promptRotation.value++);
+  void _rotatePrompt() => setState(() {
+    final now = DateTime.now();
+    _promptRotation.value = _rotationFor(now) + 1;
+    _promptDate.value = now.toIso8601String().split('T').first;
+  });
 
   Future<void> _openRoom(ListedRoom room) async {
     if (_joiningRoomId != null) return;
@@ -619,9 +633,12 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
         profile?.nativeLanguage ??
         'en';
     final now = DateTime.now();
-    final serverPrompt = _promptRotation.value == 0
-        ? profile?.dailyDiscovery?.forLanguage(promptLanguage, now)
-        : null;
+    final rotation = _rotationFor(now);
+    final serverPrompt = profile?.dailyDiscovery?.forLanguage(
+      promptLanguage,
+      now,
+      rotation: rotation,
+    );
     final prompt = serverPrompt != null
         ? DailyConversationPrompt.fromDiscovery(serverPrompt)
         : DailyConversationPrompt.forLanguage(
@@ -629,7 +646,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
             now: now,
             interests: profile?.details.interests ?? const [],
             learningObjectives: profile?.details.learningObjectives ?? const [],
-            rotation: _promptRotation.value,
+            rotation: rotation,
           );
 
     return ListenableBuilder(

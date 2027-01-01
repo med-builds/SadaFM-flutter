@@ -6,6 +6,7 @@ class DailyDiscoveryCard {
     required this.kind,
     required this.category,
     required this.language,
+    required this.textLanguage,
     required this.title,
     required this.creationTitle,
     this.description,
@@ -15,15 +16,18 @@ class DailyDiscoveryCard {
   final DailyDiscoveryCardKind kind;
   final String category;
   final String language;
+  final String textLanguage;
   final String title;
   final String creationTitle;
   final String? description;
   final String? descriptionLanguage;
 
   static DailyDiscoveryCard? _tryParse(Object? value, String language) {
-    if (value is! Map<String, dynamic> || value['language'] != language) {
-      return null;
-    }
+    if (value is! Map<String, dynamic>) return null;
+    final textLanguage = value['language'];
+    // The catalogue deliberately falls back to English content while keeping
+    // the requested practice language in the server's creation action.
+    if (textLanguage != language && textLanguage != 'en') return null;
 
     final kind = switch (value['type']) {
       'CONVERSATION_STARTER' => DailyDiscoveryCardKind.conversation,
@@ -52,6 +56,7 @@ class DailyDiscoveryCard {
       kind: kind,
       category: _nonBlank(value['category']) ?? '',
       language: language,
+      textLanguage: textLanguage as String,
       title: title,
       creationTitle: creationTitle,
       description: _nonBlank(value['description']),
@@ -67,7 +72,7 @@ class DailyDiscovery {
   const DailyDiscovery._(this.localDate, this.cards);
 
   final String localDate;
-  final Map<String, DailyDiscoveryCard> cards;
+  final Map<String, List<DailyDiscoveryCard>> cards;
 
   static DailyDiscovery? tryParse(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -75,7 +80,7 @@ class DailyDiscovery {
         value['byLanguage'] is! Map<String, dynamic>) {
       return null;
     }
-    final cards = <String, DailyDiscoveryCard>{};
+    final cards = <String, List<DailyDiscoveryCard>>{};
     final slot = switch (value['dailyKind']) {
       'language' => 'expression',
       'activity' => 'activity',
@@ -84,10 +89,11 @@ class DailyDiscovery {
     for (final entry in (value['byLanguage'] as Map<String, dynamic>).entries) {
       final collection = entry.value;
       if (collection is! Map<String, dynamic>) continue;
-      final card =
-          DailyDiscoveryCard._tryParse(collection[slot], entry.key) ??
-          DailyDiscoveryCard._tryParse(collection['conversation'], entry.key);
-      if (card != null) cards[entry.key] = card;
+      final options = [
+        for (final key in {slot, 'conversation', 'expression', 'activity'})
+          ?DailyDiscoveryCard._tryParse(collection[key], entry.key),
+      ];
+      if (options.isNotEmpty) cards[entry.key] = List.unmodifiable(options);
     }
     if (cards.isEmpty) return null;
     return DailyDiscovery._(
@@ -96,8 +102,19 @@ class DailyDiscovery {
     );
   }
 
-  DailyDiscoveryCard? forLanguage(String language, DateTime now) =>
-      localDate == now.toIso8601String().split('T').first
-      ? cards[language]
-      : null;
+  DailyDiscoveryCard? forLanguage(
+    String language,
+    DateTime now, {
+    int rotation = 0,
+  }) {
+    final options = cards[language];
+    if (localDate != now.toIso8601String().split('T').first ||
+        options == null ||
+        options.isEmpty ||
+        rotation < 0 ||
+        rotation >= options.length) {
+      return null;
+    }
+    return options[rotation];
+  }
 }

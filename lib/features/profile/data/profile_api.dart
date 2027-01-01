@@ -5,10 +5,20 @@ import 'package:sadafm_mobile/features/profile/models/profile_creation.dart';
 class ProfileApi {
   const ProfileApi(this.http);
   final ApiClient http;
-  Future<ApiResponse> me() => http.request('GET', ['users', 'me']);
+  Map<String, String> get _discoveryQuery => {
+    'utcOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes
+        .clamp(-840, 840)
+        .toString(),
+  };
+  Future<ApiResponse> me() =>
+      http.request('GET', ['users', 'me'], query: _discoveryQuery);
   Future<ApiResponse> deleteMe() => http.request('DELETE', ['users', 'me']);
-  Future<ApiResponse> create(ProfileCreation draft) =>
-      http.request('POST', ['users', 'me'], body: draft.toJson());
+  Future<ApiResponse> create(ProfileCreation draft) => http.request(
+    'POST',
+    ['users', 'me'],
+    query: _discoveryQuery,
+    body: draft.toJson(),
+  );
 
   Future<ApiResponse> edit(
     String name,
@@ -22,8 +32,12 @@ class ProfileApi {
     if (details != null) ...details.toJson(),
   });
 
-  Future<ApiResponse> patch(Map<String, dynamic> fields) =>
-      http.request('PATCH', ['users', 'me'], body: fields);
+  Future<ApiResponse> patch(Map<String, dynamic> fields) => http.request(
+    'PATCH',
+    ['users', 'me'],
+    query: _discoveryQuery,
+    body: fields,
+  );
 
   Future<ApiResponse> uploadAvatar(List<int> bytes, String contentType) =>
       http.request(

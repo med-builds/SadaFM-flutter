@@ -4,7 +4,7 @@
     "feature": "identity",
     "method": "POST",
     "path": "/api/v1/users/me",
-    "requirement": "Create profile; displayName, nativeLanguage, gender required; username optional; 201",
+    "requirement": "Create profile; displayName, nativeLanguage, gender required; username optional; 201; optional utcOffsetMinutes selects the server daily discovery catalogue",
     "status": "client wired; staging unverified",
     "evidence": "lib/features/profile/presentation/providers/member_profile_provider.dart; harness/build-log.md"
   },
@@ -13,16 +13,16 @@
     "feature": "identity",
     "method": "GET",
     "path": "/api/v1/users/me",
-    "requirement": "Owner profile including profile details; lists serialize as arrays and timezone is nullable",
+    "requirement": "Owner profile including profile details; lists serialize as arrays and timezone is nullable; optional utcOffsetMinutes selects the server daily discovery catalogue",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/profile/models/member_profile.dart; lib/features/profile/models/profile_details.dart; lib/features/profile/presentation/providers/member_profile_provider.dart; test/profile_details_test.dart; harness/build-log.md"
+    "evidence": "lib/features/profile/models/member_profile.dart; lib/features/profile/models/profile_details.dart; lib/features/profile/presentation/providers/member_profile_provider.dart; test/profile_details_test.dart; harness/build-log.md; test/profile_account_scope_test.dart; test/rooms_discovery_test.dart"
   },
   {
     "service": "user",
     "feature": "identity",
     "method": "PATCH",
     "path": "/api/v1/users/me",
-    "requirement": "Partial profile edit; supplied interests (max 8), learningObjectives (max 4), and availability (max 28 ISO weekday/slot entries) replace stored values; empty lists clear; empty timezone clears",
+    "requirement": "Partial profile edit; supplied interests (max 8), learningObjectives (max 4), and availability (max 28 ISO weekday/slot entries) replace stored values; empty lists clear; empty timezone clears; optional utcOffsetMinutes selects the server daily discovery catalogue",
     "status": "client wired; staging unverified",
     "evidence": "lib/features/profile/data/profile_api.dart; lib/features/profile/models/profile_details.dart; lib/features/profile/presentation/providers/member_profile_provider.dart; lib/features/profile/presentation/widgets/profile_details_editor.dart; lib/features/profile/presentation/widgets/profile_editor_sheet.dart; test/profile_details_test.dart; harness/build-log.md"
   },
@@ -202,9 +202,9 @@
     "feature": "social",
     "method": "GET",
     "path": "/api/v1/users/{userId}/social",
-    "requirement": "Social counts",
+    "requirement": "Follower/following counts and caller relationship; targeted owner counter refresh when Profile is visible",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/profile/data/profile_api.dart; memberRelationshipProvider"
+    "evidence": "lib/features/profile/data/profile_api.dart; memberRelationshipProvider; test/profile_account_scope_test.dart; test/support/account_journey.dart"
   },
   {
     "service": "user",
@@ -510,7 +510,7 @@
     "path": "/api/v1/voice-rooms/{roomId}/participants/snapshot",
     "requirement": "Joined; reconcile stage, queue, moderators, invites, chat/topic, activity/poll on reconnect",
     "status": "client wired; staging unverified",
-    "evidence": "lib/features/rooms/presentation/providers/live_voice_provider.dart; harness/build-log.md"
+    "evidence": "lib/features/rooms/presentation/providers/live_voice_provider.dart; harness/build-log.md; test/live_microphone_test.dart (immediate recovery after reconnect; obsolete response isolation)"
   },
   {
     "service": "live",

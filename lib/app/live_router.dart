@@ -274,7 +274,28 @@ class _LiveFrame extends ConsumerStatefulWidget {
 
 class _FrameState extends ConsumerState<_LiveFrame> {
   late final AppLifecycleListener lifecycle;
-  Timer? _alertsRefreshTimer;
+  Timer? _alertsRefreshTimer, _profileRefreshTimer;
+
+  void _queueProfileRefresh() {
+    if (widget.path != '/profile') return;
+    _profileRefreshTimer ??= Timer(const Duration(milliseconds: 200), () {
+      _profileRefreshTimer = null;
+      if (mounted && widget.path == '/profile') {
+        unawaited(
+          ref.read(memberProfileProvider.notifier).refreshSocialStats(),
+        );
+      }
+    });
+  }
+
+  void _refreshVisibleProfileContent() {
+    _queueProfileRefresh();
+    if (widget.path == '/rooms') {
+      unawaited(
+        ref.read(memberProfileProvider.notifier).refreshDailyDiscovery(),
+      );
+    }
+  }
 
   void _refreshAlerts() {
     _alertsRefreshTimer?.cancel();
@@ -300,6 +321,7 @@ class _FrameState extends ConsumerState<_LiveFrame> {
         ref.invalidate(publicMemberLiveRoomProvider);
         ref.invalidate(accountPreferencesProvider);
         ref.invalidate(earnedProgressProvider);
+        _refreshVisibleProfileContent();
         final voice = ref.read(liveVoiceProvider);
         unawaited(voice.refreshBluetoothPermission());
         unawaited(
@@ -318,8 +340,11 @@ class _FrameState extends ConsumerState<_LiveFrame> {
   void didUpdateWidget(_LiveFrame oldWidget) {
     super.didUpdateWidget(oldWidget);
     final path = widget.path;
-    if (oldWidget.path == path ||
-        (path != '/profile' && path != '/achievements') ||
+    if (oldWidget.path == path) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.path == path) _refreshVisibleProfileContent();
+    });
+    if ((path != '/profile' && path != '/achievements') ||
         !ref.read(earnedProgressProvider.exists)) {
       return;
     }
@@ -338,6 +363,7 @@ class _FrameState extends ConsumerState<_LiveFrame> {
   @override
   void dispose() {
     _alertsRefreshTimer?.cancel();
+    _profileRefreshTimer?.cancel();
     lifecycle.dispose();
     super.dispose();
   }
@@ -367,6 +393,7 @@ class _FrameState extends ConsumerState<_LiveFrame> {
         ref.invalidate(publicMemberProvider(id));
         ref.invalidate(publicMemberLiveRoomProvider(id));
         ref.invalidate(memberPageProvider);
+        _queueProfileRefresh();
       } else {
         if (signal.refresh) {
           ref.read(memberRelationshipChangesProvider.notifier).clear();
@@ -374,6 +401,7 @@ class _FrameState extends ConsumerState<_LiveFrame> {
           ref.invalidate(dmUnreadProvider);
           ref.invalidate(dmInboxProvider);
           _refreshAlerts();
+          _queueProfileRefresh();
         } else {
           // Keep the window anchored to the first arrival so a sustained
           // burst cannot postpone reconciliation indefinitely.

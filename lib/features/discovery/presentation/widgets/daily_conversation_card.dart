@@ -26,12 +26,13 @@ class DailyConversationCard extends StatelessWidget {
     const accent = SadaAccent.dailyBlue;
     final tone = accent.colors(colors);
     final ink = colors.onSurface;
+    final practice = languageLabel(context, prompt.practiceLanguage);
     final title = switch (kind) {
-      DailyDiscoveryCardKind.expression => context.l.discoveryExpressionOfDay,
-      DailyDiscoveryCardKind.activity => context.l.activityPractise,
-      _ => context.l.todayConversationForLanguage(
-        languageLabel(context, prompt.practiceLanguage),
-      ),
+      DailyDiscoveryCardKind.expression =>
+        '${context.l.discoveryExpressionOfDay} · $practice',
+      DailyDiscoveryCardKind.activity =>
+        '${context.l.activityPractise} · $practice',
+      _ => context.l.todayConversationForLanguage(practice),
     };
     return Card.filled(
       margin: EdgeInsets.zero,

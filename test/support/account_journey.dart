@@ -114,6 +114,17 @@ Future<void> accountJourney(WidgetTester tester) async {
         200,
       );
     }
+    if (path == '/api/v1/users/member/social' && r.method == 'GET') {
+      return http.Response(
+        jsonEncode({
+          'followerCount': 3,
+          'followingCount': 1,
+          'followedByMe': false,
+          'followsMe': false,
+        }),
+        200,
+      );
+    }
     if (path == '/api/v1/users/member/following' && r.method == 'GET') {
       return http.Response(
         jsonEncode({
@@ -491,6 +502,8 @@ Future<void> accountJourney(WidgetTester tester) async {
   expect(find.text('No alerts yet'), findsOneWidget);
   await tester.tap(find.byKey(const ValueKey('sada-nav-destination-4')));
   await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 250));
+  await tester.pumpAndSettle();
   expect(find.text('Salma'), findsOneWidget);
   expect(
     container.read(memberProfileProvider).value?.createdAt,
@@ -500,7 +513,7 @@ Future<void> accountJourney(WidgetTester tester) async {
   expect(
     find.descendant(
       of: find.byKey(const ValueKey('profile-followers')),
-      matching: find.text('2'),
+      matching: find.text('3'),
     ),
     findsOneWidget,
   );

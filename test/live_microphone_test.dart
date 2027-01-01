@@ -1346,22 +1346,21 @@ void main() {
     },
   );
   test(
-    'a stale snapshot cannot restore pre-reconnect stage permissions',
+    'reconnected room recovers without waiting for an obsolete snapshot',
     () async {
       snapshotResponse = Completer<void>();
       final pending = snapshotResponse!;
       snapshotStarted = Completer<void>();
       final oldRead = voice.refresh();
       await snapshotStarted!.future;
+      final readsBefore = snapshotReads;
 
       media.connectionState = lk.ConnectionState.reconnecting;
       media.events.streamCtrl.add(const lk.RoomReconnectingEvent());
       await Future<void>.delayed(Duration.zero);
+      expect(voice.fresh, isFalse);
+      expect(voice.refreshing, isFalse);
       role = 'LISTENER';
-      media.connectionState = lk.ConnectionState.connected;
-      media.events.streamCtrl.add(const lk.RoomReconnectedEvent());
-      await Future<void>.delayed(Duration.zero);
-
       final recovered = Completer<void>();
       voice.addListener(() {
         if (voice.fresh &&
@@ -1370,16 +1369,56 @@ void main() {
           recovered.complete();
         }
       });
-      pending.complete();
-      await oldRead;
-      expect(voice.fresh, isFalse);
+      media.connectionState = lk.ConnectionState.connected;
+      media.events.streamCtrl.add(const lk.RoomReconnectedEvent());
+      await recovered.future.timeout(const Duration(seconds: 5));
+      expect(pending.isCompleted, isFalse);
+      expect(snapshotReads, readsBefore + 1);
+      expect(voice.joined?.role, 'LISTENER');
       await voice.microphone(true);
       expect(media.localParticipant.capture, isNot(contains(true)));
-      await recovered.future.timeout(const Duration(seconds: 5));
+      pending.complete();
+      await oldRead;
+      expect(voice.fresh, isTrue);
       expect(voice.joined?.role, 'LISTENER');
       expect(voice.micOn, isFalse);
     },
   );
+
+  test('obsolete completion cannot unlock a newer reconnect read', () async {
+    snapshotResponse = Completer<void>();
+    final oldPending = snapshotResponse!;
+    snapshotStarted = Completer<void>();
+    final oldRead = voice.refresh();
+    await snapshotStarted!.future;
+    media.connectionState = lk.ConnectionState.reconnecting;
+    media.events.streamCtrl.add(const lk.RoomReconnectingEvent());
+    await Future<void>.delayed(Duration.zero);
+    role = 'LISTENER';
+    snapshotResponse = Completer<void>();
+    final newPending = snapshotResponse!;
+    snapshotStarted = Completer<void>();
+    media.connectionState = lk.ConnectionState.connected;
+    media.events.streamCtrl.add(const lk.RoomReconnectedEvent());
+    await snapshotStarted!.future;
+    oldPending.complete();
+    await oldRead;
+    expect(voice.refreshing, isTrue);
+    expect(voice.fresh, isFalse);
+    final recovered = Completer<void>();
+    voice.addListener(() {
+      if (voice.fresh &&
+          voice.joined?.role == 'LISTENER' &&
+          !voice.refreshing &&
+          !recovered.isCompleted) {
+        recovered.complete();
+      }
+    });
+    newPending.complete();
+    await recovered.future.timeout(const Duration(seconds: 5));
+    expect(voice.refreshing, isFalse);
+    expect(voice.joined?.role, 'LISTENER');
+  });
 
   test(
     'a temporary backend failure mutes capture and automatically recovers',

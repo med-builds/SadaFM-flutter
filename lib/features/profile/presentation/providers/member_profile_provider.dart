@@ -20,16 +20,35 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
   late ProfileApi _api;
   ProfileApi? _unconfirmedCreate;
   ProfileApi? _languageWrite;
+  bool _initialized = false;
+  ProfileApi? _socialRefreshApi, _dailyRefreshApi;
+  Future<void>? _socialRefreshTask;
+  bool _socialRefreshAgain = false;
+  (String, int)? _discoveryStamp;
+
+  static (String, int) _localDiscoveryStamp() {
+    final now = DateTime.now();
+    return (
+      now.toIso8601String().split('T').first,
+      now.timeZoneOffset.inMinutes,
+    );
+  }
 
   @override
   Future<MemberProfile?> build() async {
     _api = ProfileApi(ref.watch(userClientProvider));
+    _initialized = true;
+    _discoveryStamp = null;
     return _load();
   }
 
   Future<MemberProfile?> _load([ProfileApi? api]) async {
+    final source = api ?? _api;
+    final stamp = _localDiscoveryStamp();
     try {
-      return MemberProfile.fromJson((await (api ?? _api).me()).data);
+      final profile = MemberProfile.fromJson((await source.me()).data);
+      if (_isCurrent(source)) _discoveryStamp = stamp;
+      return profile;
     } on ApiFailure catch (error) {
       if (error.status == 404 &&
           error.problemType == 'urn:SadaFM:user:problem:user-not-found') {
@@ -52,6 +71,91 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
 
   void _requireCurrent(ProfileApi api) {
     if (!_isCurrent(api)) throw StateError('Account changed');
+  }
+
+  /// Refresh only the two owner counters. Never invalidate the whole profile
+  /// (and consequently onboarding or an open editor) for a follow event.
+  Future<void> refreshSocialStats() {
+    if (!_initialized || !_isCurrent(_api) || state.asData?.value == null) {
+      return Future.value();
+    }
+    final api = _api;
+    if (identical(_socialRefreshApi, api) && _socialRefreshTask != null) {
+      _socialRefreshAgain = true;
+      return _socialRefreshTask!;
+    }
+    _socialRefreshApi = api;
+    _socialRefreshAgain = false;
+    return _socialRefreshTask = _readSocialStats(api);
+  }
+
+  Future<void> _readSocialStats(ProfileApi api) async {
+    try {
+      do {
+        _socialRefreshAgain = false;
+        final id = state.asData?.value?.id;
+        if (id == null || !_isCurrent(api)) return;
+        try {
+          final response = await api.social(id);
+          if (!_isCurrent(api)) return;
+          // A newer relationship event may have arrived during this read.
+          // The trailing request will publish the newest observed counts.
+          final stats = MemberSocialStats.tryParse(response.data);
+          final current = state.asData?.value;
+          if (!_socialRefreshAgain &&
+              stats != null &&
+              current?.id == id &&
+              (current!.socialStats?.followerCount != stats.followerCount ||
+                  current.socialStats?.followingCount !=
+                      stats.followingCount)) {
+            state = AsyncData(current.withOwnerSummary(socialStats: stats));
+          }
+        } catch (_) {
+          // Optional counters: preserve the last confirmed values on failure.
+        }
+      } while (_isCurrent(api) && _socialRefreshAgain);
+    } finally {
+      if (identical(_socialRefreshApi, api)) {
+        _socialRefreshApi = null;
+        _socialRefreshTask = null;
+        _socialRefreshAgain = false;
+      }
+    }
+  }
+
+  /// Daily content is part of /me. Request it again only on a new local day,
+  /// timezone change, or a language update; apply just the optional summary.
+  Future<void> refreshDailyDiscovery() async {
+    if (!_initialized || !_isCurrent(_api)) return;
+    final api = _api, stamp = _localDiscoveryStamp();
+    final before = state.asData?.value;
+    if (before == null ||
+        _discoveryStamp == stamp ||
+        identical(_dailyRefreshApi, api)) {
+      return;
+    }
+    _dailyRefreshApi = api;
+    try {
+      final result = MemberProfile.fromJson((await api.me()).data);
+      if (!_isCurrent(api) || result.id != before.id) return;
+      final current = state.asData?.value;
+      // Do not publish a catalogue computed from a previous language/profile.
+      if (current?.id != before.id ||
+          !identical(current!.details, before.details) ||
+          !identical(current.languageMatrix, before.languageMatrix)) {
+        return;
+      }
+      _discoveryStamp = stamp;
+      if (result.dailyDiscovery != null) {
+        state = AsyncData(
+          current.withOwnerSummary(dailyDiscovery: result.dailyDiscovery),
+        );
+      }
+    } catch (_) {
+      // Keep a working profile and local conversation-starter fallback.
+    } finally {
+      if (identical(_dailyRefreshApi, api)) _dailyRefreshApi = null;
+    }
   }
 
   MemberProfile _updatedProfile(Object? response) {
@@ -140,6 +244,7 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
       }
     }
     if (!_isCurrent(api)) return false;
+    _discoveryStamp = _localDiscoveryStamp();
     state = AsyncData(created);
     if (created.socialStats == null) {
       unawaited(_enrichCreatedSummary(api, created.id));
@@ -388,6 +493,7 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
       }
       profile = latest.withPreservedSummaryFrom(state.asData?.value);
     }
+    _discoveryStamp = null;
     state = AsyncData(profile.withLanguageMatrix(matrix));
   }
 }

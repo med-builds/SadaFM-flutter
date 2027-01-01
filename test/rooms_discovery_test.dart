@@ -14,6 +14,7 @@ import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/discovery/data/discovery_api.dart';
 import 'package:sadafm_mobile/features/discovery/models/listed_room.dart';
+import 'package:sadafm_mobile/features/discovery/models/daily_conversation_prompt.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/providers/live_directory_provider.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/screens/live_discovery_screen.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/daily_conversation_card.dart';
@@ -74,6 +75,7 @@ Widget _app(
   ApiClient api,
   LiveDirectoryUpdate update, {
   LiveVoice? voice,
+  MemberProfile? profile,
   ApiClient? preferenceApi,
   String? restorationScopeId,
   Locale? locale,
@@ -91,7 +93,9 @@ Widget _app(
       (ref, language) =>
           directoryStream?.call(language) ?? Stream.value(update),
     ),
-    memberProfileProvider.overrideWith(_DiscoveryProfileController.new),
+    memberProfileProvider.overrideWith(
+      () => _DiscoveryProfileController(profile),
+    ),
     if (voice != null) liveVoiceProvider.overrideWithValue(voice),
   ],
   child: MaterialApp(
@@ -880,6 +884,90 @@ void main() {
     });
 
     expect(update!.participantCounts['http-room'], 9);
+  });
+
+  Map<String, dynamic> dailyCards(String day) => {
+    'localDate': day,
+    'dailyKind': 'activity',
+    'byLanguage': {
+      'fr': {
+        'activity': {
+          'type': 'ACTIVITY',
+          'language': 'en',
+          'title': 'Play Word Clue',
+          'description': 'Describe a word without saying it.',
+          'action': {
+            'type': 'CREATE_ROOM',
+            'payload': {'language': 'fr', 'title': 'Word Clue'},
+          },
+        },
+        'conversation': {
+          'type': 'CONVERSATION_STARTER',
+          'language': 'fr',
+          'title': 'Un voyage mémorable',
+          'action': {
+            'type': 'CREATE_ROOM',
+            'payload': {'language': 'fr', 'title': 'Un voyage mémorable'},
+          },
+        },
+      },
+    },
+  };
+
+  test(
+    'server activity content language and room practice language stay separate',
+    () {
+      final today = DateTime(2026, 12, 28);
+      final data = DailyDiscovery.tryParse(dailyCards('2026-12-28'))!;
+      final card = data.forLanguage('fr', today)!;
+      expect(card.kind, DailyDiscoveryCardKind.activity);
+      final prompt = DailyConversationPrompt.fromDiscovery(card);
+      expect(prompt.practiceLanguage, 'fr');
+      expect(prompt.topicLanguage, 'en');
+      expect(prompt.discoveryCard?.creationTitle, 'Word Clue');
+      expect(
+        data.forLanguage('fr', today, rotation: 1)?.title,
+        'Un voyage mémorable',
+      );
+      expect(data.forLanguage('fr', today, rotation: 2), isNull);
+      expect(
+        data.forLanguage('fr', today.add(const Duration(days: 1))),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets('another idea rotates through the actual server cards first', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = MockClient(
+      (_) async => http.Response(jsonEncode(_page([])), 200),
+    );
+    final api = _api(client);
+    final profile = MemberProfile(
+      'me',
+      'Me',
+      'me',
+      'ar',
+      ['fr'],
+      '',
+      null,
+      dailyDiscovery: DailyDiscovery.tryParse(
+        dailyCards(DateTime.now().toIso8601String().split('T').first),
+      ),
+    );
+    await tester.pumpWidget(
+      _app(api, const LiveDirectoryUpdate([], {}), profile: profile),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Play Word Clue'), findsOneWidget);
+    expect(find.text('Practise together · French'), findsOneWidget);
+    await tester.tap(find.text('Another idea'));
+    await tester.pumpAndSettle();
+    expect(find.text('Un voyage mémorable'), findsOneWidget);
   });
 
   test('daily discovery accepts matching, current room creation actions', () {
@@ -1884,7 +1972,9 @@ void main() {
 }
 
 class _DiscoveryProfileController extends MemberProfileController {
+  _DiscoveryProfileController([this.profile]);
+  final MemberProfile? profile;
   @override
   Future<MemberProfile?> build() async =>
-      const MemberProfile('me', 'Me', 'me', 'ar', ['fr'], '', null);
+      profile ?? const MemberProfile('me', 'Me', 'me', 'ar', ['fr'], '', null);
 }
