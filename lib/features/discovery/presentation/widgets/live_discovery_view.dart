@@ -26,6 +26,7 @@ class LiveDiscoveryView extends StatelessWidget {
     required this.hasQuery,
     required this.endedRoomIds,
     required this.unlistedRoomIds,
+    this.unconfirmedRoomIds = const {},
     required this.preferredLanguages,
     required this.followedHosts,
     required this.selectedLanguage,
@@ -77,6 +78,7 @@ class LiveDiscoveryView extends StatelessWidget {
   final bool hasQuery;
   final Set<String> endedRoomIds;
   final Set<String> unlistedRoomIds;
+  final Set<String> unconfirmedRoomIds;
   final Set<String> preferredLanguages;
   final Set<String> followedHosts;
   final String? selectedLanguage;
@@ -187,7 +189,19 @@ class LiveDiscoveryView extends StatelessWidget {
                           DiscoveryDirectoryHeading(
                             liveCount: availabilityUnknown || isLoading
                                 ? 0
-                                : recommendedRooms.length + otherRooms.length,
+                                : recommendedRooms
+                                      .followedBy(otherRooms)
+                                      .where(
+                                        (room) =>
+                                            !unlistedRoomIds.contains(
+                                              room.id,
+                                            ) &&
+                                            !unconfirmedRoomIds.contains(
+                                              room.id,
+                                            ) &&
+                                            !endedRoomIds.contains(room.id),
+                                      )
+                                      .length,
                             trailing: IconButton(
                               tooltip: searchOpen
                                   ? MaterialLocalizations.of(context)
@@ -536,13 +550,21 @@ class LiveDiscoveryView extends StatelessWidget {
     recommended: preferredLanguages.contains(room.language),
     followedHost: followedHosts.contains(room.hostId),
     availabilityUnknown:
-        availabilityUnknown || unlistedRoomIds.contains(room.id),
+        availabilityUnknown ||
+        unlistedRoomIds.contains(room.id) ||
+        unconfirmedRoomIds.contains(room.id),
     ended: endedRoomIds.contains(room.id),
-    joinBlocked: joiningRoomId != null || unlistedRoomIds.contains(room.id),
+    joinBlocked:
+        joiningRoomId != null ||
+        unlistedRoomIds.contains(room.id) ||
+        (loading &&
+            room.id != currentRoomId &&
+            unconfirmedRoomIds.contains(room.id)),
     joining: joiningRoomId == room.id,
     pinned: pinnedRoomIds.contains(room.id),
     onAction: () {
-      if (availabilityUnknown && room.id != currentRoomId) {
+      if ((availabilityUnknown || unconfirmedRoomIds.contains(room.id)) &&
+          room.id != currentRoomId) {
         onRetryRooms();
       } else {
         onOpenRoom(room);

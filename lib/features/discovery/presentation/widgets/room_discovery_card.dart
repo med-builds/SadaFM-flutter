@@ -153,6 +153,8 @@ class RoomDiscoveryCard extends StatelessWidget {
     final showTopicText =
         topic.isNotEmpty && topic != room.title.trim() && !showPresetTopic;
     final canShowPeople =
+        !availabilityUnknown &&
+        !ended &&
         onOpenProfile != null &&
         (room.hostId != null || room.speakerProfiles.isNotEmpty);
     final attendance = context.l.roomAttendance(room.count);
@@ -171,10 +173,12 @@ class RoomDiscoveryCard extends StatelessWidget {
     }.values.take(5);
     final speakerAvatars = participants.take(3).toList();
     final hostLine = room.host == null
-        ? Text(
-            attendance,
-            style: context.text.bodySmall?.copyWith(color: foreground),
-          )
+        ? availabilityUnknown || ended
+              ? const SizedBox.shrink()
+              : Text(
+                  attendance,
+                  style: context.text.bodySmall?.copyWith(color: foreground),
+                )
         : Row(
             children: [
               if (hostId != null && hostProfile != null)
@@ -200,25 +204,23 @@ class RoomDiscoveryCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    Text(
-                      availabilityUnknown || ended
-                          ? attendance
-                          : context.l.host,
-                      semanticsLabel: !availabilityUnknown && !ended
-                          ? '${context.l.host} · $attendance'
-                          : null,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.text.bodySmall?.copyWith(
-                        color: foreground,
+                    if (!availabilityUnknown && !ended)
+                      Text(
+                        context.l.host,
+                        semanticsLabel: '${context.l.host} · $attendance',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.bodySmall?.copyWith(
+                          color: foreground,
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
               if (hostProfile == null &&
                   speakerAvatars.isNotEmpty &&
-                  !ended) ...[
+                  !ended &&
+                  !availabilityUnknown) ...[
                 const SizedBox(width: Space.sm),
                 _SpeakerAvatarStack(
                   speakers: speakerAvatars,

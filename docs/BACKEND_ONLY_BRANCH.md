@@ -13,6 +13,8 @@ APK workflow and sample data remain in main; they are not part of this app.
   invalid response failures stop rather than repeatedly requesting the backend.
   A stale pre-reconnect snapshot cannot restore permissions. A failed snapshot
   stops microphone capture; recovery requires a fresh explicit unmute.
+  On directory reconnect, previously loaded REST pages are revalidated;
+  unconfirmed rooms do not expose Join or stale attendance counts.
 - Bundled authored conversation and game packs are real selectable content, not fabricated participant state. Welcome portraits are decorative brand artwork.
 - Tests use controlled service responses in test/; they are never bundled. Offline preview-specific suites remain on main; live and shared-widget tests stay here.
 

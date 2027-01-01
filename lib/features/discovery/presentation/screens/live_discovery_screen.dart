@@ -49,6 +49,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   static const _roomPageSize = 20;
   final Map<String, ListedRoom> _rooms = {};
   LiveDirectoryUpdate? _lastLiveUpdate;
+  bool _restNeedsRefresh = false, _manualStreamRestart = false;
+  int _snapshotRevision = 0;
   final List<String> _pinnedRoomOrder = [];
   final Set<String> _hiddenRoomIds = {};
   int _loadGeneration = 0;
@@ -333,8 +335,10 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   Future<void> _loadRooms({
     bool retainResults = false,
     bool refreshStream = false,
+    int pageSize = _roomPageSize,
   }) async {
     final generation = ++_loadGeneration;
+    final snapshotRevision = _snapshotRevision;
     final language = _selectedLanguage.value;
     setState(() {
       _loading = true;
@@ -351,15 +355,21 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     try {
       final page = await ref
           .read(roomDirectoryPageLoaderProvider)
-          .load(language: language, size: _roomPageSize);
+          .load(language: language, size: pageSize);
       if (!mounted || generation != _loadGeneration) return;
       final closed = ref
           .read(liveDirectoryProvider(null))
           .asData
           ?.value
           .closedRoomIds;
-      if (refreshStream) ref.invalidate(liveDirectoryProvider(null));
+      if (refreshStream) {
+        _manualStreamRestart = true;
+        ref.invalidate(liveDirectoryProvider(null));
+      }
       setState(() {
+        // A REST request already in flight when a new live snapshot arrived
+        // cannot certify the recovered directory.
+        _restNeedsRefresh = snapshotRevision != _snapshotRevision;
         _rooms.clear();
         _rooms.addEntries(
           page.rooms
@@ -389,6 +399,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     if (_query.isNotEmpty ||
         _loading ||
         _loadingMore ||
+        _restNeedsRefresh ||
         (_loadMoreError != null && !retry) ||
         !_hasNextPage ||
         afterCreatedAt == null ||
@@ -415,8 +426,16 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           page.afterId == afterId) {
         throw const FormatException('Room feed cursor did not advance');
       }
+      final closed =
+          ref.read(liveDirectoryProvider(null)).asData?.value.closedRoomIds ??
+          _lastLiveUpdate?.closedRoomIds ??
+          const <String>{};
       setState(() {
-        _rooms.addEntries(page.rooms.map((room) => MapEntry(room.id, room)));
+        _rooms.addEntries(
+          page.rooms
+              .where((room) => !closed.contains(room.id))
+              .map((room) => MapEntry(room.id, room)),
+        );
         _hasNextPage = page.hasNext;
         _afterCreatedAt = page.afterCreatedAt;
         _afterId = page.afterId;
@@ -435,8 +454,49 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   }
 
   void _retryRooms() {
+    if (_loading) return;
+    _manualStreamRestart = true;
+    _restNeedsRefresh = _lastLiveUpdate != null;
     ref.invalidate(liveDirectoryProvider(null));
     unawaited(_loadRooms(retainResults: _rooms.isNotEmpty));
+  }
+
+  void _onDirectoryUpdate(AsyncValue<LiveDirectoryUpdate> next) {
+    if (next.isLoading || next.hasError) {
+      if (next.hasError) _manualStreamRestart = false;
+      if (_lastLiveUpdate != null && !_manualStreamRestart) {
+        _restNeedsRefresh = true;
+      }
+      return;
+    }
+    final update = next.asData?.value;
+    if (update == null) return;
+    for (final id in update.closedRoomIds) {
+      _rooms.remove(id);
+    }
+    final manual = _manualStreamRestart;
+    _manualStreamRestart = false;
+    if (!update.isSnapshot || _lastLiveUpdate == null || manual) return;
+
+    // The stream snapshot is capped at 100 rooms. Absence from it is not
+    // proof of closure. Reconcile loaded pages once, keeping confirmed live
+    // cards usable and all older REST-only cards unconfirmed in the meantime.
+    _restNeedsRefresh = true;
+    _snapshotRevision++;
+    final generation = _loadGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_restNeedsRefresh || generation != _loadGeneration) {
+        return;
+      }
+      final size = _rooms.length.clamp(_roomPageSize, 100).toInt();
+      if (_rooms.length > 100 &&
+          _query.isEmpty &&
+          _scrollController.hasClients) {
+        _scrollOffset.value = _scrollController.offset;
+        _restoreScrollAfterLoad = _scrollOffset.value > 0;
+      }
+      unawaited(_loadRooms(retainResults: true, pageSize: size));
+    });
   }
 
   void _rotatePrompt() => setState(() => _promptRotation.value++);
@@ -447,7 +507,11 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     final current = ref.read(liveVoiceProvider).roomId == room.id;
     if (!current) {
       if (latest.asData?.value.closedRoomIds.contains(room.id) ?? false) return;
-      if (latest.isLoading || latest.hasError) {
+      if (latest.isLoading ||
+          latest.hasError ||
+          (_restNeedsRefresh &&
+              !(latest.asData?.value.rooms.any((r) => r.id == room.id) ??
+                  false))) {
         _retryRooms();
         return;
       }
@@ -540,14 +604,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     final language = _selectedLanguage.value;
     final directory = liveDirectoryProvider(null);
     final liveDirectory = ref.watch(directory);
-    ref.listen(directory, (_, next) {
-      if (next.isLoading || next.hasError) return;
-      final update = next.asData?.value;
-      if (update == null) return;
-      for (final id in update.closedRoomIds) {
-        _rooms.remove(id);
-      }
-    });
+    ref.listen(directory, (_, next) => _onDirectoryUpdate(next));
     final voice = ref.watch(liveVoiceProvider);
     final imageOrigin = Uri.parse(ref.watch(configurationProvider).userOrigin);
     final profile = ref.watch(memberProfileProvider).asData?.value;
@@ -707,6 +764,11 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           hasQuery: query.isNotEmpty,
           endedRoomIds: endedRoomIds,
           unlistedRoomIds: unlistedRoomIds,
+          unconfirmedRoomIds: {
+            if (_restNeedsRefresh)
+              for (final room in visibleRooms)
+                if (!liveIds.contains(room.id)) room.id,
+          },
           preferredLanguages: learningLanguages,
           followedHosts: followedHosts,
           selectedLanguage: language,

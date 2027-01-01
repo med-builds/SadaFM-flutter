@@ -112,12 +112,18 @@ class RoomDirectoryPage {
         .toList();
     final hasNext = data['hasNext'] as bool? ?? rooms.length == requestedSize;
     String? afterCreatedAt, afterId;
-    final cursors = (data['cursors'] as List).cast<Map<String, dynamic>>();
-    if (hasNext && cursors.isNotEmpty) {
-      final elements = cursors.last['elements'] as List;
-      if (elements.length >= 2) {
-        afterCreatedAt = elements[0].toString();
-        afterId = elements[1].toString();
+    final cursors = data['cursors'];
+    if (hasNext && cursors is List && cursors.isNotEmpty) {
+      final last = cursors.last;
+      final elements = last is Map ? last['elements'] : null;
+      if (elements is List &&
+          elements.length >= 2 &&
+          elements[0] is String &&
+          DateTime.tryParse(elements[0] as String) != null &&
+          elements[1] is String &&
+          (elements[1] as String).trim().isNotEmpty) {
+        afterCreatedAt = elements[0] as String;
+        afterId = elements[1] as String;
       }
     }
     if (hasNext && (afterCreatedAt == null || afterId == null)) {
@@ -143,7 +149,9 @@ class LiveDirectoryUpdate {
     this.rooms,
     this.closedRoomIds, {
     this.participantCounts = const {},
+    this.isSnapshot = false,
   });
+  final bool isSnapshot;
   final List<ListedRoom> rooms;
   final Set<String> closedRoomIds;
   final Map<String, int> participantCounts;
@@ -200,6 +208,7 @@ class RoomDirectory {
       List.unmodifiable(_rooms!.values),
       Set.unmodifiable(_closedRoomIds),
       participantCounts: Map.unmodifiable(_participantCounts),
+      isSnapshot: event['type'] == 'SNAPSHOT',
     );
   }
 }

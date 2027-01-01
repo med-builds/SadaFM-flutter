@@ -19,6 +19,7 @@ import 'package:sadafm_mobile/features/discovery/presentation/screens/live_disco
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/daily_conversation_card.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/discovery_language_filters.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/room_discovery_card.dart';
+import 'package:sadafm_mobile/features/discovery/presentation/widgets/live_discovery_view.dart';
 import 'package:sadafm_mobile/features/profile/models/daily_discovery.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
@@ -815,9 +816,62 @@ void main() {
     },
   );
 
+  test('cursor pages preserve a server cursor beyond filtered rows', () {
+    final page = RoomDirectoryPage.fromJson({
+      'content': [],
+      'hasNext': true,
+      'cursors': [
+        {
+          'elements': ['2026-12-11T12:00:00Z', 'filtered-room'],
+        },
+      ],
+    });
+    expect(page.rooms, isEmpty);
+    expect(page.hasNext, isTrue);
+    expect(page.afterCreatedAt, '2026-12-11T12:00:00Z');
+    expect(page.afterId, 'filtered-room');
+  });
+
+  test('malformed next-room cursors fail before issuing another request', () {
+    for (final cursor in <Object?>[
+      null,
+      [],
+      [
+        {
+          'elements': [null, 'room'],
+        },
+      ],
+      [
+        {
+          'elements': ['not-a-date', 'room'],
+        },
+      ],
+      [
+        {
+          'elements': ['2026-12-11T12:00:00Z', null],
+        },
+      ],
+      [
+        {
+          'elements': ['2026-12-11T12:00:00Z', ''],
+        },
+      ],
+    ]) {
+      expect(
+        () => RoomDirectoryPage.fromJson({
+          'content': [],
+          'hasNext': true,
+          'cursors': cursor,
+        }),
+        throwsFormatException,
+      );
+    }
+  });
+
   test('live count updates include HTTP-only room rows', () {
     final directory = RoomDirectory();
-    directory.apply({'type': 'SNAPSHOT', 'rooms': []});
+    final snapshot = directory.apply({'type': 'SNAPSHOT', 'rooms': []})!;
+    expect(snapshot.isSnapshot, isTrue);
 
     final update = directory.apply({
       'type': 'ROOM_STATS',
@@ -1226,9 +1280,10 @@ void main() {
     final action = find.widgetWithText(FilledButton, locale.tryAgain);
 
     expect(Directionality.of(tester.element(card)), TextDirection.rtl);
+    expect(attendance, findsNothing);
     expect(
       tester.getTopLeft(title).dy,
-      lessThan(tester.getTopLeft(attendance).dy),
+      lessThan(tester.getTopLeft(find.text(locale.liveStatusUnknown)).dy),
     );
     expect(
       tester.getTopLeft(action).dy,
@@ -1385,17 +1440,21 @@ void main() {
         api,
         const LiveDirectoryUpdate([], {}),
         directoryStream: (language) => Stream.value(
-          LiveDirectoryUpdate([
-            if (language == null && ++subscriptions == 1)
-              const ListedRoom(
-                'stale-live',
-                'Closed live room',
-                '',
-                'fr',
-                'Host',
-                1,
-              ),
-          ], const {}),
+          LiveDirectoryUpdate(
+            [
+              if (language == null && ++subscriptions == 1)
+                const ListedRoom(
+                  'stale-live',
+                  'Closed live room',
+                  '',
+                  'fr',
+                  'Host',
+                  1,
+                ),
+            ],
+            const {},
+            isSnapshot: true,
+          ),
         ),
       ),
     );
@@ -1420,6 +1479,146 @@ void main() {
     expect(find.text('Closed live room'), findsNothing);
     expect(find.text('Still open'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a recovered snapshot revalidates cached rooms automatically', (
+    tester,
+  ) async {
+    final stream = StreamController<LiveDirectoryUpdate>.broadcast();
+    final recovery = Completer<http.Response>();
+    var requests = 0;
+    final api = _api(
+      MockClient((_) async {
+        requests++;
+        if (requests == 1) {
+          return http.Response(
+            jsonEncode(
+              _page([
+                _room('stale-rest', title: 'Stale room', language: 'fr'),
+                _room('open-room', title: 'Still open', language: 'fr'),
+              ]),
+            ),
+            200,
+          );
+        }
+        return recovery.future;
+      }),
+    );
+    addTearDown(api.client.close);
+    addTearDown(stream.close);
+    final live = ListedRoom.fromJson(
+      _room('open-room', title: 'Still open', language: 'fr'),
+    );
+    final snapshot = LiveDirectoryUpdate([live], const {}, isSnapshot: true);
+
+    await tester.pumpWidget(
+      _app(
+        api,
+        const LiveDirectoryUpdate([], {}),
+        directoryStream: (_) => stream.stream,
+      ),
+    );
+    stream.add(snapshot);
+    await tester.pumpAndSettle();
+    expect(requests, 1);
+    final stale = find.byKey(const ValueKey('live-discovery-room-stale-rest'));
+    final open = find.byKey(const ValueKey('live-discovery-room-open-room'));
+    expect(
+      tester.widget<RoomDiscoveryCard>(stale).availabilityUnknown,
+      isFalse,
+    );
+
+    // A new server snapshot following reconnect is bounded, not a full list.
+    stream.add(LiveDirectoryUpdate([live], const {}, isSnapshot: true));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(requests, 2);
+    expect(tester.widget<RoomDiscoveryCard>(stale).availabilityUnknown, isTrue);
+    expect(tester.widget<RoomDiscoveryCard>(stale).joinBlocked, isTrue);
+    expect(tester.widget<RoomDiscoveryCard>(open).availabilityUnknown, isFalse);
+    expect(tester.widget<RoomDiscoveryCard>(open).joinBlocked, isFalse);
+    expect(
+      tester
+          .widget<DiscoveryDirectoryHeading>(
+            find.byType(DiscoveryDirectoryHeading),
+          )
+          .liveCount,
+      1,
+    );
+    expect(
+      find.descendant(of: stale, matching: find.text('1 participant')),
+      findsNothing,
+    );
+
+    recovery.complete(
+      http.Response(
+        jsonEncode(
+          _page([_room('open-room', title: 'Still open', language: 'fr')]),
+        ),
+        200,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(stale, findsNothing);
+    expect(open, findsOneWidget);
+    expect(requests, 2);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('failed revalidation never advertises stale REST rooms as live', (
+    tester,
+  ) async {
+    final stream = StreamController<LiveDirectoryUpdate>.broadcast();
+    var requests = 0;
+    final api = _api(
+      MockClient((_) async {
+        requests++;
+        if (requests == 2) return http.Response('', 503);
+        return http.Response(
+          jsonEncode(
+            _page([_room('rest-room', title: 'Older room', language: 'fr')]),
+          ),
+          200,
+        );
+      }),
+    );
+    addTearDown(api.client.close);
+    addTearDown(stream.close);
+    final live = ListedRoom.fromJson(
+      _room('open-room', title: 'Still open', language: 'fr'),
+    );
+    LiveDirectoryUpdate snapshot() =>
+        LiveDirectoryUpdate([live], const {}, isSnapshot: true);
+
+    await tester.pumpWidget(
+      _app(
+        api,
+        const LiveDirectoryUpdate([], {}),
+        directoryStream: (_) => stream.stream,
+      ),
+    );
+    stream.add(snapshot());
+    await tester.pumpAndSettle();
+    stream.add(snapshot());
+    await tester.pumpAndSettle();
+    expect(requests, 2);
+    final rest = find.byKey(const ValueKey('live-discovery-room-rest-room'));
+    expect(tester.widget<RoomDiscoveryCard>(rest).availabilityUnknown, isTrue);
+    await tester.ensureVisible(rest);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: rest, matching: find.text('Try again')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    stream.add(snapshot());
+    await tester.pumpAndSettle();
+    expect(requests, 3);
+    expect(tester.widget<RoomDiscoveryCard>(rest).availabilityUnknown, isFalse);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('room prompt prefills the native create form on a small phone', (
