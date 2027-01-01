@@ -3,6 +3,9 @@ import 'package:sadafm_mobile/design_system/primary_action.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_input_constraints.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/engagements/data/quiz_rotation.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
@@ -162,8 +165,36 @@ class _EditState extends ConsumerState<ActivityEditor> {
     };
     return fields
             .take(requiredCount)
-            .every((field) => field.text.trim().isNotEmpty) &&
-        (mode != RoomActivity.truths || answer != null);
+            .indexed
+            .every(
+              (entry) =>
+                  validActivityText(entry.$2.text, _fieldLimit(entry.$1)),
+            ) &&
+        (mode != RoomActivity.truths ||
+            (answer != null && answer! >= 0 && answer! < 3)) &&
+        (mode != RoomActivity.word ||
+            !wordChainEnabled ||
+            (queuedWordClues.isNotEmpty &&
+                queuedWordClues.every(
+                  (clue) =>
+                      validActivityText(clue.prompt.text, 200) &&
+                      validActivityText(clue.answer.text, 120),
+                )));
+  }
+
+  int _fieldLimit(int index) => switch (mode) {
+    RoomActivity.truths => 140,
+    RoomActivity.poll => index == 0 ? 140 : 60,
+    RoomActivity.story => 160,
+    RoomActivity.word => index == 0 ? 200 : 120,
+    _ => 200,
+  };
+
+  String? _validateText(BuildContext context, String? value, int limit) {
+    final text = value ?? '';
+    if (!hasVisibleActivityText(text)) return context.l.requiredField;
+    if (text.trim().length > limit) return context.l.onboardingTextLimit(limit);
+    return null;
   }
 
   (String, String)? get _preferenceKey {
@@ -298,7 +329,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
     final question = widget.roomTitle.trim();
     if (expected == RoomActivity.hotSeat &&
         roomHasAuthoredQuestion(question) &&
-        question.characters.length <= 200) {
+        validActivityText(question, 200)) {
       setState(() => fields.first.text = question);
       return;
     }
@@ -686,7 +717,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
     }
     return widget.modes.contains(RoomActivity.hotSeat) &&
             topic.isNotEmpty &&
-            topic.characters.length <= 200
+            validActivityText(topic, 200)
         ? topic
         : null;
   }
@@ -931,28 +962,23 @@ class _EditState extends ConsumerState<ActivityEditor> {
                 mode != RoomActivity.quiz && i < labels.length;
                 i++
               )
-                TextFormField(
-                  key: ValueKey((mode, i)),
-                  style: c.text.bodyMedium,
-                  controller: fields[i],
-                  onChanged: (_) => _edited.add(mode),
-                  minLines: 1,
-                  maxLines: mode == RoomActivity.word && i == 1 ? 2 : 3,
-                  enabled: !busy,
-                  maxLength: truths
-                      ? 140
-                      : mode == RoomActivity.poll
-                      ? (i == 0 ? 140 : 60)
-                      : mode == RoomActivity.story
-                      ? 160
-                      : i == 0
-                      ? 200
-                      : mode == RoomActivity.word
-                      ? 120
-                      : 160,
-                  decoration: InputDecoration(labelText: labels[i]),
-                  validator: (v) =>
-                      (v ?? '').trim().isEmpty ? c.l.requiredField : null,
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.sm),
+                  child: TextFormField(
+                    key: ValueKey((mode, i)),
+                    style: c.text.bodyMedium,
+                    controller: fields[i],
+                    onChanged: (_) => _edited.add(mode),
+                    minLines: 1,
+                    maxLines: mode == RoomActivity.word && i == 1 ? 2 : 3,
+                    enabled: !busy,
+                    maxLength: _fieldLimit(i),
+                    maxLengthEnforcement: MaxLengthEnforcement.none,
+                    inputFormatters: [Utf16LengthFormatter(_fieldLimit(i))],
+                    buildCounter: utf16Counter(fields[i], _fieldLimit(i)),
+                    decoration: InputDecoration(labelText: labels[i]),
+                    validator: (v) => _validateText(c, v, _fieldLimit(i)),
+                  ),
                 ),
               if (mode == RoomActivity.word) ...[
                 SwitchListTile.adaptive(
@@ -1025,7 +1051,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
                             : c.l.activityDefaultTimer,
                       ),
                     ),
-                    for (final seconds in [15, 30, 60, 120, 180, 300])
+                    for (final seconds in activityDurationChoices(mode.code))
                       DropdownMenuItem(
                         value: seconds,
                         child: Text(c.l.activityDurationSeconds(seconds)),
@@ -1145,6 +1171,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
     padding: const EdgeInsets.only(bottom: Space.sm),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Space.sm,
       children: [
         if (_quizQuestions.length > 1)
           Row(
@@ -1181,9 +1208,11 @@ class _EditState extends ConsumerState<ActivityEditor> {
           controller: question.prompt,
           enabled: !busy,
           maxLength: 200,
+          maxLengthEnforcement: MaxLengthEnforcement.none,
+          inputFormatters: const [Utf16LengthFormatter(200)],
+          buildCounter: utf16Counter(question.prompt, 200),
           decoration: InputDecoration(labelText: c.l.activityPrompt),
-          validator: (value) =>
-              (value ?? '').trim().isEmpty ? c.l.requiredField : null,
+          validator: (value) => _validateText(c, value, 200),
         ),
         for (var i = 0; i < question.options.length; i++)
           TextFormField(
@@ -1191,12 +1220,17 @@ class _EditState extends ConsumerState<ActivityEditor> {
             controller: question.options[i],
             enabled: !busy,
             maxLength: 160,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
+            inputFormatters: const [Utf16LengthFormatter(160)],
+            buildCounter: utf16Counter(question.options[i], 160),
             decoration: InputDecoration(labelText: c.l.optionNumber(i + 1)),
             validator: (value) {
-              final option = (value ?? '').trim().toLowerCase();
-              if (option.isEmpty) return c.l.requiredField;
+              final invalid = _validateText(c, value, 160);
+              if (invalid != null) return invalid;
+              final option = activityComparableText(value!);
               if (i > 0 &&
-                  option == question.options.first.text.trim().toLowerCase()) {
+                  option ==
+                      activityComparableText(question.options.first.text)) {
                 return c.l.quizDifferentOptions;
               }
               return null;
@@ -1241,6 +1275,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
         key: ObjectKey(clue),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: Space.sm,
           children: [
             Row(
               children: [
@@ -1267,20 +1302,24 @@ class _EditState extends ConsumerState<ActivityEditor> {
               controller: clue.prompt,
               enabled: !busy,
               maxLength: 200,
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              inputFormatters: const [Utf16LengthFormatter(200)],
+              buildCounter: utf16Counter(clue.prompt, 200),
               decoration: InputDecoration(labelText: c.l.wordChainPrompt),
-              validator: (value) =>
-                  (value ?? '').trim().isEmpty ? c.l.requiredField : null,
+              validator: (value) => _validateText(c, value, 200),
             ),
             TextFormField(
               style: c.text.bodyMedium,
               controller: clue.answer,
               enabled: !busy,
               maxLength: 120,
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              inputFormatters: const [Utf16LengthFormatter(120)],
+              buildCounter: utf16Counter(clue.answer, 120),
               decoration: InputDecoration(
                 labelText: c.l.wordChainAnswer(index + 2),
               ),
-              validator: (value) =>
-                  (value ?? '').trim().isEmpty ? c.l.requiredField : null,
+              validator: (value) => _validateText(c, value, 120),
             ),
           ],
         ),

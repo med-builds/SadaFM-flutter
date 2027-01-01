@@ -91,8 +91,15 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
       final hasGame = room.activity != null;
       final hasPoll = room.poll != null;
       final hasActivity = hasGame || hasPoll;
-      final gameAttention = liveGameAttention(room, widget.currentUserId);
-      final pollAttention = livePollAttention(room);
+      final gameAttention = liveGameAttention(
+        room,
+        widget.currentUserId,
+        serverNowMillis: widget.voice.serverNowMillis,
+      );
+      final pollAttention = livePollAttention(
+        room,
+        serverNowMillis: widget.voice.serverNowMillis,
+      );
       final actionsReady =
           widget.voice.connected && widget.voice.fresh && !widget.voice.busy;
       final pair = (room.activity?['id'], room.poll?['id']);
@@ -181,7 +188,11 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
       final inlineGame =
           !showingPoll &&
           !activityFocus &&
-          canChooseActivityAnswer(room, widget.currentUserId) &&
+          canChooseActivityAnswer(
+            room,
+            widget.currentUserId,
+            serverNowMillis: widget.voice.serverNowMillis,
+          ) &&
           game?['flagAssetId'] == null &&
           InlineRoomChoices.fits(context, paneWidth, gameOptions);
       final inlineWord =

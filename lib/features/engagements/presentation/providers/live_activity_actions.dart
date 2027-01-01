@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sadafm_mobile/features/engagements/data/engagement_api.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_story.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_input_constraints.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
 
 final liveActivityActionsProvider =
@@ -15,7 +17,9 @@ class LiveActivityActions {
   final EngagementApi _api;
 
   Future<bool> start(Map<String, Object> fields) =>
-      _launch((roomId) => _api.start(roomId, fields), poll: false);
+      validActivityDuration(fields['type'], fields['durationSeconds'])
+      ? _launch((roomId) => _api.start(roomId, fields), poll: false)
+      : Future.value(false);
 
   Future<bool> openPoll(
     String question,
@@ -24,18 +28,24 @@ class LiveActivityActions {
     int? durationSeconds,
     bool? hideResultsUntilClose,
     bool? anonymous,
-  }) => _launch(
-    (roomId) => _api.openPoll(
-      roomId,
-      question,
-      optionA,
-      optionB,
-      durationSeconds: durationSeconds,
-      hideResultsUntilClose: hideResultsUntilClose,
-      anonymous: anonymous,
-    ),
-    poll: true,
-  );
+  }) =>
+      !validActivityText(question, 140) ||
+          !validActivityText(optionA, 60) ||
+          !validActivityText(optionB, 60) ||
+          !validActivityDuration('POLL', durationSeconds)
+      ? Future.value(false)
+      : _launch(
+          (roomId) => _api.openPoll(
+            roomId,
+            question.trim(),
+            optionA.trim(),
+            optionB.trim(),
+            durationSeconds: durationSeconds,
+            hideResultsUntilClose: hideResultsUntilClose,
+            anonymous: anonymous,
+          ),
+          poll: true,
+        );
 
   Future<bool> _launch(
     Future<Object?> Function(String roomId) action, {
@@ -79,21 +89,43 @@ class LiveActivityActions {
         (!manage || current.canManage);
   }
 
-  Future<bool> vote(String pollId, String choice) {
+  Future<bool> vote(String pollId, String choice) async {
     if (!_currentPoll(pollId) ||
         (choice != 'A' && choice != 'B') ||
         _voice.joined?.snapshot['engagement']?['myPollVote'] == choice) {
-      return Future.value(false);
+      return false;
     }
-    return _perform((roomId) => _voice.api.vote(roomId, pollId, choice));
+    if (activityDeadlineElapsed(
+      _voice.joined?.poll?['endsAt'],
+      _voice.serverNowMillis,
+    )) {
+      await _voice.refreshAfterCurrent();
+      return false;
+    }
+    final roomId = _voice.roomId;
+    final acknowledged = await _perform(
+      (roomId) => _voice.api.vote(roomId, pollId, choice),
+    );
+    // The server can return success with a CLOSED poll without recording
+    // the late vote. Only the authenticated snapshot confirms the selection.
+    final confirmed =
+        _voice.roomId == roomId &&
+        _voice.fresh &&
+        _voice.joined?.poll?['id'] == pollId &&
+        _voice.joined?.snapshot['engagement']?['myPollVote'] == choice;
+    if (confirmed && !acknowledged) {
+      _voice.error = null;
+      _voice.notifyListeners();
+    }
+    return confirmed;
   }
 
   Future<bool> closePoll(String pollId) => _currentPoll(pollId, manage: true)
       ? _perform((roomId) => _api.closeCurrentPoll(roomId, pollId))
       : Future.value(false);
 
-  Future<bool> guess(String activityId, int choice) {
-    if (!_currentActivity(activityId)) return Future.value(false);
+  Future<bool> guess(String activityId, int choice) async {
+    if (!_currentActivity(activityId)) return false;
     final room = _voice.joined!;
     final activity = room.activity!;
     final options = activity['options'] ?? activity['statements'];
@@ -104,9 +136,27 @@ class LiveActivityActions {
         activity['oddIndex'] != null ||
         activity['answerText'] != null ||
         room.snapshot['engagement']?['myGuess'] == choice) {
-      return Future.value(false);
+      return false;
     }
-    return _perform((roomId) => _api.guess(roomId, activityId, choice));
+    if (activity['type'] == 'QUIZ_ROUND' &&
+        activityDeadlineElapsed(activity['endsAt'], _voice.serverNowMillis)) {
+      await _voice.refreshAfterCurrent();
+      return false;
+    }
+    final roomId = _voice.roomId;
+    final acknowledged = await _perform(
+      (roomId) => _api.guess(roomId, activityId, choice),
+    );
+    final confirmed =
+        _voice.roomId == roomId &&
+        _voice.fresh &&
+        _voice.joined?.activity?['id'] == activityId &&
+        _voice.joined?.snapshot['engagement']?['myGuess'] == choice;
+    if (confirmed && !acknowledged) {
+      _voice.error = null;
+      _voice.notifyListeners();
+    }
+    return confirmed;
   }
 
   Future<bool> reveal(String activityId) => _currentActivity(activityId)
@@ -164,10 +214,12 @@ class LiveActivityActions {
       : Future.value(false);
 
   Future<bool> wordGuess(String guess, {String? activityId}) =>
-      activityId != null && !_currentActivity(activityId)
+      !validActivityText(guess, 120) ||
+          (activityId != null && !_currentActivity(activityId))
       ? Future.value(false)
       : _perform(
-          (roomId) => _api.wordGuess(roomId, guess, activityId: activityId),
+          (roomId) =>
+              _api.wordGuess(roomId, guess.trim(), activityId: activityId),
         );
 
   Future<bool> storyLine(
@@ -175,14 +227,15 @@ class LiveActivityActions {
     String? activityId,
     int? expectedTurn,
   }) =>
-      (activityId != null && !_currentActivity(activityId)) ||
+      !validActivityText(text, 300) ||
+          (activityId != null && !_currentActivity(activityId)) ||
           (expectedTurn != null &&
               _voice.joined?.activity?['turn'] != expectedTurn)
       ? Future.value(false)
       : _perform(
           (roomId) => _api.storyLine(
             roomId,
-            text,
+            text.trim(),
             activityId: activityId,
             expectedTurn: expectedTurn,
           ),

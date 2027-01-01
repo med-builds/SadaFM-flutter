@@ -205,7 +205,8 @@ class LiveVoice extends ChangeNotifier {
       _stageInviteExpiry,
       _seatCountdown,
       _networkModeTimer;
-  Timer? _activityPacingTimer;
+  Timer? _activityPacingTimer, _engagementDeadlineTimer;
+  final _deadlineReads = <(String, String, int), int>{};
   Timer? _activityAudioUpdate;
   String? _activitySpeakerId;
   int? _activitySpeakerEnergy;
@@ -265,6 +266,7 @@ class LiveVoice extends ChangeNotifier {
     }
     return roster[_activitySpeakerId];
   }
+
 
   (String, String)? _pacedActivity;
   (String, int)? _attemptedDeadline;
@@ -1042,6 +1044,7 @@ class LiveVoice extends ChangeNotifier {
         soloRoomIdleWarningTargetUserId = null;
       }
       fresh = true;
+      _refreshEngagementDeadlines();
       _refreshActivityPacing();
       error = null;
       final participant = media?.localParticipant;
@@ -1369,6 +1372,71 @@ class LiveVoice extends ChangeNotifier {
       if (_closed) return;
       if (!success) _clearActivityPacing();
       notifyListeners();
+    });
+  }
+
+  List<(String, String, int)> _pendingEngagementDeadlines() {
+    final poll = joined?.poll, game = joined?.activity;
+    final deadlines = <(String, String, int)>[];
+    final pollId = poll?['id'], pollEnd = poll?['endsAt'];
+    if (poll?['status'] == 'OPEN' &&
+        pollId is String &&
+        pollEnd is int &&
+        pollEnd > 0) {
+      deadlines.add((pollId, 'poll', pollEnd));
+    }
+    final quizId = game?['id'];
+    if (game?['type'] == 'QUIZ_ROUND' && quizId is String) {
+      final revealed = game?['answerIndex'] != null;
+      final end = game?[revealed ? 'quizReviewEndsAt' : 'endsAt'];
+      if (end is int && end > 0) {
+        deadlines.add((quizId, revealed ? 'quiz-review' : 'quiz', end));
+      }
+    }
+    return deadlines;
+  }
+
+  void _refreshEngagementDeadlines() {
+    _engagementDeadlineTimer?.cancel();
+    _engagementDeadlineTimer = null;
+    if (_closed || !connected || !fresh || roomId == null) return;
+    final deadlines = _pendingEngagementDeadlines();
+    _deadlineReads.removeWhere((key, _) => !deadlines.contains(key));
+    final now = serverNowMillis;
+    int? wait;
+    for (final key in deadlines) {
+      final attempts = _deadlineReads[key] ?? 0;
+      if (attempts >= 2) continue;
+      final remaining = key.$3 - now;
+      final delay = remaining > 0
+          ? remaining
+          : attempts == 0
+          ? 0
+          : 1000;
+      if (wait == null || delay < wait) wait = delay;
+    }
+    if (wait == null) return;
+    final expectedRoom = roomId;
+    _engagementDeadlineTimer = Timer(Duration(milliseconds: wait), () {
+      _engagementDeadlineTimer = null;
+      if (_closed || !connected || !fresh || roomId != expectedRoom) return;
+      final due = _pendingEngagementDeadlines()
+          .where(
+            (key) =>
+                key.$3 <= serverNowMillis && (_deadlineReads[key] ?? 0) < 2,
+          )
+          .toList();
+      if (due.isEmpty) {
+        _refreshEngagementDeadlines();
+        return;
+      }
+      for (final key in due) {
+        _deadlineReads[key] = (_deadlineReads[key] ?? 0) + 1;
+      }
+      // Disable elapsed answer actions immediately. The read-only fallback
+      // recovers missed server timer events; never reveal/advance locally.
+      notifyListeners();
+      _scheduleRefresh();
     });
   }
 
@@ -2041,6 +2109,9 @@ class LiveVoice extends ChangeNotifier {
     _reactionExpiry?.cancel();
     _stageInviteExpiry?.cancel();
     _stageInviteExpiry = null;
+    _engagementDeadlineTimer?.cancel();
+    _engagementDeadlineTimer = null;
+    _deadlineReads.clear();
     _seatCountdown?.cancel();
     _seatCountdown = null;
     _clearActivityPacing();

@@ -5,6 +5,7 @@ import 'package:flag/flag.dart';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_input_constraints.dart';
 import 'package:flutter/services.dart';
 import 'package:sadafm_mobile/features/engagements/models/ready_game_pack.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_story.dart';
@@ -951,6 +952,188 @@ void main() {
       },
     );
   }
+
+  test(
+    'activity input constraints follow Java UTF-16 lengths and visible text',
+    () {
+      expect(validActivityText('العربية 👩‍💻', 20), isTrue);
+      expect(validActivityText('😀' * 30, 60), isTrue);
+      expect(validActivityText('😀' * 31, 60), isFalse);
+      expect(validActivityText('\u200B\u3164\u2800', 60), isFalse);
+      expect(activityComparableText('Yes\u200B'), 'yes');
+      expect(validActivityDuration('HOT_SEAT', 15), isFalse);
+      expect(validActivityDuration('HOT_SEAT', 60), isTrue);
+      expect(validActivityDuration('POLL', 600), isTrue);
+      expect(validActivityDuration('POLL', 601), isFalse);
+      expect(validActivityDuration('FINISH_SENTENCE', 60), isFalse);
+    },
+  );
+
+  testWidgets('poll text counts UTF-16 units and refuses invisible questions', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 800);
+    addTearDown(tester.view.reset);
+    final requests = <http.Request>[];
+    final transport = MockClient((request) async {
+      requests.add(request);
+      return http.Response(jsonEncode(_snapshot()), 200);
+    });
+    addTearDown(transport.close);
+    final api = _api(transport);
+    final voice = _ConnectedVoice(RoomApi(api))
+      ..roomId = 'room-1'
+      ..signalSnapshot(_snapshot());
+    addTearDown(voice.dispose);
+    await tester.pumpWidget(_app(ActivityEditor(voice, [RoomActivity.poll])));
+    await tester.pumpAndSettle();
+    final question = find.byKey(const ValueKey((RoomActivity.poll, 0)));
+    final first = find.byKey(const ValueKey((RoomActivity.poll, 1)));
+    final second = find.byKey(const ValueKey((RoomActivity.poll, 2)));
+    expect(find.text('0/60'), findsNothing);
+    await tester.enterText(question, '\u200B\u3164');
+    await tester.enterText(first, '😀' * 31);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(first).controller!.text, '😀' * 30);
+    expect(find.text('60/60'), findsOneWidget);
+    await tester.enterText(second, 'No');
+    await tester.ensureVisible(find.text('Start an activity'));
+    await tester.tap(find.text('Start an activity'));
+    await tester.pumpAndSettle();
+    expect(find.text('This field is required'), findsOneWidget);
+    expect(requests, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Hot Seat timer never offers values the backend rejects', (
+    tester,
+  ) async {
+    final transport = MockClient(
+      (_) async => http.Response(jsonEncode(_snapshot()), 200),
+    );
+    addTearDown(transport.close);
+    final api = _api(transport);
+    final voice = _ConnectedVoice(RoomApi(api))
+      ..roomId = 'room-1'
+      ..signalSnapshot(_snapshot());
+    addTearDown(voice.dispose);
+    await tester.pumpWidget(
+      _app(ActivityEditor(voice, [RoomActivity.hotSeat], studio: true)),
+    );
+    await tester.pumpAndSettle();
+    final timer = tester.widget<DropdownButtonFormField<int>>(
+      find.byKey(const ValueKey(('duration', RoomActivity.hotSeat))),
+    );
+    expect(timer, isNotNull);
+    final menu = tester.widget<DropdownButton<int>>(
+      find.byType(DropdownButton<int>),
+    );
+    expect(menu.items!.map((item) => item.value), [0, 60, 120, 180, 300]);
+    expect(
+      await LiveActivityActions(voice, EngagementApi(api)).start({
+        'type': 'HOT_SEAT',
+        'prompt': 'Practice?',
+        'durationSeconds': 15,
+      }),
+      isFalse,
+    );
+  });
+
+  for (final accepted in [false, true]) {
+    test(
+      'poll response confirms only a server-recorded vote ($accepted)',
+      () async {
+        final requests = <http.Request>[];
+        var closed = false;
+        Map<String, dynamic> state() {
+          final snapshot = _snapshot(role: 'LISTENER');
+          snapshot['snapshot']['engagement']['poll'] = {
+            'id': 'poll-1',
+            'status': closed ? 'CLOSED' : 'OPEN',
+            'question': 'Vote?',
+            'optionA': 'Yes',
+            'optionB': 'No',
+            'endsAt': 2000,
+          };
+          if (closed && accepted) {
+            snapshot['snapshot']['engagement']['myPollVote'] = 'A';
+          }
+          return snapshot;
+        }
+
+        final transport = MockClient((request) async {
+          requests.add(request);
+          if (request.method == 'POST') {
+            closed = true;
+            return accepted
+                ? http.Response('', 503)
+                : http.Response(
+                    jsonEncode({
+                      'poll': {'id': 'poll-1', 'status': 'CLOSED'},
+                    }),
+                    200,
+                  );
+          }
+          return http.Response(jsonEncode(state()), 200);
+        });
+        addTearDown(transport.close);
+        final api = _api(transport);
+        final voice = _ConnectedVoice(RoomApi(api))
+          ..fakeServerNow = 1000
+          ..roomId = 'room-1'
+          ..signalSnapshot(state());
+        addTearDown(voice.dispose);
+        expect(
+          await LiveActivityActions(
+            voice,
+            EngagementApi(api),
+          ).vote('poll-1', 'A'),
+          accepted,
+        );
+        expect(requests.map((request) => request.method), ['POST', 'GET']);
+        expect(voice.joined?.poll?['status'], 'CLOSED');
+        expect(voice.error, isNull);
+      },
+    );
+  }
+
+  test('elapsed quiz and poll submissions only refresh, never write', () async {
+    final requests = <http.Request>[];
+    final snapshot = _snapshot(
+      role: 'LISTENER',
+      activity: {
+        'id': 'quiz-1',
+        'type': 'QUIZ_ROUND',
+        'endsAt': 2000,
+        'prompt': 'Question?',
+        'options': ['A', 'B'],
+      },
+    );
+    snapshot['snapshot']['engagement']['poll'] = {
+      'id': 'poll-1',
+      'status': 'OPEN',
+      'endsAt': 2000,
+      'question': 'Vote?',
+      'optionA': 'Yes',
+      'optionB': 'No',
+    };
+    final transport = MockClient((request) async {
+      requests.add(request);
+      return http.Response(jsonEncode(snapshot), 200);
+    });
+    addTearDown(transport.close);
+    final api = _api(transport);
+    final voice = _ConnectedVoice(RoomApi(api))
+      ..fakeServerNow = 2001
+      ..roomId = 'room-1'
+      ..signalSnapshot(snapshot);
+    addTearDown(voice.dispose);
+    final actions = LiveActivityActions(voice, EngagementApi(api));
+    expect(await actions.vote('poll-1', 'A'), isFalse);
+    expect(await actions.guess('quiz-1', 0), isFalse);
+    expect(requests.map((request) => request.method), ['GET', 'GET']);
+  });
 
   testWidgets('activity editor retains mode drafts and gates stale starts', (
     tester,

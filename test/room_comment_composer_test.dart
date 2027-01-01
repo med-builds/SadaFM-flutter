@@ -3,7 +3,7 @@ import 'package:sadafm_mobile/features/rooms/models/room_gif.dart';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_comment_input.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -158,7 +158,7 @@ void main() {
   test(
     'comment length respects backend UTF-16 without splitting graphemes or IME',
     () {
-      const formatter = RoomCommentLengthFormatter(5);
+      const formatter = Utf16LengthFormatter(5);
       const old = TextEditingValue.empty;
       final next = formatter.formatEditUpdate(
         old,

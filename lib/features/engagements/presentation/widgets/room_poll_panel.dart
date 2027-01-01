@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_attention.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/providers/live_activity_actions.dart';
@@ -85,6 +86,7 @@ class _RoomPollPanelState extends ConsumerState<RoomPollPanel> {
     final pollId = poll['id'] as String;
     final canVote =
         open &&
+        !activityDeadlineElapsed(deadline, voice.serverNowMillis) &&
         voice.connected &&
         voice.fresh &&
         !voice.busy &&

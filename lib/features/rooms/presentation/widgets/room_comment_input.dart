@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:sadafm_mobile/design_system/text_selection_menu.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_cupertino_dock_button.dart';
@@ -10,38 +11,6 @@ import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_participation_button.dart';
 
 const roomCommentLimit = 500;
-
-/// Java's @Size validates UTF-16 code units, while Flutter's built-in
-/// maxLength counts graphemes. Respect the API without breaking emoji or IME.
-class RoomCommentLengthFormatter extends TextInputFormatter {
-  const RoomCommentLengthFormatter(this.limit);
-  final int limit;
-
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    if (newValue.text.length <= limit ||
-        (newValue.composing.isValid && !newValue.composing.isCollapsed)) {
-      return newValue;
-    }
-    var end = 0;
-    for (final grapheme in newValue.text.characters) {
-      if (end + grapheme.length > limit) break;
-      end += grapheme.length;
-    }
-    return TextEditingValue(
-      text: newValue.text.substring(0, end),
-      selection: newValue.selection.isValid
-          ? TextSelection(
-              baseOffset: newValue.selection.baseOffset.clamp(0, end),
-              extentOffset: newValue.selection.extentOffset.clamp(0, end),
-            )
-          : TextSelection.collapsed(offset: end),
-    );
-  }
-}
 
 /// Use the platform convention on the feed, not on reply/GIF/mention controls.
 /// Flutter's on-drag mode responds to a finger drag, not a jump to a comment.
@@ -57,6 +26,7 @@ class RoomCommentInput extends StatelessWidget {
     required this.fieldKey,
     required this.controller,
     this.onChanged,
+    this.isValidDraft,
     required this.onSend,
     this.focusNode,
     this.attachmentAction,
@@ -75,6 +45,7 @@ class RoomCommentInput extends StatelessWidget {
   final Key fieldKey;
   final TextEditingController controller;
   final ValueChanged<String>? onChanged;
+  final bool Function(String)? isValidDraft;
   final VoidCallback? onSend;
   final FocusNode? focusNode;
   final Widget? attachmentAction, reactionAction;
@@ -92,7 +63,10 @@ class RoomCommentInput extends StatelessWidget {
             Expanded(
               child: RoomCommentShortcuts(
                 controller: controller,
-                onSend: disabledReason == null && draft.text.length <= limit
+                onSend:
+                    disabledReason == null &&
+                        draft.text.length <= limit &&
+                        (isValidDraft?.call(draft.text) ?? true)
                     ? onSend
                     : null,
                 compact: compact,
@@ -103,7 +77,7 @@ class RoomCommentInput extends StatelessWidget {
                   enabled: disabledReason == null,
                   maxLength: limit,
                   maxLengthEnforcement: MaxLengthEnforcement.none,
-                  inputFormatters: [RoomCommentLengthFormatter(limit)],
+                  inputFormatters: [Utf16LengthFormatter(limit)],
                   minLines: 1,
                   maxLines: compact ? 2 : 3,
                   textCapitalization: TextCapitalization.sentences,
@@ -176,7 +150,8 @@ class RoomCommentInput extends StatelessWidget {
                 onSend:
                     disabledReason != null ||
                         draft.text.trim().isEmpty ||
-                        draft.text.length > limit
+                        draft.text.length > limit ||
+                        !(isValidDraft?.call(draft.text) ?? true)
                     ? null
                     : onSend,
                 label: sendLabel,

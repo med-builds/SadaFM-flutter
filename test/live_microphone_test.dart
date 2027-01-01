@@ -207,6 +207,7 @@ void main() {
   Completer<void>? snapshotResponse, snapshotStarted;
   late int snapshotStatus, snapshotReads;
   Map<String, dynamic>? regularInvite;
+  Map<String, dynamic> timedEngagement = {};
   setUp(() async {
     media = _Media();
     bluetoothPermission = _BluetoothPermission(
@@ -219,6 +220,7 @@ void main() {
     snapshotStatus = 200;
     snapshotReads = 0;
     regularInvite = null;
+    timedEngagement = {};
     snapshotResponse = null;
     snapshotStarted = null;
     role = 'SPEAKER';
@@ -326,6 +328,7 @@ void main() {
               'handRaiseQueue': [],
               'chat': {'muted': false, 'comments': []},
               'engagement': {
+                ...timedEngagement,
                 'serverNow':
                     DateTime.now().millisecondsSinceEpoch + serverClockSkew,
                 ...activityFixture,
@@ -950,6 +953,35 @@ void main() {
       await expired.future.timeout(const Duration(seconds: 5));
       expect(snapshotReads, before + 1);
       expect(voice.micOn, isFalse);
+    },
+  );
+
+  test(
+    'quiz and poll deadlines share a read-only refresh when realtime is missed',
+    () async {
+      final deadline = DateTime.now().millisecondsSinceEpoch + 500;
+      timedEngagement = {
+        'poll': {'id': 'poll', 'status': 'OPEN', 'endsAt': deadline},
+        'activity': {'id': 'quiz', 'type': 'QUIZ_ROUND', 'endsAt': deadline},
+      };
+      await voice.refresh();
+      final before = snapshotReads;
+      final recovered = Completer<void>();
+      voice.addListener(() {
+        if (voice.joined?.poll?['status'] == 'CLOSED' &&
+            voice.joined?.activity?['answerIndex'] == 1 &&
+            !recovered.isCompleted) {
+          recovered.complete();
+        }
+      });
+      // Server timers completed but their realtime events were not delivered.
+      timedEngagement = {
+        'poll': {'id': 'poll', 'status': 'CLOSED', 'endsAt': deadline},
+        'activity': {'id': 'quiz', 'type': 'QUIZ_ROUND', 'answerIndex': 1},
+      };
+      await recovered.future.timeout(const Duration(seconds: 5));
+      expect(snapshotReads, before + 1);
+      expect(muteWrites, isEmpty);
     },
   );
 

@@ -2,6 +2,9 @@ import 'package:sadafm_mobile/design_system/primary_action.dart';
 import 'package:flag/flag.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_input_constraints.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/features/engagements/models/quiz_flag.dart';
@@ -66,7 +69,11 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
     final current = voice.joined;
     if (_pendingGuess != null ||
         current == null ||
-        !canChooseActivityAnswer(current, widget.me) ||
+        !canChooseActivityAnswer(
+          current,
+          widget.me,
+          serverNowMillis: voice.serverNowMillis,
+        ) ||
         current.activityDraftKey != expectedRoom.activityDraftKey ||
         current.activity?['quizChain']?['currentNumber'] !=
             expectedRoom.activity?['quizChain']?['currentNumber']) {
@@ -101,7 +108,7 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
     }
     final mode = story ? ActivityInputMode.story : ActivityInputMode.word;
     if (ActivityInputMode.forRoom(current, widget.me) != mode ||
-        value.characters.length > mode.limit) {
+        !validActivityText(value, mode.limit)) {
       return;
     }
     setState(() => _sendingText = true);
@@ -253,7 +260,11 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
     final options = rawOptions is List && rawOptions.every((v) => v is String)
         ? rawOptions.cast<String>()
         : null;
-    final canChoose = canChooseActivityAnswer(room, me);
+    final canChoose = canChooseActivityAnswer(
+      room,
+      me,
+      serverNowMillis: voice.serverNowMillis,
+    );
     final review = hasAnswer && type == 'QUIZ_ROUND';
     final deadline = review ? (a?['quizReviewEndsAt']) : (a?['endsAt']);
     final startedAt = a?['startedAt'];
@@ -861,6 +872,14 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                             onChanged: (value) =>
                                 setState(() => _saveDraft(value)),
                             maxLength: storyTurn ? 300 : 120,
+                            maxLengthEnforcement: MaxLengthEnforcement.none,
+                            inputFormatters: [
+                              Utf16LengthFormatter(storyTurn ? 300 : 120),
+                            ],
+                            buildCounter: utf16Counter(
+                              text,
+                              storyTurn ? 300 : 120,
+                            ),
                             minLines: 1,
                             maxLines: storyTurn ? 3 : 1,
                             textInputAction: storyTurn
@@ -879,7 +898,12 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                             label: c.l.send,
                             busy: _sendingText,
                             compact: true,
-                            onPressed: enabled && text.text.trim().isNotEmpty
+                            onPressed:
+                                enabled &&
+                                    validActivityText(
+                                      text.text,
+                                      storyTurn ? 300 : 120,
+                                    )
                                 ? () => _submitText(room, storyTurn)
                                 : null,
                           ),

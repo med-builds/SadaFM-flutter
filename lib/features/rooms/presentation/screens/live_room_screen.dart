@@ -15,6 +15,7 @@ import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_editor.dart';
 import 'package:sadafm_mobile/features/engagements/models/activity_input_mode.dart';
+import 'package:sadafm_mobile/features/engagements/models/activity_input_constraints.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/providers/live_activity_actions.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_composer_context.dart';
 import 'package:sadafm_mobile/features/engagements/presentation/widgets/activity_appearance.dart';
@@ -153,8 +154,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
         !voice.connected ||
         !voice.fresh ||
         voice.busy ||
-        value.isEmpty ||
-        value.length > mode.limit) {
+        !validActivityText(value, mode.limit)) {
       return;
     }
     setState(() => _sendingActivity = true);
@@ -219,6 +219,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
         focusNode: _activityFocusNode,
         hint: mode.hint(context),
         limit: mode.limit,
+        isValidDraft: (text) => validActivityText(text, mode.limit),
         sendLabel: mode.sendLabel(context),
         inDock: true,
         compact: keyboard,
