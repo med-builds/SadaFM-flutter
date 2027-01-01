@@ -8,6 +8,9 @@ APK workflow and sample data remain in main; they are not part of this app.
 - Rooms, stage, comments, Micro-Mic, moderation and activities: existing Live Communication Service API, SSE and LiveKit snapshots.
 - People, follows, profile, preferences, private messages and alerts: existing User Service API, notification stream and authenticated account state.
 - Game scores, votes, membership and message delivery remain server-authoritative.
+- Room discovery, invitation availability and notification streams retry transient
+  transport/gateway failures with bounded backoff; authorization and invalid
+  response failures stop rather than repeatedly requesting the backend.
 - Bundled authored conversation and game packs are real selectable content, not fabricated participant state. Welcome portraits are decorative brand artwork.
 - Tests use controlled service responses in test/; they are never bundled. Offline preview-specific suites remain on main; live and shared-widget tests stay here.
 

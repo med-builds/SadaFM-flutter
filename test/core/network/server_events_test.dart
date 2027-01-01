@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +7,81 @@ import 'package:http/testing.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/core/network/server_events.dart';
 
+class _StreamingClient extends http.BaseClient {
+  _StreamingClient(this.response);
+  final http.StreamedResponse response;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async =>
+      response;
+}
+
 void main() {
+  test('SSE retries only transient failures with bounded backoff', () {
+    for (final status in [408, 429, 500, 502, 503, 504]) {
+      expect(
+        serverEventRetryDelay(0, ApiFailure(status)),
+        Duration(seconds: 1),
+      );
+      expect(
+        serverEventRetryDelay(3, ApiFailure(status)),
+        Duration(seconds: 8),
+      );
+      expect(serverEventRetryDelay(4, ApiFailure(status)), isNull);
+    }
+    for (final status in [400, 401, 403, 404, 409, 422, 501]) {
+      expect(serverEventRetryDelay(0, ApiFailure(status)), isNull);
+    }
+    expect(
+      serverEventRetryDelay(0, http.ClientException('Offline')),
+      Duration(seconds: 1),
+    );
+    expect(
+      serverEventRetryDelay(0, TimeoutException('Offline')),
+      Duration(seconds: 1),
+    );
+    expect(
+      serverEventRetryDelay(0, const FormatException('Invalid response')),
+      isNull,
+    );
+    expect(serverEventRetryDelay(0, StateError('Invalid state')), isNull);
+  });
+
+  for (final (status, contentType) in [
+    (503, 'text/html'),
+    (200, 'text/html'),
+  ]) {
+    test('SSE closes a rejected response body ($status)', () async {
+      var cancelled = false;
+      final body = StreamController<List<int>>(
+        onCancel: () => cancelled = true,
+      );
+      addTearDown(body.close);
+      final transport = _StreamingClient(
+        http.StreamedResponse(
+          body.stream,
+          status,
+          headers: {'content-type': contentType},
+        ),
+      );
+      addTearDown(transport.close);
+      final api = ApiClient(
+        origin: Uri.parse('https://example.test'),
+        client: transport,
+        accessToken: () async => 'test-token',
+      );
+      await expectLater(
+        openEvents(api, transport, ['notifications', 'stream']).toList(),
+        status != 200
+            ? throwsA(
+                isA<ApiFailure>().having((e) => e.status, 'status', status),
+              )
+            : throwsFormatException,
+      );
+      expect(cancelled, isTrue);
+    });
+  }
+
   test(
     'SSE handles split UTF-8, BOM, CRLF, inherited id and empty event names',
     () async {

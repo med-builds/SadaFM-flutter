@@ -86,15 +86,9 @@ Stream<Set<String>> watchRoomAvailability(
 /// One stream per exact-ID scope; all visible cards share it. No per-card HTTP
 /// polling, no directory fallback, and no stale Join after an error.
 final roomAvailabilityProvider = StreamProvider.autoDispose
-    .family<Set<String>, String>(
-      (ref, scope) {
-        final api = ref.watch(roomClientProvider);
-        final transport = http.Client();
-        ref.onDispose(transport.close);
-        return watchRoomAvailability(api, transport, scope);
-      },
-      retry: (count, error) =>
-          count < 4 && error is! FormatException && error is! ApiFailure
-          ? Duration(seconds: 1 << count)
-          : null,
-    );
+    .family<Set<String>, String>((ref, scope) {
+      final api = ref.watch(roomClientProvider);
+      final transport = http.Client();
+      ref.onDispose(transport.close);
+      return watchRoomAvailability(api, transport, scope);
+    }, retry: serverEventRetryDelay);
