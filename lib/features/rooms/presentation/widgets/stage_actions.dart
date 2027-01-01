@@ -84,19 +84,25 @@ class StageActions extends StatelessWidget {
   final Future<VoidCallback?> Function(BuildContext, WidgetBuilder)?
   presentMoreSheet;
 
+  bool get _invitePending =>
+      room.role == 'LISTENER' &&
+      room.invited(currentUserId) &&
+      stageInviteDeadline?.isAfter(DateTime.now()) != false;
+
   @override
   Widget build(BuildContext context) {
     final isListener = !room.speakers.any(
       (speaker) => speaker.id == currentUserId,
     );
     final regularInvite =
-        isListener && room.invited(currentUserId) && !hasMicroMicInvitation;
+        isListener && _invitePending && !hasMicroMicInvitation;
     final inviter = regularInvite ? room.stageInviterFor(currentUserId) : null;
     final name = inviter?.name?.trim();
     return StageInvitationPrompt(
       key: ValueKey(room.room.id),
       editorFocus: editorFocus,
       active: regularInvite,
+      invitationIdentity: room.stageInviteIdentityFor(currentUserId),
       deadline: stageInviteDeadline,
       inviter: name == null ? null : (name: name, avatar: inviter?.avatarUrl),
       imageOrigin: imageOrigin,
@@ -118,7 +124,7 @@ class StageActions extends StatelessWidget {
     VoidCallback showInvitation,
   ) {
     final managerAtCapacity = isListener && room.canManage && !room.hasSeat;
-    final invited = isListener && room.invited(currentUserId);
+    final invited = isListener && _invitePending;
     final canUseMicrophone =
         microphoneOn ||
         (!isListener && canPublish && !room.hostMuted(currentUserId));

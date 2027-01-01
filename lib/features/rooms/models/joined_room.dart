@@ -3,6 +3,13 @@ import 'package:sadafm_mobile/features/rooms/models/room_standings.dart';
 
 const stageInvitationDuration = Duration(seconds: 60);
 
+/// Server identity is stable across local clock corrections and UI rebuilds.
+typedef StageInviteIdentity = ({
+  String? inviteId,
+  String? inviterId,
+  DateTime? expiresAt,
+});
+
 /// New messages appended after the live edge retained from the last snapshot.
 List<String> appendedRoomCommentIds(
   List<RoomMessage> previous,
@@ -224,11 +231,22 @@ class JoinedRoom {
     return null;
   }
 
-  /// Legacy snapshots can contain an invite ID without expiration details.
-  DateTime? stageInviteExpiryFor(String id) {
-    final value = _stageInviteFor(id)?['expiresAt'];
-    return value is String ? DateTime.tryParse(value) : null;
+  StageInviteIdentity? stageInviteIdentityFor(String id) {
+    if (!invited(id)) return null;
+    final details = _stageInviteFor(id);
+    final inviteId = details?['inviteId'];
+    final inviterId = details?['inviterId'];
+    final expiry = details?['expiresAt'];
+    return (
+      inviteId: inviteId is String && inviteId.isNotEmpty ? inviteId : null,
+      inviterId: inviterId is String && inviterId.isNotEmpty ? inviterId : null,
+      expiresAt: expiry is String ? DateTime.tryParse(expiry) : null,
+    );
   }
+
+  /// Legacy snapshots can contain an invite without expiration details.
+  DateTime? stageInviteExpiryFor(String id) =>
+      stageInviteIdentityFor(id)?.expiresAt;
 
   /// Use the server's sender ID, never the room host as a guess.
   RoomSpeaker? stageInviterFor(String id) {

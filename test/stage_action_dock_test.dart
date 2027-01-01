@@ -431,6 +431,111 @@ void main() {
     expect(responses, 0);
   });
 
+  testWidgets('replacement stage invite opens its own dialog after dismissal', (
+    tester,
+  ) async {
+    final expiry = DateTime.now().add(const Duration(seconds: 60));
+    final first = (inviteId: 'first', inviterId: 'mod', expiresAt: expiry);
+    final second = (inviteId: 'second', inviterId: 'host', expiresAt: expiry);
+    final pending = ValueNotifier<StageInviteIdentity>(first);
+    addTearDown(pending.dispose);
+    final answers = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ValueListenableBuilder(
+            valueListenable: pending,
+            builder: (_, identity, _) => StageInvitationPrompt(
+              active: true,
+              offerAutomatically: true,
+              hasSeat: true,
+              invitationIdentity: identity,
+              deadline: identity.expiresAt,
+              inviter: (
+                name: identity == first ? 'Leila' : 'Nora',
+                avatar: null,
+              ),
+              onJoin: () => answers.add(identity.inviteId!),
+              onDecline: () => answers.add('decline'),
+              builder: (_) => const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Leila invited you to speak'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Leila invited you to speak'), findsNothing);
+    pending.value = second;
+    await tester.pumpAndSettle();
+    expect(find.text('Nora invited you to speak'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('room-stage-invite-join')));
+    await tester.pumpAndSettle();
+    expect(answers, ['second']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'replacement while invite dialog is open never submits the old offer',
+    (tester) async {
+      final expiry = DateTime.now().add(const Duration(seconds: 60));
+      final pending = ValueNotifier<StageInviteIdentity>((
+        inviteId: 'a',
+        inviterId: 'mod',
+        expiresAt: expiry,
+      ));
+      addTearDown(pending.dispose);
+      final answers = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: pending,
+              builder: (_, identity, _) => StageInvitationPrompt(
+                active: true,
+                offerAutomatically: true,
+                hasSeat: true,
+                invitationIdentity: identity,
+                deadline: identity.expiresAt,
+                inviter: (
+                  name: identity.inviteId == 'a' ? 'Leila' : 'Nora',
+                  avatar: null,
+                ),
+                onJoin: () => answers.add(identity.inviteId!),
+                onDecline: () => answers.add('decline'),
+                builder: (_) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Leila invited you to speak'), findsOneWidget);
+      pending.value = (inviteId: 'b', inviterId: 'host', expiresAt: expiry);
+      await tester.pumpAndSettle();
+      expect(find.text('Leila invited you to speak'), findsNothing);
+      expect(find.text('Nora invited you to speak'), findsOneWidget);
+      expect(answers, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('room-stage-invite-join')));
+      await tester.pumpAndSettle();
+      expect(answers, ['b']);
+    },
+  );
+
   testWidgets('phone overflow offers keyboard dismissal and keeps the draft', (
     tester,
   ) async {

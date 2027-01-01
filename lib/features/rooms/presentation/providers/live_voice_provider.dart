@@ -202,6 +202,7 @@ class LiveVoice extends ChangeNotifier {
   Timer? _timer,
       _reactionExpiry,
       _microMicInviteExpiry,
+      _stageInviteExpiry,
       _seatCountdown,
       _networkModeTimer;
   Timer? _activityPacingTimer;
@@ -919,6 +920,8 @@ class LiveVoice extends ChangeNotifier {
 
   void _resetInvitationClock() {
     _clearMicroMicInvite();
+    _stageInviteExpiry?.cancel();
+    _stageInviteExpiry = null;
     _lastMicroInviteId = null;
     _lastMicroInviteServerExpiry = null;
     _serverClockOffsetMillis = 0;
@@ -1033,6 +1036,7 @@ class LiveVoice extends ChangeNotifier {
         _setServerClock(serverNow);
       }
       _refreshSeatCountdown();
+      _scheduleStageInviteExpiry();
       if (result.role != 'LISTENER') _clearMicroMicInvite();
       if (result.room.count > 1 || result.role != 'HOST') {
         soloRoomIdleWarningTargetUserId = null;
@@ -1455,21 +1459,114 @@ class LiveVoice extends ChangeNotifier {
       ?.stageInviteExpiryFor(userId)
       ?.subtract(Duration(milliseconds: _serverClockOffsetMillis));
 
-  Future<bool> acceptStageInvitation(String expectedRoomId, String userId) {
+  void _scheduleStageInviteExpiry() {
+    _stageInviteExpiry?.cancel();
+    _stageInviteExpiry = null;
+    final userId = _media?.localParticipant?.identity;
+    final deadline = userId == null ? null : stageInvitationDeadline(userId);
+    if (deadline == null || joined?.role != 'LISTENER') return;
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) return;
+    _stageInviteExpiry = Timer(remaining, () {
+      _stageInviteExpiry = null;
+      notifyListeners();
+      _scheduleRefresh(Duration.zero);
+    });
+  }
+
+  bool _canRespondToStageInvite(
+    String expectedRoomId,
+    String userId,
+    StageInviteIdentity identity, {
+    required bool accept,
+  }) {
     final current = joined;
-    // Accepting an invite never requests permission or turns the mic on.
-    if (roomId != expectedRoomId ||
-        current == null ||
-        current.room.id != expectedRoomId ||
-        !current.invited(userId) ||
-        stageInvitationDeadline(userId)?.isAfter(DateTime.now()) == false ||
-        !current.hasSeat ||
-        current.speakers.any((speaker) => speaker.id == userId) ||
-        micOn ||
-        _unmuteInFlight) {
-      return Future.value(false);
+    final localId = _media?.localParticipant?.identity;
+    return !_closed &&
+        !busy &&
+        fresh &&
+        connected &&
+        roomId == expectedRoomId &&
+        current != null &&
+        current.room.id == expectedRoomId &&
+        current.role == 'LISTENER' &&
+        (localId == null || localId == userId) &&
+        current.stageInviteIdentityFor(userId) == identity &&
+        (identity.inviteId == null || identity.expiresAt != null) &&
+        stageInvitationDeadline(userId)?.isAfter(DateTime.now()) != false &&
+        !current.speakers.any((speaker) => speaker.id == userId) &&
+        (!accept || (current.hasSeat && !micOn && !_unmuteInFlight));
+  }
+
+  Future<bool> acceptStageInvitation(
+    String expectedRoomId,
+    String userId, {
+    StageInviteIdentity? expectedInvite,
+  }) => _respondToStageInvite(
+    expectedRoomId,
+    userId,
+    expectedInvite: expectedInvite,
+    accept: true,
+  );
+
+  Future<bool> declineStageInvitation(
+    String expectedRoomId,
+    String userId, {
+    StageInviteIdentity? expectedInvite,
+  }) => _respondToStageInvite(
+    expectedRoomId,
+    userId,
+    expectedInvite: expectedInvite,
+    accept: false,
+  );
+
+  Future<bool> _respondToStageInvite(
+    String expectedRoomId,
+    String userId, {
+    required StageInviteIdentity? expectedInvite,
+    required bool accept,
+  }) async {
+    final identity = expectedInvite ?? joined?.stageInviteIdentityFor(userId);
+    if (identity == null ||
+        !_canRespondToStageInvite(
+          expectedRoomId,
+          userId,
+          identity,
+          accept: accept,
+        )) {
+      return false;
     }
-    return perform(api.acceptInvite);
+    // These two backend routes accept the current invitation, not an invite ID.
+    // Check the actual server identity immediately before sending. The backend
+    // remains responsible for atomic validation inside the mutation.
+    await refreshAfterCurrent();
+    if (!_canRespondToStageInvite(
+      expectedRoomId,
+      userId,
+      identity,
+      accept: accept,
+    )) {
+      return false;
+    }
+    final responded = await perform(
+      accept ? api.acceptInvite : api.declineInvite,
+    );
+    if (responded) return true;
+    final current = joined;
+    final confirmed =
+        roomId == expectedRoomId &&
+        fresh &&
+        current != null &&
+        (accept
+            ? current.role == 'SPEAKER' &&
+                  current.speakers.any((speaker) => speaker.id == userId)
+            : current.role == 'LISTENER' && !current.invited(userId));
+    if (confirmed) {
+      error = null;
+      notifyListeners();
+    }
+    // The acceptance route seats the user muted; never enable local capture.
+    return confirmed;
   }
 
   bool canRespondToRaisedHand(
@@ -1942,6 +2039,8 @@ class LiveVoice extends ChangeNotifier {
     _snapshotFailures = 0;
     _timer?.cancel();
     _reactionExpiry?.cancel();
+    _stageInviteExpiry?.cancel();
+    _stageInviteExpiry = null;
     _seatCountdown?.cancel();
     _seatCountdown = null;
     _clearActivityPacing();

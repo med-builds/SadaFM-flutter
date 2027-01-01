@@ -428,10 +428,17 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     onToggleRaisedHand: () => voice.perform(
       (roomId) => voice.api.raiseHand(roomId, !joined.raised(myId)),
     ),
-    onAcceptInvite: () => voice.acceptStageInvitation(joined.room.id, myId),
+    onAcceptInvite: () => voice.acceptStageInvitation(
+      joined.room.id,
+      myId,
+      expectedInvite: joined.stageInviteIdentityFor(myId),
+    ),
     onToggleMicrophone: () => voice.microphone(!voice.micOn),
-    onDeclineInvite: () =>
-        voice.perform((roomId) => voice.api.declineInvite(roomId)),
+    onDeclineInvite: () => voice.declineStageInvitation(
+      joined.room.id,
+      myId,
+      expectedInvite: joined.stageInviteIdentityFor(myId),
+    ),
     onLeaveStage: () {
       final current = voice.joined;
       if (current?.room.id != joined.room.id ||

@@ -877,6 +877,81 @@ void main() {
     },
   );
 
+  test(
+    'end activity revalidates the original game before unversioned deletion',
+    () async {
+      final requests = <http.Request>[];
+      Map<String, dynamic> round(String id) => {
+        'id': id,
+        'type': 'QUIZ_ROUND',
+        'prompt': 'Pick a word',
+        'options': ['One', 'Two'],
+      };
+      final transport = MockClient((request) async {
+        requests.add(request);
+        return http.Response(
+          jsonEncode(_snapshot(activity: round('new-quiz'))),
+          200,
+        );
+      });
+      addTearDown(transport.close);
+      final api = _api(transport);
+      final voice = _ConnectedVoice(RoomApi(api))
+        ..roomId = 'room-1'
+        ..signalSnapshot(_snapshot(activity: round('old-quiz')));
+      addTearDown(voice.dispose);
+      final actions = LiveActivityActions(voice, EngagementApi(api));
+      expect(await actions.clearActivity('old-quiz'), isFalse);
+      expect(requests.map((r) => r.method), ['GET']);
+      expect(voice.joined?.activity?['id'], 'new-quiz');
+    },
+  );
+
+  for (final poll in [false, true]) {
+    test(
+      'launch rechecks the slot and does not replace a newer activity or poll ($poll)',
+      () async {
+        final requests = <http.Request>[];
+        final current = _snapshot(
+          activity: poll
+              ? null
+              : {
+                  'id': 'new-game',
+                  'type': 'QUIZ_ROUND',
+                  'prompt': 'Already active',
+                },
+        );
+        if (poll) {
+          current['snapshot']['engagement']['poll'] = {
+            'id': 'new-poll',
+            'status': 'OPEN',
+            'question': 'Already open',
+          };
+        }
+        final transport = MockClient((request) async {
+          requests.add(request);
+          return http.Response(jsonEncode(current), 200);
+        });
+        addTearDown(transport.close);
+        final api = _api(transport);
+        final voice = _ConnectedVoice(RoomApi(api))
+          ..roomId = 'room-1'
+          ..signalSnapshot(_snapshot());
+        addTearDown(voice.dispose);
+        final actions = LiveActivityActions(voice, EngagementApi(api));
+        final result = poll
+            ? await actions.openPoll('Another poll?', 'Yes', 'No')
+            : await actions.start({'type': 'WORD_CHALLENGE'});
+        expect(result, isFalse);
+        expect(requests.map((request) => request.method), ['GET']);
+        expect(
+          poll ? (voice.joined?.poll?['id']) : (voice.joined?.activity?['id']),
+          poll ? 'new-poll' : 'new-game',
+        );
+      },
+    );
+  }
+
   testWidgets('activity editor retains mode drafts and gates stale starts', (
     tester,
   ) async {
@@ -1707,10 +1782,17 @@ void main() {
       );
       final items = packs.first.items.take(5).toList();
       final requests = <http.Request>[];
+      var started = false;
       final transport = MockClient((request) async {
         requests.add(request);
-        if (request.method == 'POST') return http.Response('{}', 200);
-        return http.Response(jsonEncode(_snapshot(activity: _activity())), 200);
+        if (request.method == 'POST') {
+          started = true;
+          return http.Response('{}', 200);
+        }
+        return http.Response(
+          jsonEncode(_snapshot(activity: started ? _activity() : null)),
+          200,
+        );
       });
       addTearDown(transport.close);
       final voice = _ConnectedVoice(RoomApi(_api(transport)))
@@ -1800,16 +1882,20 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     final requests = <http.Request>[];
+    var started = false;
     final transport = MockClient((request) async {
       requests.add(request);
       if (request.method == 'POST' &&
           request.url.path == '/api/v1/voice-rooms/room-1/activity') {
+        started = true;
         return http.Response('{}', 200);
       }
       if (request.method == 'GET' &&
           request.url.path.endsWith('/participants/snapshot')) {
         return http.Response(
-          jsonEncode(_snapshot(activity: _activity(revealed: false))),
+          jsonEncode(
+            _snapshot(activity: started ? _activity(revealed: false) : null),
+          ),
           200,
         );
       }

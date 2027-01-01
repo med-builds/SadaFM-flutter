@@ -206,6 +206,7 @@ void main() {
   Completer<void>? unmuteResponse;
   Completer<void>? snapshotResponse, snapshotStarted;
   late int snapshotStatus, snapshotReads;
+  Map<String, dynamic>? regularInvite;
   setUp(() async {
     media = _Media();
     bluetoothPermission = _BluetoothPermission(
@@ -217,6 +218,7 @@ void main() {
     rejectMute = false;
     snapshotStatus = 200;
     snapshotReads = 0;
+    regularInvite = null;
     snapshotResponse = null;
     snapshotStarted = null;
     role = 'SPEAKER';
@@ -292,6 +294,12 @@ void main() {
       if (r.url.path.endsWith('/snapshot')) {
         snapshotReads++;
         if (snapshotStatus != 200) return http.Response('', snapshotStatus);
+        final invite = regularInvite;
+        final inviteActive =
+            invite != null &&
+            DateTime.parse(invite['expiresAt'] as String).isAfter(
+              DateTime.now().add(Duration(milliseconds: serverClockSkew)),
+            );
         final response = http.Response(
           jsonEncode({
             'role': role,
@@ -313,7 +321,8 @@ void main() {
                 if (role == 'HOST') {'userId': 'guest', 'displayName': 'Guest'},
               ],
               'moderators': [],
-              'pendingInvites': [],
+              'pendingInvites': [if (inviteActive) 'speaker'],
+              'pendingInviteDetails': [if (inviteActive) invite],
               'handRaiseQueue': [],
               'chat': {'muted': false, 'comments': []},
               'engagement': {
@@ -914,6 +923,35 @@ void main() {
     expect(voice.microMicInvite?.id, 'micro-invite');
     expect(voice.canRespondToMicroMicInvite(false), isTrue);
   });
+
+  test(
+    'ordinary stage deadline refreshes even without an open dialog',
+    () async {
+      role = 'LISTENER';
+      serverClockSkew = 45000;
+      regularInvite = {
+        'inviteId': 'ordinary-invite',
+        'userId': 'speaker',
+        'inviterId': 'host',
+        'expiresAt': DateTime.now()
+            .add(const Duration(milliseconds: 45500))
+            .toUtc()
+            .toIso8601String(),
+      };
+      await voice.refresh();
+      expect(voice.joined?.invited('speaker'), isTrue);
+      final before = snapshotReads;
+      final expired = Completer<void>();
+      voice.addListener(() {
+        if (voice.joined?.invited('speaker') == false && !expired.isCompleted) {
+          expired.complete();
+        }
+      });
+      await expired.future.timeout(const Duration(seconds: 5));
+      expect(snapshotReads, before + 1);
+      expect(voice.micOn, isFalse);
+    },
+  );
 
   test('Micro-Mic countdown rounds up while the invitation is valid', () {
     final now = DateTime.utc(2026, 12, 22);

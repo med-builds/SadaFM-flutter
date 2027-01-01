@@ -40,13 +40,25 @@ class LiveActivityActions {
   Future<bool> _launch(
     Future<Object?> Function(String roomId) action, {
     required bool poll,
-  }) {
-    final current = _voice.joined;
-    if (current == null ||
-        !(poll ? current.canOpenPoll : current.canStartGame) ||
-        current.room.id != _voice.roomId) {
-      return Future.value(false);
+  }) async {
+    final id = _voice.roomId;
+    bool canLaunch() {
+      final current = _voice.joined;
+      return id != null &&
+          _voice.roomId == id &&
+          _voice.connected &&
+          _voice.fresh &&
+          !_voice.busy &&
+          current != null &&
+          current.room.id == id &&
+          (poll ? current.canOpenPoll : current.canStartGame);
     }
+
+    if (!canLaunch()) return false;
+    // The backend start/open operations replace the existing slot. Do not
+    // overwrite a game or poll that appeared while the editor was open.
+    await _voice.refreshAfterCurrent();
+    if (!canLaunch()) return false;
     return _perform(action);
   }
 
@@ -211,10 +223,23 @@ class LiveActivityActions {
     return _perform((id) => _api.storyConsent(id, activityId, consent.code));
   }
 
-  Future<bool> clearActivity(String activityId) =>
-      _currentActivity(activityId, manage: true)
-      ? _perform(_api.clearActivity)
-      : Future.value(false);
+  Future<bool> clearActivity(String activityId) async {
+    final roomId = _voice.roomId;
+    if (!_currentActivity(activityId, manage: true) ||
+        !_voice.connected ||
+        !_voice.fresh ||
+        _voice.busy) {
+      return false;
+    }
+    // The DELETE route has no activity ID. Verify the selected round again
+    // before touching the current activity, without modifying the API contract.
+    await _voice.refreshAfterCurrent();
+    if (_voice.roomId != roomId ||
+        !_currentActivity(activityId, manage: true)) {
+      return false;
+    }
+    return _perform(_api.clearActivity);
+  }
 
   Future<bool> _perform(Future<Object?> Function(String roomId) action) =>
       _voice.perform((roomId) async {

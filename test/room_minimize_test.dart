@@ -613,22 +613,30 @@ void main() {
     'regular stage acceptance is room-bound and never opens the mic',
     () async {
       final requests = <http.Request>[];
-      final api = ApiClient(
-        origin: Uri.https('rooms.test'),
-        client: MockClient((request) async {
-          requests.add(request);
-          return http.Response(
-            jsonEncode(_joinedRoomJson(role: 'SPEAKER')),
-            200,
-          );
-        }),
-        accessToken: () async => 'token',
-      );
-      addTearDown(api.client.close);
       final invited = _joinedRoomJson(role: 'LISTENER');
       (invited['snapshot'] as Map<String, dynamic>)['pendingInvites'] = [
         'guest',
       ];
+      var accepted = false;
+      final api = ApiClient(
+        origin: Uri.https('rooms.test'),
+        client: MockClient((request) async {
+          requests.add(request);
+          if (request.method == 'POST') accepted = true;
+          final response = accepted
+              ? _joinedRoomJson(role: 'SPEAKER')
+              : invited;
+          if (accepted) {
+            response['snapshot']['speakers'].add({
+              'userId': 'guest',
+              'displayName': 'Guest',
+            });
+          }
+          return http.Response(jsonEncode(response), 200);
+        }),
+        accessToken: () async => 'token',
+      );
+      addTearDown(api.client.close);
       final voice = _ConnectedVoice(RoomApi(api))
         ..roomId = 'room'
         ..fresh = true
@@ -649,6 +657,147 @@ void main() {
       );
     },
   );
+
+  for (final accept in [true, false]) {
+    test(
+      'a replaced stage invitation is never actionable after revalidation ($accept)',
+      () async {
+        final requests = <http.Request>[];
+        final expires = DateTime.now()
+            .add(const Duration(seconds: 60))
+            .toUtc()
+            .toIso8601String();
+        Map<String, dynamic> invitation(String id) {
+          final data = _joinedRoomJson(role: 'LISTENER');
+          data['snapshot']['pendingInvites'] = ['guest'];
+          data['snapshot']['pendingInviteDetails'] = [
+            {
+              'inviteId': id,
+              'userId': 'guest',
+              'inviterId': 'host',
+              'expiresAt': expires,
+            },
+          ];
+          return data;
+        }
+
+        final transport = MockClient((request) async {
+          requests.add(request);
+          return http.Response(jsonEncode(invitation('replacement')), 200);
+        });
+        addTearDown(transport.close);
+        final voice =
+            _ConnectedVoice(
+                RoomApi(
+                  ApiClient(
+                    origin: Uri.https('rooms.test'),
+                    client: transport,
+                    accessToken: () async => 'token',
+                  ),
+                ),
+              )
+              ..roomId = 'room'
+              ..fresh = true
+              ..joined = JoinedRoom.fromJson(invitation('old'));
+        addTearDown(voice.dispose);
+        final selected = voice.joined!.stageInviteIdentityFor('guest');
+        final result = accept
+            ? await voice.acceptStageInvitation(
+                'room',
+                'guest',
+                expectedInvite: selected,
+              )
+            : await voice.declineStageInvitation(
+                'room',
+                'guest',
+                expectedInvite: selected,
+              );
+        expect(result, isFalse);
+        expect(requests.map((r) => r.method), ['GET']);
+        expect(
+          voice.joined!.stageInviteIdentityFor('guest')?.inviteId,
+          'replacement',
+        );
+        expect(voice.micOn, isFalse);
+      },
+    );
+
+    test(
+      'lost stage response reconciles only the confirmed state ($accept)',
+      () async {
+        final requests = <http.Request>[];
+        var committed = false;
+        final expiry = DateTime.now()
+            .add(const Duration(seconds: 60))
+            .toUtc()
+            .toIso8601String();
+        Map<String, dynamic> snapshot() {
+          final data = _joinedRoomJson(
+            role: committed && accept ? 'SPEAKER' : 'LISTENER',
+          );
+          if (!committed) {
+            data['snapshot']['pendingInvites'] = ['guest'];
+            data['snapshot']['pendingInviteDetails'] = [
+              {
+                'inviteId': 'invite',
+                'userId': 'guest',
+                'inviterId': 'host',
+                'expiresAt': expiry,
+              },
+            ];
+          } else if (accept) {
+            data['snapshot']['speakers'].add({
+              'userId': 'guest',
+              'displayName': 'Guest',
+            });
+          }
+          return data;
+        }
+
+        final transport = MockClient((request) async {
+          requests.add(request);
+          if (request.method == 'POST') {
+            committed = true;
+            return http.Response('', 503);
+          }
+          return http.Response(jsonEncode(snapshot()), 200);
+        });
+        addTearDown(transport.close);
+        final voice =
+            _ConnectedVoice(
+                RoomApi(
+                  ApiClient(
+                    origin: Uri.https('rooms.test'),
+                    client: transport,
+                    accessToken: () async => 'token',
+                  ),
+                ),
+              )
+              ..roomId = 'room'
+              ..fresh = true
+              ..joined = JoinedRoom.fromJson(snapshot());
+        addTearDown(voice.dispose);
+        final selected = voice.joined!.stageInviteIdentityFor('guest');
+        final result = accept
+            ? await voice.acceptStageInvitation(
+                'room',
+                'guest',
+                expectedInvite: selected,
+              )
+            : await voice.declineStageInvitation(
+                'room',
+                'guest',
+                expectedInvite: selected,
+              );
+        expect(result, isTrue);
+        expect(requests.map((r) => r.method), ['GET', 'POST', 'GET']);
+        expect(voice.joined!.invited('guest'), isFalse);
+        expect(voice.joined!.role, accept ? 'SPEAKER' : 'LISTENER');
+        expect(voice.error, isNull);
+        expect(voice.micOn, isFalse);
+      },
+    );
+  }
 
   for (final capacity in [8, 10, 12]) {
     testWidgets(

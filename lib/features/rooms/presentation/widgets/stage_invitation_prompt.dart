@@ -18,6 +18,7 @@ class StageInvitationPrompt extends StatefulWidget {
     required this.builder,
     this.editorFocus,
     this.inviter,
+    this.invitationIdentity,
     this.imageOrigin,
     this.deadline,
     this.now = DateTime.now,
@@ -28,6 +29,7 @@ class StageInvitationPrompt extends StatefulWidget {
   final VoidCallback? onJoin, onDecline;
   final FocusNode? editorFocus;
   final ({String name, String? avatar})? inviter;
+  final StageInviteIdentity? invitationIdentity;
   final Uri? imageOrigin;
   final DateTime? deadline;
   final DateTime Function() now;
@@ -42,10 +44,12 @@ class _StageInvitationPromptState extends State<StageInvitationPrompt> {
   DialogRoute<bool>? _route;
   bool _offered = false;
   bool _scheduled = false;
+  StageInviteIdentity? _lastIdentity;
 
   @override
   void initState() {
     super.initState();
+    _lastIdentity = widget.invitationIdentity;
     widget.editorFocus?.addListener(_syncAfterLayout);
   }
 
@@ -63,10 +67,13 @@ class _StageInvitationPromptState extends State<StageInvitationPrompt> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scheduled = false;
       if (!mounted) return;
-      if (!widget.active) {
+      if (!widget.active || _lastIdentity != widget.invitationIdentity) {
         _offered = false;
-        _remove(_route);
-        return;
+        _lastIdentity = widget.invitationIdentity;
+        final previous = _route;
+        _route = null;
+        _remove(previous);
+        if (!widget.active) return;
       }
       _updates.value = widget;
       if (!_offered &&
@@ -91,6 +98,7 @@ class _StageInvitationPromptState extends State<StageInvitationPrompt> {
       return;
     }
     _offered = true;
+    final offeredIdentity = widget.invitationIdentity;
     _updates.value = widget;
     final navigator = Navigator.of(context);
     final reduceMotion = SadaMotion.shouldReduceMotion(context);
@@ -139,9 +147,14 @@ class _StageInvitationPromptState extends State<StageInvitationPrompt> {
     if (!mounted || !identical(_route, route)) return;
     _route = null;
     // Back or a tap outside closes the dialog without responding.
-    if (!widget.active || accepted == null) return;
+    if (!widget.active ||
+        accepted == null ||
+        widget.invitationIdentity != offeredIdentity ||
+        widget.deadline?.isAfter(widget.now()) == false) {
+      return;
+    }
     if (accepted) {
-      if (widget.hasSeat && widget.deadline?.isAfter(widget.now()) != false) {
+      if (widget.hasSeat) {
         widget.onJoin?.call();
       }
     } else {
