@@ -5,7 +5,18 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 rows = json.loads((root / 'docs/API_COVERAGE.json').read_text())
 # Internal endpoints must be reviewed, not called by mobile.
-mobile = [row for row in rows if '/internal/' not in row['path'] and not row['path'].endswith('/webhooks/livekit')]
+mobile = [
+    row for row in rows
+    if not (
+        row['status'] == 'server-only; excluded'
+        and row.get('evidence')
+        and ('/internal/' in row['path'] or row['path'] == '/webhooks/livekit')
+    )
+    and not (
+        row['status'] == 'covered by alternative route'
+        and row.get('evidence')
+    )
+]
 missing = [row for row in mobile if row['status'] != 'verified integrated' or not row.get('evidence')]
 for row in missing:
     print(f"BLOCKED {row['service']} {row['method']} {row['path']}: {row['status']}")

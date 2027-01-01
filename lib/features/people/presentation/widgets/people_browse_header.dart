@@ -5,6 +5,8 @@ import 'package:cupertino_ui/cupertino_ui.dart'
         CupertinoTextField,
         OverlayVisibilityMode;
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/people/data/people_api.dart';
 import 'package:sadafm_mobile/design_system/text_selection_menu.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
@@ -282,6 +284,7 @@ class _ApplePeopleSearch extends StatelessWidget {
         key: const ValueKey('people-search'),
         controller: controller,
         placeholder: hint,
+        inputFormatters: const [Utf16LengthFormatter(peopleSearchLimit)],
         style: context.text.bodyLarge,
         placeholderStyle: context.text.bodyLarge?.copyWith(
           color: colors.onSurfaceVariant,

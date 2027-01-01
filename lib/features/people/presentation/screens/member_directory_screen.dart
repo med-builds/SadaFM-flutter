@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/people/data/people_api.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/chats/models/dm_models.dart';
@@ -33,10 +35,11 @@ class MemberDirectoryScreen extends ConsumerStatefulWidget {
 
 class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
     with RestorationMixin {
-  static const _searchLimit = 50;
   static const _searchDelay = Duration(milliseconds: 300);
 
   Timer? _searchDebounce;
+  TextEditingController? _observedSearch;
+  bool _wasComposing = false;
   final RestorableString _searchTerm = RestorableString('');
   late final RestorableString _directoryView = RestorableString(
     _isConnections ? widget.list : 'for-you',
@@ -82,7 +85,22 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
     registerForRestoration(_searchController, 'search_controller');
     registerForRestoration(_scrollOffset, 'scroll_offset');
     registerForRestoration(_exploreScrollOffset, 'explore_scroll_offset');
-    _searchTerm.value = _searchController.value.text.trim();
+    _searchDebounce?.cancel();
+    _observedSearch?.removeListener(_compositionChanged);
+    _observedSearch = _searchController.value;
+    // Restored input may predate the UTF-16 limit. No incomplete composition
+    // is carried across a process restart.
+    _observedSearch!.clearComposing();
+    final restored = committedUtf16Input(_observedSearch!, peopleSearchLimit)!;
+    _searchTerm.value = restored.trim();
+    _exploreDraft.value = const Utf16LengthFormatter(peopleSearchLimit)
+        .formatEditUpdate(
+          TextEditingValue.empty,
+          TextEditingValue(text: _exploreDraft.value),
+        )
+        .text;
+    _wasComposing = false;
+    _observedSearch!.addListener(_compositionChanged);
     if (widget.list == 'matches' && _searchTerm.value.isNotEmpty) {
       _exploreDraft.value = _searchController.value.text;
       _directoryView.value = 'explore';
@@ -106,6 +124,7 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _observedSearch?.removeListener(_compositionChanged);
     _searchController.dispose();
     _searchTerm.dispose();
     _directoryView.dispose();
@@ -319,15 +338,23 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
     ];
   }
 
-  void _searchMembers(String value) {
-    final bounded = value.characters.take(_searchLimit).toString();
-    if (bounded != value) {
-      _searchController.value.value = TextEditingValue(
-        text: bounded,
-        selection: TextSelection.collapsed(offset: bounded.length),
-      );
-    }
+  void _compositionChanged() {
+    final value = _searchController.value.value;
+    final composing =
+        value.isComposingRangeValid && !value.composing.isCollapsed;
+    final committed = _wasComposing && !composing;
+    _wasComposing = composing;
+    if (composing) _searchDebounce?.cancel();
+    if (committed) _searchMembers(value.text);
+  }
+
+  void _searchMembers(String _) {
     _searchDebounce?.cancel();
+    final bounded = committedUtf16Input(
+      _searchController.value,
+      peopleSearchLimit,
+    );
+    if (bounded == null) return;
     if (_isConnections) {
       setState(() => _searchTerm.value = bounded.trim());
       return;
@@ -336,7 +363,7 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
       _exploreDraft.value = bounded;
     }
     _searchDebounce = Timer(_searchDelay, () {
-      if (!mounted) return;
+      if (!mounted || _wasComposing) return;
       final term = bounded.trim();
       if (term == _searchTerm.value) return;
       if (widget.list == 'matches' &&
@@ -374,7 +401,9 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
       return;
     }
     if (_directoryView.value == 'explore') {
-      _exploreDraft.value = _searchController.value.text;
+      _exploreDraft.value =
+          committedUtf16Input(_searchController.value, peopleSearchLimit) ??
+          _exploreDraft.value;
     }
     setState(() {
       _directoryView.value = view;
@@ -402,7 +431,12 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
   void _setLanguageFilters(String? spoken, String? learning) {
     if (_spokenFilter == spoken && _learningFilter == learning) return;
     _searchDebounce?.cancel();
-    final term = _searchController.value.text.trim();
+    final term =
+        committedUtf16Input(
+          _searchController.value,
+          peopleSearchLimit,
+        )?.trim() ??
+        _searchTerm.value;
     if (term.isNotEmpty && _directoryView.value != 'explore') {
       _captureScrollOffset();
     }
@@ -410,7 +444,7 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
       if (term.isNotEmpty) {
         _directoryView.value = 'explore';
         _searchTerm.value = term;
-        _exploreDraft.value = _searchController.value.text;
+        _exploreDraft.value = term;
       }
       _spokenLanguageFilter.value = spoken ?? '';
       _learningLanguageFilter.value = learning ?? '';

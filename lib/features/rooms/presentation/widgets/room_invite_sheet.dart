@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/people/data/people_api.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_session_sheet.dart';
 
 import 'dart:async';
@@ -64,6 +67,24 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
   final _sentIds = <String>{};
   final _unavailableIds = <String>{};
 
+  bool _wasComposing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(_compositionChanged);
+  }
+
+  void _compositionChanged() {
+    final value = _search.value;
+    final composing =
+        value.isComposingRangeValid && !value.composing.isCollapsed;
+    final committed = _wasComposing && !composing;
+    _wasComposing = composing;
+    if (composing) _debounce?.cancel();
+    if (committed) _searchFor(value.text);
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
@@ -71,15 +92,15 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
     super.dispose();
   }
 
-  void _searchFor(String value) {
+  void _searchFor(String _) {
     _debounce?.cancel();
-    final next = value.trim();
+    final next = committedUtf16Input(_search, peopleSearchLimit)?.trim();
     setState(() {
       _query = '';
       _inviteError = null;
       _failedPerson = null;
     });
-    if (next.isEmpty) return;
+    if (next == null || next.isEmpty) return;
     _debounce = Timer(const Duration(milliseconds: 300), () {
       if (mounted) setState(() => _query = next);
     });
@@ -336,12 +357,14 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
             // Keep the native bounded TextField for this server query.
             TextField(
               controller: _search,
-              maxLength: 50,
+              maxLength: peopleSearchLimit,
+              maxLengthEnforcement: MaxLengthEnforcement.none,
+              inputFormatters: const [Utf16LengthFormatter(peopleSearchLimit)],
+              buildCounter: utf16Counter(_search, peopleSearchLimit),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
                 labelText: context.l.search,
                 prefixIcon: const Icon(Icons.search),
-                counterText: _search.text.characters.length < 40 ? '' : null,
                 suffixIcon: _search.text.isEmpty
                     ? null
                     : IconButton(

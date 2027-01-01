@@ -1,3 +1,4 @@
+import 'package:sadafm_mobile/features/profile/models/language_matrix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/language_picker.dart';
@@ -14,11 +15,13 @@ class LanguageMatrixSection extends ConsumerStatefulWidget {
   const LanguageMatrixSection({
     required this.userId,
     this.editable = false,
+    this.readOnlyMatrix,
     super.key,
   });
 
   final String userId;
   final bool editable;
+  final LanguageMatrix? readOnlyMatrix;
 
   @override
   ConsumerState<LanguageMatrixSection> createState() =>
@@ -127,8 +130,9 @@ class _LanguageMatrixSectionState extends ConsumerState<LanguageMatrixSection> {
         child: Text(context.l.languages, style: context.text.sectionTitle),
       ),
       const SizedBox(height: Space.sm),
-      ref
-          .watch(profileLanguagesProvider(widget.userId))
+      (widget.editable || widget.readOnlyMatrix == null
+              ? ref.watch(profileLanguagesProvider(widget.userId))
+              : AsyncData(widget.readOnlyMatrix!))
           .when(
             loading: () => const LinearProgressIndicator(),
             error: (error, _) => RequestFeedback(

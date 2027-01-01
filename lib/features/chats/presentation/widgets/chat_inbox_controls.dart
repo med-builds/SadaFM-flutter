@@ -1,3 +1,6 @@
+import 'package:flutter/services.dart';
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
+import 'package:sadafm_mobile/features/people/data/people_api.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/keyboard_visibility.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
@@ -117,15 +120,16 @@ class ChatRecipientSearch extends StatelessWidget {
         key: fieldKey,
         controller: controller,
         autofocus: autofocus,
-        maxLength: 50,
+        maxLength: peopleSearchLimit,
+        maxLengthEnforcement: MaxLengthEnforcement.none,
+        inputFormatters: const [Utf16LengthFormatter(peopleSearchLimit)],
+        buildCounter: utf16Counter(controller, peopleSearchLimit),
         autocorrect: false,
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: compact
               ? context.l.peopleSearchShort
               : context.l.peopleSearchPlaceholder,
-          semanticCounterText: '',
-          counterText: '',
           isDense: true,
           filled: true,
           fillColor: colors.surfaceContainerLow,

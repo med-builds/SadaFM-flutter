@@ -497,6 +497,59 @@ void main() {
     expect(tester.widget<TextField>(search).controller!.text, 'Hana');
   });
 
+  testWidgets(
+    'People searches only committed input within the backend UTF-16 limit',
+    (tester) async {
+      final queries = <String>[];
+      final users = MockClient((request) async {
+        if (request.url.path.endsWith('/explore')) {
+          final query = request.url.queryParameters['q'];
+          if (query != null) queries.add(query);
+        }
+        return http.Response(
+          jsonEncode({'content': [], 'hasNext': false}),
+          200,
+        );
+      });
+      final rooms = MockClient((_) async => http.Response('[]', 200));
+      addTearDown(users.close);
+      addTearDown(rooms.close);
+      await tester.pumpWidget(_app(userApi: _api(users), roomApi: _api(rooms)));
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byType(SearchBar),
+        matching: find.byType(TextField),
+      );
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '漢字',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 0, end: 2),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(queries, isEmpty);
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '漢字',
+          selection: TextSelection.collapsed(offset: 2),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(queries, ['漢字']);
+      await tester.enterText(field, '😀' * 26);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(queries.last, '😀' * 25);
+      expect(tester.widget<TextField>(field).controller!.text, '😀' * 25);
+      expect(queries.every((q) => q.length <= 50), isTrue);
+    },
+  );
+
   testWidgets('people search is restored and queried again after restart', (
     tester,
   ) async {

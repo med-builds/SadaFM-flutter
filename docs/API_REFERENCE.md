@@ -1,5 +1,5 @@
 # Audited API route inventory
-Source: user-provided HTTP and realtime route map (10 December 2026). Paths normalized to full /api/v1 paths. Each method is counted separately. This is a route inventory, not an OpenAPI definition. Client wiring and verification evidence are tracked in API_COVERAGE.csv.
+Source: current Java controller mappings at user-service `273203c125a42b23b7ce726a2d34ad57e754f25f` and live-communication-service `d4b33a1ede3b4e65d744d4f4882da896734810fd` (28 December 2026). Each method/path is counted separately. All 145 routes are classified in API_COVERAGE.csv and API_COVERAGE.json: 135 client-wired, five covered by alternative routes, five server-only. This is a source-level inventory, not an OpenAPI definition or staging verification. The release gate remains fail-closed.
 
 ## Identity
 | Method | Path | Contract |
@@ -11,10 +11,11 @@ Source: user-provided HTTP and realtime route map (10 December 2026). Paths norm
 | GET | `/api/v1/users/username-available` | Authenticated username query; returns `username` and caller-specific `available`; 3–30 lowercase letters, digits, underscore or dot |
 | GET | `/api/v1/users/{userId}` | Public profile; expand=socialStats; omit gender; returns public interests, learning objectives, availability and timezone. A signed-in viewer may receive their own match explanation. |
 | POST | `/api/v1/users/batch` | Up to 500 IDs |
-| GET | `/api/v1/users/search` | Prefix q max 50; size 1–50 default 20 |
+| GET | `/api/v1/users/search` | Prefix q max 50 UTF-16 units; size 1–50 default 20 |
+| GET | `/api/v1/users/explore` | Optional q max 50 UTF-16 units; filter and paired cursor |
 | GET | `/api/v1/users/matchmaking` | nativeLang, learningLang, size 1–100 default 20; paired afterCreatedAt and afterId; includes server-scored `matchExplanation` reason codes and values |
 | GET | `/api/v1/users/me/languages` | Owner language matrix with native languages and learning proficiency; read before changes or when profile summary is incomplete |
-| GET | `/api/v1/users/{userId}/languages` | Public language matrix with native languages and learning proficiency |
+| GET | `/api/v1/users/{userId}/languages` | Public language matrix with native languages and learning proficiency; fetch only when public profile matrix is incomplete |
 | POST | `/api/v1/users/me/languages` | Add/update entry; at most two learning languages, configurable total (default 20); upserts may change language type; returns authoritative userId and matrix |
 | DELETE | `/api/v1/users/me/languages/{languageCode}` | Remove listed language; primary native language protected, secondary native rows removable; returns authoritative userId and matrix |
 | PUT | `/api/v1/users/me/avatar` | Authenticated raw JPEG/PNG owner upload |
@@ -50,7 +51,7 @@ The mobile language manager uses complete profile language data, rechecks a pend
 | GET | `/api/v1/notifications/unread-count` | Authoritative unread count |
 | PATCH | `/api/v1/notifications/{id}/read` | Mark one read |
 | POST | `/api/v1/notifications/mark-all-read` | Legacy bulk read; preserve history |
-| POST | `/api/v1/notifications/mark-read-through/{id}` | Mark the caller’s inbox through its loaded snapshot anchor; newer alerts stay unread |
+| POST | `/api/v1/notifications/mark-read-through/{throughId}` | Mark the caller’s inbox through its loaded snapshot anchor; newer alerts stay unread |
 | DELETE | `/api/v1/notifications/{id}` | Delete one |
 | DELETE | `/api/v1/notifications` | filter all/unread/live/social |
 | GET | `/api/v1/notifications/stream` | Authenticated SSE; Last-Event-ID replay up to 100 missed inbox rows |
@@ -86,6 +87,8 @@ The mobile language manager uses complete profile language data, rechecks a pend
 ## Stage
 | Method | Path | Contract |
 |---|---|---|
+| GET | `/api/v1/voice-rooms/{roomId}/stage` | Stage state already covered by the participant snapshot |
+| POST/DELETE | `/api/v1/voice-rooms/{roomId}/moderators/{targetUserId}` | Alias for the stage moderator routes below; mobile uses those canonical routes |
 | POST | `/api/v1/voice-rooms/{roomId}/stage/join` | Eligible joined user claims seat |
 | POST | `/api/v1/voice-rooms/{roomId}/stage/leave` | Vacate seat |
 | POST | `/api/v1/voice-rooms/{roomId}/stage/raise-hand` | Member queue enter/leave; no host/mod queue |
@@ -111,7 +114,7 @@ The mobile language manager uses complete profile language data, rechecks a pend
 ## Room Chat
 | Method | Path | Contract |
 |---|---|---|
-| GET | `/api/v1/voice-rooms/{roomId}/comments` | Joined; last 50, pinned topic, reaction and mute state |
+| GET | `/api/v1/voice-rooms/{roomId}/comments` | Joined; last 50, pinned topic, reaction and mute state; mobile uses participant snapshot chat |
 | POST | `/api/v1/voice-rooms/{roomId}/comments` | Joined unmuted; TEXT/CORRECTION/GIF; visible content max 500 UTF-16 units; corrections require visible correctedContent max 500; optional tip max 200; mentions max 10; server sanitizes and normalizes; 201 |
 | PUT | `/api/v1/voice-rooms/{roomId}/comments/{commentId}/reaction` | Joined unmuted; one reaction per caller |
 | DELETE | `/api/v1/voice-rooms/{roomId}/comments/{commentId}/reaction` | Joined unmuted; one reaction per caller |
@@ -122,6 +125,8 @@ The mobile language manager uses complete profile language data, rechecks a pend
 | DELETE | `/api/v1/voice-rooms/{roomId}/comments/topic` | Host/mod pinned topic |
 | PUT | `/api/v1/voice-rooms/{roomId}/comments/{commentId}/pin` | Host/mod pinned comment |
 | DELETE | `/api/v1/voice-rooms/{roomId}/comments/{commentId}/pin` | Host/mod pinned comment |
+| PUT | `/api/v1/voice-rooms/{roomId}/comments/{commentId}/correction-resolution` | Corrected person accepts or dismisses; 204 |
+| POST | `/api/v1/voice-rooms/{roomId}/comments/{commentId}/translation` | Caller-only translation; UNAVAILABLE is a normal response |
 | POST | `/api/v1/voice-rooms/{roomId}/reactions` | Joined ephemeral reaction burst; 202 |
 
 ## Engagements
@@ -150,9 +155,9 @@ The mobile language manager uses complete profile language data, rechecks a pend
 | GET | `/api/v1/engagement-gamification/me` | Caller aggregate progress and badges |
 
 ## Forbidden client routes
-- POST /api/v1/notifications/internal/presence-visibility and /dispatch: service secret only.
+- POST /api/v1/notifications/internal/{presence-visibility,room-invite-candidates,dispatch,chat-invitations}: service secret only.
 - POST /webhooks/livekit: signed server webhook, not a mobile operation.
 
 ## Private messaging
 - Direct message text uses at most 1000 UTF-16 units, corrected text 300, report reason 64. The user service currently stores single-line text, so the client replaces line breaks and tabs with spaces at submission, leaving server NFC normalization intact. Linked correction edits send only `correctedBody`; the original remains the viewer-scoped reply. Send acknowledgements must match the conversation, kind and client message ID; retries preserve the complete frozen payload.
-- Private chat uses the authenticated user-service /api/v1/dm controller at e9823bcc; see the living API_COVERAGE inventory for all routes. Native room invitations use POST /api/v1/voice-rooms/{roomId}/chat-invites on the live service (a74d539), NOT room comments. Native voice-note grants and contextual history are client-wired. The context route returns the authorized anchor and surrounding messages without advancing the read cursor. Voice-note authoring uses an authenticated upload grant (contentType, sizeBytes, durationMs), an isolated signed HTTPS PUT, and the normal idempotent message send (VOICE_NOTE, mediaObjectKey, voiceDurationMs, voiceCodec). Playback uses the authenticated media-url grant followed by an isolated bounded HTTPS GET. Both use a 5 MiB / 120 second cap and native foreground audio; device and codec compatibility are not yet established.
+- Private chat uses the authenticated user-service /api/v1/dm controller; the legacy unscoped reaction toggle is deliberately replaced by scoped idempotent PUT/DELETE; see the living API_COVERAGE inventory for all routes. Native room invitations use POST /api/v1/voice-rooms/{roomId}/chat-invites on the live service (a74d539), NOT room comments. Native voice-note grants and contextual history are client-wired. The context route returns the authorized anchor and surrounding messages without advancing the read cursor. Voice-note authoring uses an authenticated upload grant (contentType, sizeBytes, durationMs), an isolated signed HTTPS PUT, and the normal idempotent message send (VOICE_NOTE, mediaObjectKey, voiceDurationMs, voiceCodec). Playback uses the authenticated media-url grant followed by an isolated bounded HTTPS GET. Both use a 5 MiB / 120 second cap and native foreground audio; device and codec compatibility are not yet established.

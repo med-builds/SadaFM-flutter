@@ -189,7 +189,10 @@ class _MemberState extends ConsumerState<PublicMemberScreen> {
             ),
             if (!own) _PublicLiveRoom(member.id),
             const SizedBox(height: Space.lg),
-            LanguageMatrixSection(userId: member.id, editable: false),
+            LanguageMatrixSection(
+              userId: member.id,
+              readOnlyMatrix: member.languageMatrix,
+            ),
             if (member.bio.trim().isNotEmpty) ...[
               const SizedBox(height: Space.lg),
               Semantics(

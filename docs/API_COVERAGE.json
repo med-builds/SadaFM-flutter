@@ -136,6 +136,15 @@
   },
   {
     "service": "user",
+    "feature": "identity",
+    "method": "GET",
+    "path": "/api/v1/users/explore",
+    "requirement": "Optional q (max 50 UTF-16 units), language and paired cursor",
+    "status": "client wired; staging unverified",
+    "evidence": "lib/features/people/data/people_api.dart; lib/features/people/presentation/providers/member_directory.dart; test/people_search_contract_test.dart"
+  },
+  {
+    "service": "user",
     "feature": "social",
     "method": "GET",
     "path": "/api/v1/users/{userId}/follow/live-notifications",
@@ -194,7 +203,8 @@
     "method": "GET",
     "path": "/api/v1/users/{userId}/social",
     "requirement": "Social counts",
-    "status": "not integrated"
+    "status": "client wired; staging unverified",
+    "evidence": "lib/features/profile/data/profile_api.dart; memberRelationshipProvider"
   },
   {
     "service": "user",
@@ -330,6 +340,51 @@
     "requirement": "Authenticated token revocation; JSON token body; 204; revoke before logout or vendor invalidation",
     "status": "client wired; staging unverified",
     "evidence": "lib/features/notifications/data/notifications_api.dart; lib/features/notifications/data/native_push.dart; lib/features/notifications/presentation/providers/push_registration.dart; test/native_push_test.dart; harness/build-log.md"
+  },
+  {
+    "service": "user",
+    "feature": "notifications",
+    "method": "POST",
+    "path": "/api/v1/notifications/mark-read-through/{throughId}",
+    "requirement": "Mark through caller snapshot anchor; do not mark newer alerts",
+    "status": "client wired; staging unverified",
+    "evidence": "lib/features/notifications/data/notifications_api.dart; test/smart_alerts_test.dart"
+  },
+  {
+    "service": "user",
+    "feature": "notifications",
+    "method": "POST",
+    "path": "/api/v1/notifications/internal/presence-visibility",
+    "requirement": "Service-secret internal operation",
+    "status": "server-only; excluded",
+    "evidence": "User service internal controller; never called by mobile"
+  },
+  {
+    "service": "user",
+    "feature": "notifications",
+    "method": "POST",
+    "path": "/api/v1/notifications/internal/room-invite-candidates",
+    "requirement": "Service-secret internal operation",
+    "status": "server-only; excluded",
+    "evidence": "User service internal controller; never called by mobile"
+  },
+  {
+    "service": "user",
+    "feature": "notifications",
+    "method": "POST",
+    "path": "/api/v1/notifications/internal/dispatch",
+    "requirement": "Service-secret internal operation",
+    "status": "server-only; excluded",
+    "evidence": "User service internal controller; never called by mobile"
+  },
+  {
+    "service": "user",
+    "feature": "notifications",
+    "method": "POST",
+    "path": "/api/v1/notifications/internal/chat-invitations",
+    "requirement": "Service-secret internal operation",
+    "status": "server-only; excluded",
+    "evidence": "User service internal controller; never called by mobile"
   },
   {
     "service": "live",
@@ -492,6 +547,15 @@
     "requirement": "Host kick and ban",
     "status": "client wired; staging unverified",
     "evidence": "lib/features/rooms/data/room_api.dart; lib/features/rooms/presentation/providers/live_voice_provider.dart; lib/features/rooms/presentation/widgets/stage_people.dart; test/room_audience_moderation_test.dart; harness/build-log.md"
+  },
+  {
+    "service": "live",
+    "feature": "session",
+    "method": "POST",
+    "path": "/webhooks/livekit",
+    "requirement": "Signed LiveKit webhook",
+    "status": "server-only; excluded",
+    "evidence": "LiveKit webhook controller; never called by mobile"
   },
   {
     "service": "live",
@@ -684,11 +748,39 @@
   },
   {
     "service": "live",
+    "feature": "stage",
+    "method": "GET",
+    "path": "/api/v1/voice-rooms/{roomId}/stage",
+    "requirement": "Joined stage state",
+    "status": "covered by alternative route",
+    "evidence": "RoomJoinSnapshot includes stage, queue, host-muted and invites; participants/snapshot"
+  },
+  {
+    "service": "live",
+    "feature": "stage",
+    "method": "POST",
+    "path": "/api/v1/voice-rooms/{roomId}/moderators/{targetUserId}",
+    "requirement": "Alias for stage moderator assignment/revocation",
+    "status": "covered by alternative route",
+    "evidence": "StageService.setModerator; /stage/moderator/{targetUserId}"
+  },
+  {
+    "service": "live",
+    "feature": "stage",
+    "method": "DELETE",
+    "path": "/api/v1/voice-rooms/{roomId}/moderators/{targetUserId}",
+    "requirement": "Alias for stage moderator assignment/revocation",
+    "status": "covered by alternative route",
+    "evidence": "StageService.setModerator; /stage/moderator/{targetUserId}"
+  },
+  {
+    "service": "live",
     "feature": "room_chat",
     "method": "GET",
     "path": "/api/v1/voice-rooms/{roomId}/comments",
     "requirement": "Joined; last 50, pinned topic, reaction and mute state",
-    "status": "not integrated"
+    "status": "covered by alternative route",
+    "evidence": "RoomJoinSnapshot.chat; participants/snapshot; lib/features/rooms/data/room_api.dart"
   },
   {
     "service": "live",
@@ -788,6 +880,24 @@
     "requirement": "Joined ephemeral reaction burst; 202",
     "status": "client wired; staging unverified",
     "evidence": "lib/features/rooms/data/room_api.dart; lib/features/rooms/presentation/providers/live_voice_provider.dart; lib/features/rooms/presentation/widgets/room_reactions.dart; test/room_reactions_test.dart; test/live_microphone_test.dart; harness/build-log.md"
+  },
+  {
+    "service": "live",
+    "feature": "room_chat",
+    "method": "PUT",
+    "path": "/api/v1/voice-rooms/{roomId}/comments/{commentId}/correction-resolution",
+    "requirement": "Corrected person accepts or dismisses suggestion; 204",
+    "status": "client wired; staging unverified",
+    "evidence": "lib/features/rooms/data/room_api.dart; lib/features/rooms/presentation/widgets/room_comments.dart; test/room_comment_contract_test.dart"
+  },
+  {
+    "service": "live",
+    "feature": "room_chat",
+    "method": "POST",
+    "path": "/api/v1/voice-rooms/{roomId}/comments/{commentId}/translation",
+    "requirement": "Caller-only translation; 200 UNAVAILABLE when provider absent",
+    "status": "client wired; staging unverified",
+    "evidence": "lib/features/rooms/data/room_api.dart; lib/features/rooms/presentation/widgets/room_comments.dart; test/room_chat_moderation_test.dart"
   },
   {
     "service": "live",
@@ -1038,8 +1148,8 @@
     "method": "PUT",
     "path": "/api/v1/dm/messages/{messageId}/reaction",
     "requirement": "Legacy toggle; intentionally not called",
-    "status": "not integrated",
-    "evidence": ""
+    "status": "covered by alternative route",
+    "evidence": "Scoped idempotent PUT/DELETE /api/v1/dm/conversations/{conversationId}/messages/{messageId}/reaction; lib/features/chats/data/dm_api.dart"
   },
   {
     "service": "user",

@@ -1,3 +1,4 @@
+import 'package:sadafm_mobile/design_system/utf16_text_limit.dart';
 import 'package:sadafm_mobile/design_system/content_sheet.dart';
 
 import 'dart:async';
@@ -404,9 +405,35 @@ class _RecipientState extends ConsumerState<_RecipientSheet> {
   String _typed = '';
   String _query = '';
 
+  bool _wasComposing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _input.addListener(_compositionChanged);
+  }
+
+  void _compositionChanged() {
+    final value = _input.value;
+    final composing =
+        value.isComposingRangeValid && !value.composing.isCollapsed;
+    final committed = _wasComposing && !composing;
+    _wasComposing = composing;
+    if (composing) _debounce?.cancel();
+    if (committed) _changeQuery(value.text);
+  }
+
   void _changeQuery(String value) {
     _debounce?.cancel();
-    final query = value.trim();
+    final text = committedUtf16Input(_input, peopleSearchLimit);
+    if (text == null) {
+      setState(() {
+        _typed = value.trim();
+        _query = '';
+      });
+      return;
+    }
+    final query = text.trim();
     setState(() => _typed = query);
     if (query.runes.length < 2) return;
     _debounce = Timer(const Duration(milliseconds: 250), () {

@@ -1,3 +1,4 @@
+import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -10,6 +11,70 @@ import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
 
 void main() {
+  testWidgets(
+    'complete public profile matrix renders without another request',
+    (tester) async {
+      var requests = 0;
+      final client = MockClient((_) async {
+        requests++;
+        return http.Response('', 500);
+      });
+      addTearDown(client.close);
+      final profile = MemberProfile.fromJson({
+        'id': 'member',
+        'displayName': 'Hana',
+        'username': 'hana',
+        'nativeLanguage': 'en',
+        'nativeLanguages': ['en'],
+        'learningLanguages': [
+          {'languageCode': 'fr', 'proficiencyLevel': 'ADVANCED'},
+        ],
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            userClientProvider.overrideWithValue(
+              ApiClient(
+                origin: Uri.https('users.test'),
+                client: client,
+                accessToken: () async => 'token',
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: SadaTheme.light,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: LanguageMatrixSection(
+                userId: 'member',
+                readOnlyMatrix: profile.languageMatrix,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('English'), findsOneWidget);
+      expect(find.text('French'), findsOneWidget);
+      expect(find.text('Advanced'), findsOneWidget);
+      expect(requests, 0);
+    },
+  );
+
+  test('incomplete profile does not replace the real language matrix', () {
+    final profile = MemberProfile.fromJson({
+      'id': 'member',
+      'displayName': 'Hana',
+      'username': 'hana',
+      'nativeLanguage': 'en',
+      'learningLanguages': [
+        {'languageCode': 'fr', 'proficiencyLevel': 'ADVANCED'},
+      ],
+    });
+    expect(profile.languageMatrix, isNull);
+  });
+
   testWidgets('a failed public language read can be retried', (tester) async {
     var requests = 0;
     final client = MockClient((request) async {

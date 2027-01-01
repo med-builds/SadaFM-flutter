@@ -27,7 +27,9 @@ class MemberProfile {
         (data['nativeLanguages'] as List?)?.cast<String>() ?? [nativeLanguage];
     final entries = data['learningLanguages'] as List;
     // Older/incomplete summaries may omit proficiency. Do not invent a level.
-    final matrix = entries.every((entry) => entry['proficiencyLevel'] is String)
+    final matrix =
+        data['nativeLanguages'] is List &&
+            entries.every((entry) => entry['proficiencyLevel'] is String)
         ? LanguageMatrix.forUser({
             'userId': data['id'],
             'nativeLanguages': nativeLanguages,

@@ -33,6 +33,16 @@ class Utf16LengthFormatter extends TextInputFormatter {
   }
 }
 
+/// SearchBar has no input formatter in the installed Material UI package.
+/// Bound committed text without replacing an in-progress IME composition.
+String? committedUtf16Input(TextEditingController controller, int limit) {
+  final value = controller.value;
+  if (value.isComposingRangeValid && !value.composing.isCollapsed) return null;
+  final bounded = Utf16LengthFormatter(limit).formatEditUpdate(value, value);
+  if (bounded != value) controller.value = bounded;
+  return bounded.text;
+}
+
 /// Native TextField counter showing the units actually validated by Java.
 InputCounterWidgetBuilder utf16Counter(
   TextEditingController controller,
