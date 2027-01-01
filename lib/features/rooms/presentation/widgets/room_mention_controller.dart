@@ -90,7 +90,7 @@ class RoomMentionController extends TextEditingController {
     final separator = _separator.hasMatch(rest) ? '' : ' ';
     final replacement = '$tag$separator';
     final next = text.replaceRange(active.start, active.end, replacement);
-    if (next.characters.length > roomCommentLimit) return false;
+    if (next.length > roomCommentLimit) return false;
     _mentions = List.unmodifiable(
       [
         ..._rebase(

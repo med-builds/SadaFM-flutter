@@ -388,7 +388,7 @@ class _RoomCommentComposerState extends State<RoomCommentComposer> {
   Future<void> _sendText() async {
     final draft = _controller.text;
     final value = draft.trim();
-    if (value.isEmpty || value.characters.length > roomCommentLimit) return;
+    if (value.isEmpty || value.length > roomCommentLimit) return;
     final roomId = widget.room.room.id;
     final voice = widget.voice;
     if (voice.roomId != roomId || voice.joined?.chatMuted != false) return;
@@ -398,7 +398,17 @@ class _RoomCommentComposerState extends State<RoomCommentComposer> {
     final beforeIds =
         voice.joined?.messages.map((message) => message.id).toSet() ??
         const <String>{};
-    final sentAt = DateTime.now();
+    final sentAt = DateTime.fromMillisecondsSinceEpoch(voice.serverNowMillis);
+    bool sameMentions(RoomMessage message) =>
+        message.mentions.length == mentions.length &&
+        mentions.every(
+          (submitted) => message.mentions.any(
+            (confirmed) =>
+                submitted.userId == confirmed.userId &&
+                submitted.offset == confirmed.offset &&
+                submitted.length == confirmed.length,
+          ),
+        );
     final sent = await voice.perform(
       (id) => voice.api.comment(
         id,
@@ -415,19 +425,23 @@ class _RoomCommentComposerState extends State<RoomCommentComposer> {
     }
     final reconciled =
         !sent &&
-        (voice.joined?.messages.any(
-              (message) =>
-                  !beforeIds.contains(message.id) &&
-                  message.author == myId &&
-                  message.type == 'TEXT' &&
-                  message.content == value &&
-                  message.replyTo == replyId &&
-                  message.createdAt != null &&
-                  !message.createdAt!.isBefore(
-                    sentAt.subtract(const Duration(seconds: 3)),
-                  ),
-            ) ??
-            false);
+        voice.fresh &&
+        (voice.joined?.messages
+                .where(
+                  (message) =>
+                      !beforeIds.contains(message.id) &&
+                      message.author == myId &&
+                      message.type == 'TEXT' &&
+                      message.content == value &&
+                      message.replyTo == replyId &&
+                      sameMentions(message) &&
+                      message.createdAt != null &&
+                      !message.createdAt!.isBefore(
+                        sentAt.subtract(const Duration(seconds: 3)),
+                      ),
+                )
+                .length ==
+            1);
     if (!sent && !reconciled) return;
     voice.draft = '';
     voice.draftMentions = [];

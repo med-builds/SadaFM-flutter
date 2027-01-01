@@ -149,11 +149,15 @@ class MicroMicInvite {
     required this.inviterId,
     required this.expiresAt,
     this.note,
+    this.serverExpiresAtMillis,
   });
 
   final String id;
   final String inviterId;
+
+  /// Local-clock deadline, adjusted from the service's epoch milliseconds.
   final DateTime expiresAt;
+  final int? serverExpiresAtMillis;
   final String? note;
 
   /// Round up so the UI never announces expiry during the last valid second.
@@ -265,6 +269,9 @@ class LiveVoice extends ChangeNotifier {
   (String, int)? _attemptedDeadline;
   int _nextReactionId = 0;
   int _serverClockOffsetMillis = 0;
+  bool _hasServerClock = false;
+  int? _lastMicroInviteServerExpiry;
+  String? _lastMicroInviteId;
   bool _closed = false, _fetching = false, _refreshAgain = false;
   bool _sendingNetworkMode = false;
   bool busy = false, fresh = false;
@@ -521,7 +528,7 @@ class LiveVoice extends ChangeNotifier {
     unavailableRoom = null;
     if (roomId != id) {
       soloRoomIdleWarningTargetUserId = null;
-      _serverClockOffsetMillis = 0;
+      _resetInvitationClock();
       bluetoothPermissionState = RoomBluetoothPermissionState.notRequested;
     }
     roomId = id;
@@ -549,6 +556,7 @@ class LiveVoice extends ChangeNotifier {
         unavailableRoom = (roomId: id, ended: ended);
         _finishRoomSummary(completed: ended);
         roomId = null;
+        _resetInvitationClock();
         joined = null;
         soloRoomIdleWarningTargetUserId = null;
         _pendingMute = false;
@@ -578,7 +586,7 @@ class LiveVoice extends ChangeNotifier {
     if (_closed || busy || roomId != null) return null;
     busy = true;
     error = null;
-    _serverClockOffsetMillis = 0;
+    _resetInvitationClock();
     notifyListeners();
     try {
       await _prepareAudio();
@@ -790,12 +798,15 @@ class LiveVoice extends ChangeNotifier {
 
   void _handleMicroMicInvite(Map<String, dynamic> event) {
     final targetUserId = event['targetUserId'];
-    final localParticipant = _media?.localParticipant;
+    final localId = _media?.localParticipant?.identity;
     final engagement = event['engagement'];
     final invitePayload = engagement is Map<String, dynamic>
         ? engagement['invite']
         : null;
-    if (targetUserId != localParticipant?.identity ||
+    if (_closed ||
+        localId == null ||
+        localId.isEmpty ||
+        targetUserId != localId ||
         (joined != null && joined!.role != 'LISTENER') ||
         invitePayload is! Map<String, dynamic>) {
       return;
@@ -804,25 +815,105 @@ class LiveVoice extends ChangeNotifier {
     final inviteId = invitePayload['id'];
     final inviterId = invitePayload['inviterId'];
     final expiryValue = invitePayload['expiresAt'];
-    if (inviteId is! String || inviterId is! String || expiryValue is! String) {
+    // Engagement.Invite.expiresAt is epoch milliseconds on the current
+    // service. Older deployments/fixtures can still emit an ISO instant.
+    final expiry = switch (expiryValue) {
+      final int millis => millis,
+      final String iso => DateTime.tryParse(iso)?.millisecondsSinceEpoch,
+      _ => null,
+    };
+    if (inviteId is! String ||
+        inviteId.isEmpty ||
+        inviterId is! String ||
+        inviterId.isEmpty ||
+        expiry == null ||
+        expiry <= 0 ||
+        expiry > 8640000000000000 ||
+        inviteId == _lastMicroInviteId ||
+        (_lastMicroInviteServerExpiry != null &&
+            expiry <= _lastMicroInviteServerExpiry!)) {
       return;
     }
-    final expiresAt = DateTime.tryParse(expiryValue);
-    if (expiresAt == null || !expiresAt.isAfter(DateTime.now())) return;
+    final eventClock = (engagement as Map<String, dynamic>)['serverNow'];
+    if (!_hasServerClock &&
+        eventClock is int &&
+        eventClock > 0 &&
+        eventClock <= 8640000000000000) {
+      _setServerClock(eventClock);
+    }
+    final remainingMillis = expiry - serverNowMillis;
+    // Current invites last 60 seconds; allow a small clock/transport margin.
+    if (remainingMillis <= 0 || remainingMillis > 65000) return;
+    final localDeadline = DateTime.now().add(
+      Duration(milliseconds: remainingMillis),
+    );
 
     final note = invitePayload['note'];
-    _microMicInviteExpiry?.cancel();
-    microMicInvite = MicroMicInvite(
-      id: inviteId,
-      inviterId: inviterId,
-      expiresAt: expiresAt,
-      note: note is String && note.trim().isNotEmpty ? note.trim() : null,
+    _lastMicroInviteId = inviteId;
+    _lastMicroInviteServerExpiry = expiry;
+    _setMicroMicInvite(
+      MicroMicInvite(
+        id: inviteId,
+        inviterId: inviterId,
+        expiresAt: localDeadline,
+        serverExpiresAtMillis: expiry,
+        note: note is String && note.trim().isNotEmpty ? note.trim() : null,
+      ),
     );
-    _microMicInviteExpiry = Timer(expiresAt.difference(DateTime.now()), () {
-      microMicInvite = null;
+    notifyListeners();
+  }
+
+  void _setMicroMicInvite(MicroMicInvite invite) {
+    _microMicInviteExpiry?.cancel();
+    final remaining = invite.expiresAt.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      _clearMicroMicInvite();
+      return;
+    }
+    microMicInvite = invite;
+    _microMicInviteExpiry = Timer(remaining, () {
+      if (microMicInvite?.id != invite.id) return;
+      _clearMicroMicInvite();
       notifyListeners();
     });
-    notifyListeners();
+  }
+
+  void _setServerClock(int millis) {
+    _serverClockOffsetMillis = millis - DateTime.now().millisecondsSinceEpoch;
+    _hasServerClock = true;
+    final invite = microMicInvite;
+    final expiry = invite?.serverExpiresAtMillis;
+    if (invite != null && expiry != null) {
+      final remainingMillis = expiry - serverNowMillis;
+      if (remainingMillis <= 0) {
+        _clearMicroMicInvite();
+        return;
+      }
+      if (remainingMillis > 65000) return;
+      final deadline = DateTime.now().add(
+        Duration(milliseconds: remainingMillis),
+      );
+      if (deadline.difference(invite.expiresAt).abs() >=
+          const Duration(seconds: 1)) {
+        _setMicroMicInvite(
+          MicroMicInvite(
+            id: invite.id,
+            inviterId: invite.inviterId,
+            expiresAt: deadline,
+            serverExpiresAtMillis: expiry,
+            note: invite.note,
+          ),
+        );
+      }
+    }
+  }
+
+  void _resetInvitationClock() {
+    _clearMicroMicInvite();
+    _lastMicroInviteId = null;
+    _lastMicroInviteServerExpiry = null;
+    _serverClockOffsetMillis = 0;
+    _hasServerClock = false;
   }
 
   void _handleRoomIdleWarning(Map<String, dynamic> event) {
@@ -899,6 +990,9 @@ class LiveVoice extends ChangeNotifier {
         (await api.snapshot(id)).data as Map<String, dynamic>,
       );
       if (!isCurrent()) return;
+      if (result.room.id != id) {
+        throw const FormatException('Room snapshot ID mismatch');
+      }
       joined = result;
       _roomElapsed.start();
       if (activityDraftKey != null &&
@@ -906,9 +1000,8 @@ class LiveVoice extends ChangeNotifier {
         clearActivityDraft();
       }
       final serverNow = result.snapshot['engagement']?['serverNow'];
-      if (serverNow is num) {
-        _serverClockOffsetMillis =
-            serverNow.toInt() - DateTime.now().millisecondsSinceEpoch;
+      if (serverNow is int && serverNow > 0 && serverNow <= 8640000000000000) {
+        _setServerClock(serverNow);
       }
       _refreshSeatCountdown();
       if (result.role != 'LISTENER') _clearMicroMicInvite();
@@ -963,6 +1056,7 @@ class LiveVoice extends ChangeNotifier {
         unavailableRoom = (roomId: id, ended: ended);
         _finishRoomSummary(completed: ended);
         roomId = null;
+        _resetInvitationClock();
         joined = null;
         soloRoomIdleWarningTargetUserId = null;
         _pendingMute = false;
@@ -1034,9 +1128,20 @@ class LiveVoice extends ChangeNotifier {
       return false;
     }
     final invite = microMicInvite!;
+    final invitedRoom = roomId;
     final accepted = await perform(
       (roomId) => api.respondToMicroMicInvite(roomId, invite.id, accept),
     );
+    final confirmedSeat =
+        accept &&
+        !accepted &&
+        roomId == invitedRoom &&
+        fresh &&
+        joined?.role == 'SPEAKER';
+    if (confirmedSeat) {
+      error = null;
+      notifyListeners();
+    }
     if (accepted && microMicInvite?.id == invite.id) {
       _clearMicroMicInvite();
       notifyListeners();
@@ -1046,7 +1151,7 @@ class LiveVoice extends ChangeNotifier {
       _clearMicroMicInvite();
       notifyListeners();
     }
-    return accepted;
+    return accepted || confirmedSeat;
   }
 
   void _queueNetworkMode(String mode) {
@@ -1476,6 +1581,7 @@ class LiveVoice extends ChangeNotifier {
       await _releaseMedia();
       _finishRoomSummary(completed: true);
       roomId = null;
+      _resetInvitationClock();
       joined = null;
       soloRoomIdleWarningTargetUserId = null;
       _pendingMute = false;
@@ -1649,6 +1755,7 @@ class LiveVoice extends ChangeNotifier {
     } catch (_) {}
     _finishRoomSummary(completed: true);
     roomId = null;
+    _resetInvitationClock();
     joined = null;
     soloRoomIdleWarningTargetUserId = null;
     _pendingMute = false;
@@ -1807,7 +1914,8 @@ class LiveVoice extends ChangeNotifier {
     _sendingNetworkMode = false;
     _reportedNetworkMode = 'OPTIMAL';
     _lastNetworkModeAttempt = null;
-    _clearMicroMicInvite();
+    // A received invitation survives a media reconnect in this room. Its
+    // actions remain disabled until a fresh authoritative snapshot arrives.
     reactionBursts = [];
     final events = _events, media = _media, connecting = _connectingMedia;
     _activityAudioUpdate?.cancel();
@@ -1842,6 +1950,7 @@ class LiveVoice extends ChangeNotifier {
   @override
   void dispose() {
     _closed = true;
+    _resetInvitationClock();
     _clearActivityPacing();
     _lastRoomSummary = null;
     unawaited(_releaseMedia().catchError((Object _) {}));

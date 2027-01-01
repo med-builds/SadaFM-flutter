@@ -36,6 +36,18 @@ APK workflow and sample data remain in main; they are not part of this app.
 - Achievements read the current server response (Live Communication Service
   d4b33a1); retained profile and progress routes revalidate on return and
   foreground, without refreshing for every room event.
+- Live room Micro-Mic events use epoch-millisecond expiry on the current Live
+  Communication Service (d4b33a1). Received invites use server time, reject
+  duplicates, and survive same-room reconnect while responses stay gated by
+  a fresh snapshot. Invitations missed entirely during disconnection still
+  require an authenticated server replay/read contract.
+- The room comment API stores a bounded latest window (no older cursor).
+  When the retained window advances beyond the reading anchor, Flutter shows
+  available current comments rather than an empty deferred feed or locally
+  retained, potentially deleted history. The 500-unit content limit and
+  mention spans follow the Java DTO's UTF-16 contract. Ambiguous sends
+  reconcile only with a unique matching comment in a fresh server snapshot;
+  exact cross-device idempotency still requires an API request ID.
 - Bundled authored conversation and game packs are real selectable content, not fabricated participant state. Welcome portraits are decorative brand artwork.
 - Tests use controlled service responses in test/; they are never bundled. Offline preview-specific suites remain on main; live and shared-widget tests stay here.
 

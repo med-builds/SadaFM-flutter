@@ -3,6 +3,7 @@ import 'package:sadafm_mobile/features/rooms/models/room_gif.dart';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_comment_input.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
@@ -153,6 +154,116 @@ void main() {
     );
     expect(position.pixels, position.minScrollExtent);
   });
+
+  test(
+    'comment length respects backend UTF-16 without splitting graphemes or IME',
+    () {
+      const formatter = RoomCommentLengthFormatter(5);
+      const old = TextEditingValue.empty;
+      final next = formatter.formatEditUpdate(
+        old,
+        const TextEditingValue(
+          text: 'abc😀😀',
+          selection: TextSelection.collapsed(offset: 7),
+        ),
+      );
+      expect(next.text, 'abc😀');
+      expect(next.text.length, 5);
+      expect(next.selection.extentOffset, 5);
+      const composing = TextEditingValue(
+        text: 'abc😀😀',
+        composing: TextRange(start: 3, end: 7),
+      );
+      expect(formatter.formatEditUpdate(old, composing), composing);
+      expect(
+        formatter
+            .formatEditUpdate(
+              composing,
+              composing.copyWith(composing: TextRange.empty),
+            )
+            .text,
+        'abc😀',
+      );
+    },
+  );
+
+  testWidgets(
+    'bounded history rollover exposes current comments instead of an empty deferred feed',
+    (tester) async {
+      final voice = _ComposerVoice(
+        RoomApi(
+          ApiClient(
+            origin: Uri.https('rooms.test'),
+            client: MockClient((_) async => http.Response('', 204)),
+            accessToken: () async => 'token',
+          ),
+        ),
+      )..fresh = true;
+      addTearDown(voice.dispose);
+      Map<String, dynamic> data(int start, int end) {
+        final value = _joinedRoom();
+        value['snapshot']['chat']['comments'] = [
+          for (var i = start; i < end; i++)
+            {
+              'id': 'comment-$i',
+              'authorId': 'learner-id',
+              'type': 'TEXT',
+              'content':
+                  'Conversation message $i with enough detail to scroll.',
+              'createdAt': DateTime.utc(2026, 12, 15, 10, i).toIso8601String(),
+            },
+        ];
+        return value;
+      }
+
+      var room = JoinedRoom.fromJson(data(0, 36));
+      late StateSetter update;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                update = setState;
+                return RoomComments(
+                  voice: voice,
+                  room: room,
+                  myId: 'host-id',
+                  nativeLanguage: 'fr',
+                  expanded: true,
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      update(() => room = JoinedRoom.fromJson(data(0, 40)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('room-new-comments')), findsOneWidget);
+      // All previously visible rows were evicted; only former deferred/new rows remain.
+      update(() => room = JoinedRoom.fromJson(data(36, 72)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('room-new-comments')), findsNothing);
+      expect(
+        find.textContaining('Conversation message 71', findRichText: true),
+        findsOneWidget,
+      );
+      expect(position.pixels, position.minScrollExtent);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('mention suggestions insert the API span and survive editing', (
     tester,
@@ -369,75 +480,83 @@ void main() {
     });
   }
 
-  testWidgets('ambiguous send reconciles from the refreshed room snapshot', (
-    tester,
-  ) async {
-    var roomData = _joinedRoom();
-    final client = MockClient((request) async {
-      if (request.method == 'POST' && request.url.path.endsWith('/comments')) {
-        final body = jsonDecode(request.body) as Map<String, dynamic>;
-        roomData['snapshot']['chat']['comments'].add({
-          'id': 'comment-accepted',
-          'authorId': 'host-id',
-          'type': 'TEXT',
-          'content': body['content'],
-          'createdAt': DateTime.now().toUtc().toIso8601String(),
+  for (final matching in [1, 2]) {
+    testWidgets(
+      'ambiguous send only reconciles a unique refreshed match ($matching)',
+      (tester) async {
+        var roomData = _joinedRoom();
+        final client = MockClient((request) async {
+          if (request.method == 'POST' &&
+              request.url.path.endsWith('/comments')) {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            for (var i = 0; i < matching; i++) {
+              roomData['snapshot']['chat']['comments'].add({
+                'id': 'comment-accepted-$i',
+                'authorId': 'host-id',
+                'type': 'TEXT',
+                'content': body['content'],
+                'createdAt': DateTime.now().toUtc().toIso8601String(),
+              });
+            }
+            return http.Response('', 503);
+          }
+          if (request.method == 'GET' &&
+              request.url.path.endsWith('/snapshot')) {
+            return http.Response(jsonEncode(roomData), 200);
+          }
+          return http.Response('', 404);
         });
-        return http.Response('', 503);
-      }
-      if (request.method == 'GET' && request.url.path.endsWith('/snapshot')) {
-        return http.Response(jsonEncode(roomData), 200);
-      }
-      return http.Response('', 404);
-    });
-    final voice =
-        _ComposerVoice(
-            RoomApi(
-              ApiClient(
-                origin: Uri.https('rooms.test'),
-                client: client,
-                accessToken: () async => 'token',
+        final voice =
+            _ComposerVoice(
+                RoomApi(
+                  ApiClient(
+                    origin: Uri.https('rooms.test'),
+                    client: client,
+                    accessToken: () async => 'token',
+                  ),
+                ),
+              )
+              ..roomId = 'room-id'
+              ..fresh = true
+              ..joined = JoinedRoom.fromJson(roomData);
+        addTearDown(voice.dispose);
+        addTearDown(client.close);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: RoomCommentComposer(
+                  voice: voice,
+                  room: voice.joined!,
+                  myId: 'host-id',
+                  nativeLanguage: 'fr',
+                  participants: const [],
+                  gifApiKey: '',
+                ),
               ),
             ),
-          )
-          ..roomId = 'room-id'
-          ..fresh = true
-          ..joined = JoinedRoom.fromJson(roomData);
-    addTearDown(voice.dispose);
-    addTearDown(client.close);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: Padding(
-            padding: const EdgeInsets.all(16),
-            child: RoomCommentComposer(
-              voice: voice,
-              room: voice.joined!,
-              myId: 'host-id',
-              nativeLanguage: 'fr',
-              participants: const [],
-              gifApiKey: '',
-            ),
           ),
-        ),
-      ),
-    );
+        );
 
-    final composer = find.byKey(
-      const ValueKey('room-comment-composer-room-id'),
-    );
-    await tester.enterText(composer, 'We can keep talking.');
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('room-send-comment')));
-    await tester.pumpAndSettle();
+        final composer = find.byKey(
+          const ValueKey('room-comment-composer-room-id'),
+        );
+        await tester.enterText(composer, 'We can keep talking.');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('room-send-comment')));
+        await tester.pumpAndSettle();
 
-    expect(voice.joined!.messages.single.content, 'We can keep talking.');
-    expect(voice.draft, isEmpty);
-    expect(tester.widget<TextField>(composer).controller!.text, isEmpty);
-  });
+        expect(voice.joined!.messages.length, matching);
+        final expected = matching == 1 ? '' : 'We can keep talking.';
+        expect(voice.draft, expected);
+        expect(tester.widget<TextField>(composer).controller!.text, expected);
+      },
+    );
+  }
   for (final success in [true, false]) {
     testWidgets('GIF reply remains linked; HTTP success=$success', (
       tester,

@@ -196,7 +196,8 @@ void main() {
   late bool rejectKeepalive;
   late int keepaliveCalls;
   late int handRaiseCues;
-  late bool rejectMicroInviteResponse, fullStage;
+  late bool rejectMicroInviteResponse, committedInviteResponseLost, fullStage;
+  late int serverClockSkew;
   late int microInviteResponseAttempts;
   late List<bool> microInviteResponses;
   late bool rejectMicroMicExtend;
@@ -223,6 +224,8 @@ void main() {
     keepaliveCalls = 0;
     handRaiseCues = 0;
     rejectMicroInviteResponse = false;
+    committedInviteResponseLost = false;
+    serverClockSkew = 0;
     fullStage = false;
     microInviteResponseAttempts = 0;
     microInviteResponses = [];
@@ -261,7 +264,7 @@ void main() {
         microInviteResponses.add(response['accept'] as bool);
         if (rejectMicroInviteResponse) return http.Response('', 503);
         if (response['accept'] == true) role = 'SPEAKER';
-        return http.Response('', 204);
+        return http.Response('', committedInviteResponseLost ? 503 : 204);
       }
       if (r.url.path.contains('/stage/micro-mic/extend/')) {
         microMicExtendAttempts++;
@@ -312,7 +315,8 @@ void main() {
               'handRaiseQueue': [],
               'chat': {'muted': false, 'comments': []},
               'engagement': {
-                'serverNow': DateTime.now().millisecondsSinceEpoch,
+                'serverNow':
+                    DateTime.now().millisecondsSinceEpoch + serverClockSkew,
                 ...activityFixture,
               },
             },
@@ -720,6 +724,145 @@ void main() {
     expect(microInviteResponses, [true, true]);
     expect(voice.microMicInvite, isNull);
     expect(voice.joined?.role, 'SPEAKER');
+  });
+
+  test('numeric service deadline honors server clock and rejects duplicate invitations', () async {
+    role = 'LISTENER';
+    serverClockSkew = 120000;
+    await voice.refresh();
+    final serverNow = DateTime.now().millisecondsSinceEpoch + serverClockSkew;
+    final expiry = serverNow + 60000;
+    void emit(String id, int expiresAt) {
+      media.events.streamCtrl.add(
+        lk.DataReceivedEvent(
+          participant: null,
+          participantIdentity: '',
+          topic: 'room-events',
+          data: utf8.encode(
+            jsonEncode({
+              'type': 'MIC_INVITE',
+              'roomId': 'r',
+              'targetUserId': 'speaker',
+              'engagement': {
+                'revision': 0,
+                'serverNow': serverNow,
+                'invite': {
+                  'id': id,
+                  'inviterId': 'host',
+                  'expiresAt': expiresAt,
+                  'note': 'Your turn',
+                },
+              },
+            }),
+          ),
+        ),
+      );
+    }
+
+    emit('expired', serverNow - 1);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(voice.microMicInvite, isNull);
+    emit('micro-invite', expiry);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      voice.microMicInvite?.secondsRemaining(DateTime.now()),
+      inInclusiveRange(59, 60),
+    );
+    expect(voice.microMicInvite?.serverExpiresAtMillis, expiry);
+    final deadline = voice.microMicInvite!.expiresAt;
+    emit('micro-invite', expiry + 500);
+    emit('old-invite', expiry - 1000);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(voice.microMicInvite?.expiresAt, deadline);
+    expect(await voice.respondToMicroMicInvite(false), isTrue);
+    expect(voice.microMicInvite, isNull);
+    emit('micro-invite', expiry);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(voice.microMicInvite, isNull);
+  });
+
+  test('known invitation survives reconnect and lost acceptance reconciles from the seat', () async {
+    role = 'LISTENER';
+    await voice.refresh();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    media.events.streamCtrl.add(
+      lk.DataReceivedEvent(
+        participant: null,
+        participantIdentity: '',
+        topic: 'room-events',
+        data: utf8.encode(
+          jsonEncode({
+            'type': 'MIC_INVITE',
+            'roomId': 'r',
+            'targetUserId': 'speaker',
+            'engagement': {
+              'serverNow': now,
+              'invite': {
+                'id': 'micro-invite',
+                'inviterId': 'host',
+                'expiresAt': now + 60000,
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.microMicInvite?.id, 'micro-invite');
+    media.connectionState = lk.ConnectionState.reconnecting;
+    media.events.streamCtrl.add(const lk.RoomReconnectingEvent());
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.microMicInvite?.id, 'micro-invite');
+    expect(voice.canRespondToMicroMicInvite(true), isFalse);
+    media.connectionState = lk.ConnectionState.connected;
+    media.events.streamCtrl.add(const lk.RoomReconnectedEvent());
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(voice.canRespondToMicroMicInvite(true), isTrue);
+    committedInviteResponseLost = true;
+    expect(await voice.respondToMicroMicInvite(true), isTrue);
+    expect(voice.joined?.role, 'SPEAKER');
+    expect(voice.microMicInvite, isNull);
+    expect(voice.error, isNull);
+    expect(voice.micOn, isFalse);
+  });
+
+  test('a received invitation survives terminal media disconnect until same-room rejoin', () async {
+    role = 'LISTENER';
+    await voice.refresh();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    media.events.streamCtrl.add(
+      lk.DataReceivedEvent(
+        participant: null,
+        participantIdentity: '',
+        topic: 'room-events',
+        data: utf8.encode(
+          jsonEncode({
+            'type': 'MIC_INVITE',
+            'roomId': 'r',
+            'targetUserId': 'speaker',
+            'engagement': {
+              'serverNow': now,
+              'invite': {
+                'id': 'micro-invite',
+                'inviterId': 'host',
+                'expiresAt': now + 60000,
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(voice.microMicInvite?.id, 'micro-invite');
+    media.connectionState = lk.ConnectionState.disconnected;
+    media.events.streamCtrl.add(lk.RoomDisconnectedEvent());
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(voice.microMicInvite?.id, 'micro-invite');
+    expect(voice.canRespondToMicroMicInvite(false), isFalse);
+    media = _Media();
+    await voice.connect('r');
+    expect(voice.microMicInvite?.id, 'micro-invite');
+    expect(voice.canRespondToMicroMicInvite(false), isTrue);
   });
 
   test('Micro-Mic countdown rounds up while the invitation is valid', () {

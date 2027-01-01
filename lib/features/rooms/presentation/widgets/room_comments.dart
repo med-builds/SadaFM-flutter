@@ -67,13 +67,17 @@ class _RoomCommentsState extends State<RoomComments> {
   @override
   void didUpdateWidget(covariant RoomComments oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.room.room.id != room.room.id) {
+    if (oldWidget.room.room.id != room.room.id ||
+        !identical(oldWidget.voice, voice)) {
       _deferredLatest.clear();
       _translations.clear();
       _selectedMessageId = null;
       _commentJump.dispose();
       _nearLatest = true;
       return;
+    }
+    if (oldWidget.nativeLanguage != widget.nativeLanguage) {
+      _translations.clear();
     }
     // Speaking, mic and ephemeral reaction notifications reuse the same
     // authoritative snapshot. Do not reconcile the feed on those updates.
@@ -82,11 +86,28 @@ class _RoomCommentsState extends State<RoomComments> {
     final current = room.messages;
     // Keep new live-edge rows out of the reversed list while reading history.
     // Older history, edits and deletes still reconcile from the snapshot.
-    final newAtLiveEdge = appendedRoomCommentIds(previous, current);
-    if (_deferredLatest.isNotEmpty) {
-      final currentIds = current.map((message) => message.id).toSet();
-      _deferredLatest.removeWhere((id) => !currentIds.contains(id));
+    final currentIds = current.map((message) => message.id).toSet();
+    _translations.removeWhere((id, _) => !currentIds.contains(id));
+    final visibleAnchorRetained = previous.any(
+      (message) =>
+          !_deferredLatest.contains(message.id) &&
+          currentIds.contains(message.id),
+    );
+    if (previous.isNotEmpty && current.isNotEmpty && !visibleAnchorRetained) {
+      // The service retains only the latest comment window. When all visible
+      // anchors disappear, show the new authoritative window rather than an
+      // empty deferred feed or retained comments that might have been deleted.
+      _deferredLatest.clear();
+      _nearLatest = true;
+      _selectedMessageId = null;
+      _commentJump.dispose();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _nearLatest) _jumpToLatest();
+      });
+      return;
     }
+    final newAtLiveEdge = appendedRoomCommentIds(previous, current);
+    _deferredLatest.removeWhere((id) => !currentIds.contains(id));
     if (!_nearLatest) {
       _deferredLatest.addAll(newAtLiveEdge);
     } else if (newAtLiveEdge.isNotEmpty &&
@@ -363,20 +384,30 @@ class _RoomCommentsState extends State<RoomComments> {
         voice.busy) {
       return;
     }
+    final session = voice;
+    final roomId = room.room.id;
+    final language = widget.nativeLanguage;
+    bool current() =>
+        mounted &&
+        identical(voice, session) &&
+        voice.roomId == roomId &&
+        voice.fresh &&
+        widget.nativeLanguage == language &&
+        _currentComment(message.id) != null;
     try {
-      final response = await voice.api.translateComment(
-        room.room.id,
+      final response = await session.api.translateComment(
+        roomId,
         message.id,
-        widget.nativeLanguage,
+        language,
       );
       final payload = response.data as Map<String, dynamic>;
       final text = payload['translatedText'] as String?;
-      if (!mounted || _currentComment(message.id) == null) return;
+      if (!current()) return;
       setState(() {
         _translations[message.id] = text ?? context.l.translationUnavailable;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || !current()) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));

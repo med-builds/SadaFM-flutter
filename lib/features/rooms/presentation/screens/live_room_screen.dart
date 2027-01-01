@@ -154,7 +154,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
         !voice.fresh ||
         voice.busy ||
         value.isEmpty ||
-        value.characters.length > mode.limit) {
+        value.length > mode.limit) {
       return;
     }
     setState(() => _sendingActivity = true);
