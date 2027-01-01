@@ -42,17 +42,74 @@ class NotebookEntry {
 }
 
 class NotebookApi {
-  const NotebookApi(this._http);
+  NotebookApi(this._http);
 
   final ApiClient _http;
+  final _pendingSaves = <String, Future<NotebookEntry>>{};
   static const _path = ['users', 'me', 'notebook'];
 
   Future<List<NotebookEntry>> list() async {
     final response = await _http.request('GET', _path);
-    return (response.data as List).map(_parse).toList(growable: false);
+    final entries = (response.data as List).map(_parse).toList(growable: false);
+    if (entries.map((entry) => entry.id).toSet().length != entries.length) {
+      throw const FormatException('Duplicate notebook entry ID');
+    }
+    return entries;
   }
 
   Future<NotebookEntry> upsert(NotebookEntry entry) async {
+    final result = await _put(entry);
+    if (result.id != entry.id) {
+      throw const FormatException('Notebook edit response ID mismatch');
+    }
+    return result;
+  }
+
+  /// Merge only fields edited by this sheet, preserving a newer review and
+  /// metadata from another client. The server has no conditional edit route.
+  Future<NotebookEntry> edit(
+    NotebookEntry original, {
+    required String word,
+    required String clue,
+    required String note,
+  }) async {
+    final latest = (await list())
+        .where((entry) => entry.id == original.id)
+        .firstOrNull;
+    if (latest == null) throw const NotebookEditConflict();
+    String merge(String before, String desired, String current) {
+      if (desired == before || desired == current) return current;
+      if (before != current) throw const NotebookEditConflict();
+      return desired;
+    }
+
+    final updatedWord = merge(original.word, word, latest.word);
+    final updatedClue = merge(original.clue, clue, latest.clue);
+    final updatedNote = merge(
+      original.personalNote ?? '',
+      note,
+      latest.personalNote ?? '',
+    );
+    if (updatedWord == latest.word &&
+        updatedClue == latest.clue &&
+        updatedNote == (latest.personalNote ?? '')) {
+      return latest;
+    }
+    return upsert(
+      NotebookEntry(
+        id: latest.id,
+        word: updatedWord,
+        clue: updatedClue,
+        personalNote: updatedNote,
+        savedAt: latest.savedAt,
+        reviewedAt: latest.reviewedAt,
+        categoryLabel: latest.categoryLabel,
+        languageCode: latest.languageCode,
+      ),
+    );
+  }
+
+  Future<NotebookEntry> _put(NotebookEntry entry) async {
     final response = await _http.request('PUT', [
       ..._path,
       entry.id,
@@ -60,45 +117,125 @@ class NotebookApi {
     return _parse(response.data);
   }
 
-  Future<NotebookEntry> review(String id) async {
-    final response = await _http.request('POST', [..._path, id, 'review']);
-    return _parse(response.data);
+  Future<NotebookEntry> review(String id, {int? previousReviewedAt}) async {
+    try {
+      final response = await _http.request('POST', [..._path, id, 'review']);
+      final entry = _parse(response.data);
+      if (entry.id != id || entry.reviewedAt == null) {
+        throw const FormatException('Notebook review response mismatch');
+      }
+      return entry;
+    } catch (error, stack) {
+      if (transientReadRetryDelay(0, error) != null) {
+        try {
+          final entry = (await list())
+              .where((item) => item.id == id)
+              .firstOrNull;
+          if (entry?.reviewedAt case final reviewedAt?
+              when previousReviewedAt == null ||
+                  reviewedAt > previousReviewedAt) {
+            return entry!;
+          }
+        } catch (_) {
+          // The original failure still determines the outcome.
+        }
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
   }
 
   Future<void> remove(String id) async {
-    await _http.request('DELETE', [..._path, id]);
+    try {
+      await _http.request('DELETE', [..._path, id]);
+    } catch (error, stack) {
+      if (transientReadRetryDelay(0, error) != null) {
+        try {
+          if (!(await list()).any((entry) => entry.id == id)) return;
+        } catch (_) {
+          // Do not claim deletion unless the service confirms absence.
+        }
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
   }
 
-  /// Do not replace notes, sources, or review history for an existing word.
+  /// Coalesce concurrent saves of the same reveal on this authenticated client.
+  /// The existing service does not provide an atomic create-if-absent route.
   Future<NotebookEntry> saveWordClue(
     String word,
     String clue,
     String? languageCode,
-  ) async {
+  ) {
     final cleanWord = word.trim();
-    final existing = (await list())
-        .where(
-          (entry) => entry.word.trim().toLowerCase() == cleanWord.toLowerCase(),
-        )
-        .firstOrNull;
-    if (existing != null) return existing;
+    final key = _wordKey(cleanWord);
+    if (key.isEmpty) throw ArgumentError('Notebook word must not be empty');
+    return _pendingSaves.putIfAbsent(key, () async {
+      try {
+        return await _saveNewWord(cleanWord, clue, languageCode);
+      } finally {
+        _pendingSaves.remove(key);
+      }
+    });
+  }
 
+  static String _wordKey(String value) => value.trim().toLowerCase();
+
+  Future<NotebookEntry?> _findWord(String word) async => (await list())
+      .where((entry) => _wordKey(entry.word) == _wordKey(word))
+      .firstOrNull;
+
+  Future<NotebookEntry> _saveNewWord(
+    String word,
+    String clue,
+    String? languageCode,
+  ) async {
+    final existing = await _findWord(word);
+    if (existing != null) return existing;
     final now = DateTime.now().millisecondsSinceEpoch;
     final random = Random.secure();
     final id =
         'word-${now.toRadixString(36)}-${random.nextInt(1 << 30).toRadixString(36)}';
-    return upsert(
-      NotebookEntry(
-        id: id,
-        word: cleanWord,
-        clue: clue.trim(),
-        languageCode: languageCode,
-        categoryLabel: 'Word Clue',
-        savedAt: now,
-      ),
-    );
+    try {
+      final result = await _put(
+        NotebookEntry(
+          id: id,
+          word: word,
+          clue: clue.trim(),
+          languageCode: languageCode,
+          categoryLabel: 'Word Clue',
+          savedAt: now,
+        ),
+      );
+      // The service may normalize Unicode and return an existing ID when
+      // another client has saved the same word. Trust its returned entry.
+      return result;
+    } catch (error, stack) {
+      // A lost response may have committed. Read before offering another save.
+      if (transientReadRetryDelay(0, error) != null) {
+        try {
+          final saved = await _findWord(word);
+          if (saved != null) return saved;
+        } catch (_) {
+          // Keep the original error if reconciliation is unavailable.
+        }
+      }
+      Error.throwWithStackTrace(error, stack);
+    }
   }
 
-  static NotebookEntry _parse(Object? data) =>
-      NotebookEntry.fromJson(data as Map<String, dynamic>);
+  static NotebookEntry _parse(Object? data) {
+    final entry = NotebookEntry.fromJson(data as Map<String, dynamic>);
+    bool validDate(int value) => value >= 0 && value <= 8640000000000000;
+    if (!RegExp(r'^[A-Za-z0-9_-]{1,120}$').hasMatch(entry.id) ||
+        entry.word.trim().isEmpty ||
+        !validDate(entry.savedAt) ||
+        (entry.reviewedAt != null && !validDate(entry.reviewedAt!))) {
+      throw const FormatException('Invalid notebook entry');
+    }
+    return entry;
+  }
+}
+
+class NotebookEditConflict implements Exception {
+  const NotebookEditConflict();
 }

@@ -8,10 +8,56 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/features/achievements/presentation/screens/earned_badges_screen.dart';
+import 'package:sadafm_mobile/features/achievements/models/engagement_progress.dart';
+
+import 'support/live_app_fixture.dart';
+
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
 
 void main() {
+  test(
+    'inconsistent server badge summary is not rendered as earned progress',
+    () {
+      expect(
+        () => EngagementProgress.fromJson({
+          ..._progress,
+          'summary': {'unlockedCount': 2, 'totalCount': 2},
+        }),
+        throwsFormatException,
+      );
+    },
+  );
+
+  testWidgets('retained profile revalidates achievements when revisited', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    var reads = 0;
+    await tester.pumpWidget(
+      liveAppFixture(
+        tester,
+        progress: () {
+          reads++;
+          return _progress;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(reads, 0);
+    await tester.tap(find.byKey(const ValueKey('sada-nav-destination-4')));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    await tester.tap(find.byKey(const ValueKey('sada-nav-destination-0')));
+    await tester.pumpAndSettle();
+    expect(reads, 1);
+    await tester.tap(find.byKey(const ValueKey('sada-nav-destination-4')));
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+  });
+
   testWidgets('achievement summary and category filters use server progress', (
     tester,
   ) async {

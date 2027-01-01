@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/content_sheet.dart';
 import 'package:sadafm_mobile/design_system/text_selection_menu.dart';
 import 'package:sadafm_mobile/design_system/context_menu.dart';
@@ -20,10 +23,11 @@ class NotebookScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider).asData?.value;
     if (session == null) return const SizedBox.shrink();
+    final api = ref.watch(notebookApiProvider);
     return _NotebookPage(
-      key: ValueKey(session),
+      key: ValueKey((session, api)),
       subject: session,
-      api: ref.watch(notebookApiProvider),
+      api: api,
     );
   }
 }
@@ -43,9 +47,19 @@ class _NotebookPageState extends State<_NotebookPage> {
   final _searchController = TextEditingController();
   String _search = '';
   String? _source, _language;
+  late final AppLifecycleListener _lifecycle;
+  Future<void>? _refreshTask;
+  bool _refreshRequested = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_refresh()));
+  }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -61,14 +75,65 @@ class _NotebookPageState extends State<_NotebookPage> {
 
   String? _revealed;
   bool _busy = false;
+  bool _hidePrevious = false;
+  bool get _locked => _busy || _refreshTask != null;
+
+  void _reconcileFilters(List<NotebookEntry> entries) {
+    if (!entries.any((entry) => entry.categoryLabel == _source)) _source = null;
+    if (!entries.any((entry) => entry.languageCode == _language)) {
+      _language = null;
+    }
+    if (!entries.any((entry) => entry.id == _revealed)) _revealed = null;
+  }
+
+  Future<void> _refresh({bool hidePrevious = false}) {
+    if (_busy) {
+      _refreshRequested = true;
+      return Future.value();
+    }
+    if (_refreshTask case final task?) return task;
+    final request = widget.api.list();
+    setState(() {
+      _entries = request;
+      _hidePrevious = hidePrevious;
+      _revealed = null;
+    });
+    return _refreshTask = request
+        .then<void>(
+          (entries) {
+            if (mounted) setState(() => _reconcileFilters(entries));
+          },
+          onError: (Object _, StackTrace _) {
+            // FutureBuilder displays the authoritative error and retry.
+          },
+        )
+        .whenComplete(() {
+          if (mounted) {
+            setState(() {
+              _refreshTask = null;
+              _hidePrevious = false;
+            });
+          }
+        });
+  }
+
+  void _finishBusy({bool recheck = false, bool hidePrevious = false}) {
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (recheck || _refreshRequested) {
+      _refreshRequested = false;
+      unawaited(_refresh(hidePrevious: hidePrevious));
+    }
+  }
 
   Future<void> _mutate(
     List<NotebookEntry> entries,
     String id,
     Future<NotebookEntry?> Function() update,
   ) async {
-    if (_busy) return;
+    if (_locked) return;
     setState(() => _busy = true);
+    var recheck = false, hidePrevious = false;
     try {
       final changed = await update();
       if (!mounted) return;
@@ -78,33 +143,37 @@ class _NotebookPageState extends State<_NotebookPage> {
             if (entry.id != id) entry else ?changed,
         ];
         _entries = Future.value(updated);
-        if (!updated.any((entry) => entry.categoryLabel == _source)) {
-          _source = null;
-        }
-        if (!updated.any((entry) => entry.languageCode == _language)) {
-          _language = null;
-        }
+        _reconcileFilters(updated);
         _revealed = null;
       });
     } catch (error) {
+      hidePrevious =
+          error is ApiFailure && (error.status == 401 || error.status == 403);
+      recheck =
+          hidePrevious ||
+          error is FormatException ||
+          (error is ApiFailure && error.status == 404) ||
+          transientReadRetryDelay(0, error) != null;
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      _finishBusy(recheck: recheck, hidePrevious: hidePrevious);
     }
   }
 
   Future<void> _remove(List<NotebookEntry> entries, NotebookEntry entry) async {
+    if (_locked) return;
+    final request = _entries;
     final confirm = await confirmAction(
       context,
       context.l.notebookRemove,
       action: context.l.remove,
       isDestructive: true,
     );
-    if (!mounted || !confirm) return;
+    if (!mounted || !confirm || !identical(request, _entries)) return;
     await _mutate(entries, entry.id, () async {
       await widget.api.remove(entry.id);
       return null;
@@ -112,21 +181,32 @@ class _NotebookPageState extends State<_NotebookPage> {
   }
 
   Future<void> _edit(List<NotebookEntry> entries, NotebookEntry entry) async {
-    final api = widget.api;
-    final changed = await showSadaContentSheet<NotebookEntry>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) =>
-          _NotebookEditor(entry: entry, api: api, subject: widget.subject),
-    );
-    if (!mounted || changed == null) return;
-    setState(() {
-      _entries = Future.value([
-        for (final previous in entries)
-          if (previous.id == entry.id) changed else previous,
-      ]);
-    });
+    if (_locked) return;
+    setState(() => _busy = true);
+    try {
+      final changed = await showSadaContentSheet<NotebookEntry>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => _NotebookEditor(
+          entry: entry,
+          api: widget.api,
+          subject: widget.subject,
+          onConflict: () => _refreshRequested = true,
+        ),
+      );
+      if (!mounted || changed == null) return;
+      setState(() {
+        final updated = [
+          for (final previous in entries)
+            if (previous.id == entry.id) changed else previous,
+        ];
+        _entries = Future.value(updated);
+        _reconcileFilters(updated);
+      });
+    } finally {
+      _finishBusy();
+    }
   }
 
   String _sourceLabel(BuildContext context, String source) =>
@@ -265,18 +345,22 @@ class _NotebookPageState extends State<_NotebookPage> {
           if (snapshot.hasError) {
             return Center(
               child: RequestFeedback(snapshot.error!, () {
-                setState(() => _entries = widget.api.list());
+                unawaited(_refresh(hidePrevious: true));
               }),
             );
           }
           final entries = snapshot.data;
-          if (entries == null) {
+          if (entries == null ||
+              (_hidePrevious &&
+                  snapshot.connectionState == ConnectionState.waiting)) {
             return const Center(child: SadaLoadingIndicator(showLabel: true));
           }
           if (entries.isEmpty) {
-            return PageBody(
-              children: [
-                EmptyContent(
+            return RefreshIndicator.adaptive(
+              onRefresh: _refresh,
+              child: PageBody.builder(
+                itemCount: 1,
+                itemBuilder: (context, _) => EmptyContent(
                   icon: Icons.bookmark_border,
                   text: context.l.notebookEmpty,
                   action: Column(
@@ -293,7 +377,7 @@ class _NotebookPageState extends State<_NotebookPage> {
                     ],
                   ),
                 ),
-              ],
+              ),
             );
           }
           final query = _search.trim().toLowerCase();
@@ -313,167 +397,176 @@ class _NotebookPageState extends State<_NotebookPage> {
           return LayoutBuilder(
             builder: (context, bounds) {
               final inset = SadaLayout.pageInset(bounds.maxWidth);
-              return CustomScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                slivers: [
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      inset,
-                      Space.sm,
-                      inset,
-                      Space.md,
-                    ),
-                    sliver: SliverList.list(
-                      children: [
-                        Text(
-                          context.l.notebookSavedCount(entries.length),
-                          style: context.text.bodyMedium?.copyWith(
-                            color: context.colors.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: Space.sm),
-                        _reviewCard(context, entries),
-                        const SizedBox(height: Space.md),
-                        _filters(context, entries),
-                        if (filtered.isEmpty)
-                          EmptyContent(
-                            icon: Icons.search_off,
-                            text: context.l.notebookNoMatches,
-                            action: TextButton(
-                              onPressed: _clearFilters,
-                              child: Text(context.l.clearFilters),
+              return RefreshIndicator.adaptive(
+                onRefresh: _refresh,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        inset,
+                        Space.sm,
+                        inset,
+                        Space.md,
+                      ),
+                      sliver: SliverList.list(
+                        children: [
+                          Text(
+                            context.l.notebookSavedCount(entries.length),
+                            style: context.text.bodyMedium?.copyWith(
+                              color: context.colors.onSurfaceVariant,
                             ),
                           ),
-                      ],
+                          const SizedBox(height: Space.sm),
+                          _reviewCard(context, entries),
+                          const SizedBox(height: Space.md),
+                          _filters(context, entries),
+                          if (filtered.isEmpty)
+                            EmptyContent(
+                              icon: Icons.search_off,
+                              text: context.l.notebookNoMatches,
+                              action: TextButton(
+                                onPressed: _clearFilters,
+                                child: Text(context.l.clearFilters),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(inset, 0, inset, Space.xl),
-                    sliver: SliverList.builder(
-                      itemCount: filtered.length,
-                      itemBuilder: (context, index) {
-                        final entry = filtered[index];
-                        final muted = context.text.labelMedium?.copyWith(
-                          color: context.colors.onSurfaceVariant,
-                        );
-                        return Column(
-                          children: [
-                            if (index > 0)
-                              Divider(
-                                height: 1,
-                                color: context.colors.outlineVariant,
-                              ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                vertical: Space.md,
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      spacing: Space.xs,
-                                      children: [
-                                        Wrap(
-                                          spacing: Space.sm,
-                                          runSpacing: Space.xs,
-                                          children: [
-                                            if (entry.categoryLabel
-                                                case final source?
-                                                when source.isNotEmpty)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(inset, 0, inset, Space.xl),
+                      sliver: SliverList.builder(
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final entry = filtered[index];
+                          final muted = context.text.labelMedium?.copyWith(
+                            color: context.colors.onSurfaceVariant,
+                          );
+                          return Column(
+                            children: [
+                              if (index > 0)
+                                Divider(
+                                  height: 1,
+                                  color: context.colors.outlineVariant,
+                                ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: Space.md,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        spacing: Space.xs,
+                                        children: [
+                                          Wrap(
+                                            spacing: Space.sm,
+                                            runSpacing: Space.xs,
+                                            children: [
+                                              if (entry.categoryLabel
+                                                  case final source?
+                                                  when source.isNotEmpty)
+                                                Text(
+                                                  _sourceLabel(context, source),
+                                                  style: context
+                                                      .text
+                                                      .labelMedium
+                                                      ?.copyWith(
+                                                        color: context
+                                                            .colors
+                                                            .primary,
+                                                      ),
+                                                ),
+                                              if (entry.languageCode
+                                                  case final language?
+                                                  when language.isNotEmpty)
+                                                Text(
+                                                  languageLabel(
+                                                    context,
+                                                    language,
+                                                  ),
+                                                  style: muted,
+                                                ),
                                               Text(
-                                                _sourceLabel(context, source),
-                                                style: context.text.labelMedium
-                                                    ?.copyWith(
-                                                      color: context
-                                                          .colors
-                                                          .primary,
-                                                    ),
-                                              ),
-                                            if (entry.languageCode
-                                                case final language?
-                                                when language.isNotEmpty)
-                                              Text(
-                                                languageLabel(
+                                                MaterialLocalizations.of(
                                                   context,
-                                                  language,
+                                                ).formatShortMonthDay(
+                                                  DateTime.fromMillisecondsSinceEpoch(
+                                                    entry.savedAt,
+                                                  ),
                                                 ),
                                                 style: muted,
                                               ),
-                                            Text(
-                                              MaterialLocalizations.of(
-                                                context,
-                                              ).formatShortMonthDay(
-                                                DateTime.fromMillisecondsSinceEpoch(
-                                                  entry.savedAt,
-                                                ),
-                                              ),
-                                              style: muted,
-                                            ),
-                                          ],
-                                        ),
-                                        Text(
-                                          entry.word,
-                                          style: context.text.titleMedium,
-                                        ),
-                                        if (entry.clue.isNotEmpty)
+                                            ],
+                                          ),
                                           Text(
-                                            entry.clue,
-                                            style: context.text.bodyMedium
-                                                ?.copyWith(
-                                                  color: context
-                                                      .colors
-                                                      .onSurfaceVariant,
-                                                ),
+                                            entry.word,
+                                            style: context.text.titleMedium,
                                           ),
-                                        if (entry.personalNote case final note?
-                                            when note.isNotEmpty)
-                                          Text.rich(
-                                            TextSpan(
-                                              children: [
-                                                TextSpan(
-                                                  text:
-                                                      '${context.l.notebookNoteLabel}: ',
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.w500,
+                                          if (entry.clue.isNotEmpty)
+                                            Text(
+                                              entry.clue,
+                                              style: context.text.bodyMedium
+                                                  ?.copyWith(
+                                                    color: context
+                                                        .colors
+                                                        .onSurfaceVariant,
                                                   ),
-                                                ),
-                                                TextSpan(text: note),
-                                              ],
                                             ),
-                                          ),
+                                          if (entry.personalNote
+                                              case final note?
+                                              when note.isNotEmpty)
+                                            Text.rich(
+                                              TextSpan(
+                                                children: [
+                                                  TextSpan(
+                                                    text:
+                                                        '${context.l.notebookNoteLabel}: ',
+                                                    style: const TextStyle(
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                    ),
+                                                  ),
+                                                  TextSpan(text: note),
+                                                ],
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    SadaContextMenu(
+                                      enabled: !_locked,
+                                      items: [
+                                        SadaMenuAction(
+                                          icon: Icons.edit_outlined,
+                                          label: context.l.notebookEdit,
+                                          onPressed: () =>
+                                              _edit(entries, entry),
+                                        ),
+                                        SadaMenuAction(
+                                          icon: Icons.delete_outline,
+                                          label: context.l.remove,
+                                          onPressed: () =>
+                                              _remove(entries, entry),
+                                          destructive: true,
+                                        ),
                                       ],
                                     ),
-                                  ),
-                                  SadaContextMenu(
-                                    enabled: !_busy,
-                                    items: [
-                                      SadaMenuAction(
-                                        icon: Icons.edit_outlined,
-                                        label: context.l.notebookEdit,
-                                        onPressed: () => _edit(entries, entry),
-                                      ),
-                                      SadaMenuAction(
-                                        icon: Icons.delete_outline,
-                                        label: context.l.remove,
-                                        onPressed: () =>
-                                            _remove(entries, entry),
-                                        destructive: true,
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
-                        );
-                      },
+                            ],
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               );
             },
           );
@@ -557,19 +650,22 @@ class _NotebookPageState extends State<_NotebookPage> {
                         ? SadaShapes.pill
                         : null,
                   ),
-                  onPressed: _busy
+                  onPressed: _locked
                       ? null
                       : () => _mutate(
                           entries,
                           entry.id,
-                          () => widget.api.review(entry.id),
+                          () => widget.api.review(
+                            entry.id,
+                            previousReviewedAt: entry.reviewedAt,
+                          ),
                         ),
                   child: Text(context.l.notebookMarkReviewed),
                 )
               else
                 FilledButton.tonal(
                   style: context.tonalActionStyle,
-                  onPressed: _busy
+                  onPressed: _locked
                       ? null
                       : () => setState(() => _revealed = entry.id),
                   child: Text(context.l.notebookShowContext),
@@ -587,11 +683,13 @@ class _NotebookEditor extends ConsumerStatefulWidget {
     required this.entry,
     required this.api,
     required this.subject,
+    required this.onConflict,
   });
 
   final NotebookEntry entry;
   final NotebookApi api;
   final String subject;
+  final VoidCallback onConflict;
 
   @override
   ConsumerState<_NotebookEditor> createState() => _NotebookEditorState();
@@ -613,31 +711,36 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
   }
 
   Future<void> _save() async {
-    if (ref.read(sessionProvider).asData?.value != widget.subject) return;
+    if (ref.read(sessionProvider).asData?.value != widget.subject ||
+        !identical(ref.read(notebookApiProvider), widget.api)) {
+      return;
+    }
     final old = widget.entry;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final edited = await widget.api.upsert(
-        NotebookEntry(
-          id: old.id,
-          word: _word.text.trim(),
-          clue: _clue.text.trim(),
-          personalNote: _note.text.trim(),
-          categoryLabel: old.categoryLabel,
-          languageCode: old.languageCode,
-          savedAt: old.savedAt,
-          reviewedAt: old.reviewedAt,
-        ),
+      final edited = await widget.api.edit(
+        old,
+        word: _word.text.trim(),
+        clue: _clue.text.trim(),
+        note: _note.text.trim(),
       );
       if (mounted &&
-          ref.read(sessionProvider).asData?.value == widget.subject) {
+          ref.read(sessionProvider).asData?.value == widget.subject &&
+          identical(ref.read(notebookApiProvider), widget.api)) {
         Navigator.pop(context, edited);
       }
     } catch (error) {
       if (mounted) {
+        if (error is ApiFailure &&
+            (error.status == 401 || error.status == 403)) {
+          widget.onConflict();
+          Navigator.pop(context);
+          return;
+        }
+        if (error is NotebookEditConflict) widget.onConflict();
         setState(() {
           _busy = false;
           _error = error;
@@ -648,7 +751,8 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
 
   @override
   Widget build(BuildContext context) {
-    if (ref.watch(sessionProvider).asData?.value != widget.subject) {
+    if (ref.watch(sessionProvider).asData?.value != widget.subject ||
+        !identical(ref.watch(notebookApiProvider), widget.api)) {
       // This route does not belong to the newly displayed account.
       final route = ModalRoute.of(context);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -698,7 +802,9 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
             Semantics(
               liveRegion: true,
               child: Text(
-                requestMessage(context, error),
+                error is NotebookEditConflict
+                    ? context.l.notebookEditConflict
+                    : requestMessage(context, error),
                 style: TextStyle(color: context.colors.error),
               ),
             ),
@@ -714,7 +820,12 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
                   ? SadaShapes.pill
                   : null,
             ),
-            onPressed: _busy || _word.text.trim().isEmpty ? null : _save,
+            onPressed:
+                _busy ||
+                    _error is NotebookEditConflict ||
+                    _word.text.trim().isEmpty
+                ? null
+                : _save,
             child: Text(context.l.save),
           ),
         ],

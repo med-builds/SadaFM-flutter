@@ -21,7 +21,11 @@ class _AuthenticatedLogin extends TestLogin {
   Future<String?> restore() async => 'account';
 }
 
-Widget liveAppFixture(WidgetTester tester, {int roomCount = 0}) {
+Widget liveAppFixture(
+  WidgetTester tester, {
+  int roomCount = 0,
+  Object Function()? progress,
+}) {
   final login = _AuthenticatedLogin();
   final preferences = <String, dynamic>{'theme': 'LIGHT', 'uiLanguage': 'en'};
   final rooms = [
@@ -69,6 +73,8 @@ Widget liveAppFixture(WidgetTester tester, {int roomCount = 0}) {
         result = {'unreadConversations': 2};
       case '/api/v1/notifications/unread-count':
         result = {'count': 0};
+      case '/api/v1/engagement-gamification/me' when progress != null:
+        result = progress();
       default:
         return http.Response('{}', 404);
     }

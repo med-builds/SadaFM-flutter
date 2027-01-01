@@ -48,16 +48,23 @@ class _EarnedBadgesScreenState extends ConsumerState<EarnedBadgesScreen>
             () => ref.invalidate(earnedProgressProvider),
           ),
           data: (value) => RefreshIndicator.adaptive(
-            onRefresh: () => ref.refresh(earnedProgressProvider.future),
-            child: PageBody(
-              children: [
-                EarnedBadgesView(
-                  progress: value,
-                  filter: _filter.value,
-                  onFilterChanged: (filter) =>
-                      setState(() => _filter.value = filter),
-                ),
-              ],
+            onRefresh: () async {
+              try {
+                await ref
+                    .refresh(earnedProgressProvider.future)
+                    .then<void>((_) {});
+              } catch (_) {
+                // Riverpod presents the error and the retry action.
+              }
+            },
+            child: PageBody.builder(
+              itemCount: 1,
+              itemBuilder: (context, _) => EarnedBadgesView(
+                progress: value,
+                filter: _filter.value,
+                onFilterChanged: (filter) =>
+                    setState(() => _filter.value = filter),
+              ),
             ),
           ),
         ),

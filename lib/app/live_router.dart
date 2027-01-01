@@ -31,6 +31,7 @@ import 'package:sadafm_mobile/features/people/models/member_page.dart';
 import 'package:sadafm_mobile/features/profile/presentation/screens/account_profile_screen.dart';
 import 'package:sadafm_mobile/features/profile/presentation/screens/notebook_screen.dart';
 import 'package:sadafm_mobile/features/achievements/presentation/screens/earned_badges_screen.dart';
+import 'package:sadafm_mobile/features/achievements/presentation/providers/earned_badges.dart';
 import 'package:sadafm_mobile/features/notifications/presentation/screens/live_alerts_screen.dart';
 import 'package:sadafm_mobile/features/notifications/presentation/providers/live_inbox.dart';
 import 'package:sadafm_mobile/features/settings/presentation/screens/account_settings_screen.dart';
@@ -298,6 +299,7 @@ class _FrameState extends ConsumerState<_LiveFrame> {
         ref.invalidate(memberPageProvider);
         ref.invalidate(publicMemberLiveRoomProvider);
         ref.invalidate(accountPreferencesProvider);
+        ref.invalidate(earnedProgressProvider);
         final voice = ref.read(liveVoiceProvider);
         unawaited(voice.refreshBluetoothPermission());
         unawaited(
@@ -310,6 +312,27 @@ class _FrameState extends ConsumerState<_LiveFrame> {
         );
       },
     );
+  }
+
+  @override
+  void didUpdateWidget(_LiveFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final path = widget.path;
+    if (oldWidget.path == path ||
+        (path != '/profile' && path != '/achievements') ||
+        !ref.read(earnedProgressProvider.exists)) {
+      return;
+    }
+    // Profile tabs stay mounted. Reconcile the next time progress is visible
+    // instead of issuing a request for every room or speaking event.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          widget.path == path &&
+          ref.read(earnedProgressProvider.exists) &&
+          !ref.read(earnedProgressProvider).isLoading) {
+        ref.invalidate(earnedProgressProvider);
+      }
+    });
   }
 
   @override

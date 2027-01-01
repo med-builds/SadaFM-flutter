@@ -12,7 +12,7 @@ class EngagementProgress {
   factory EngagementProgress.fromJson(Object? value) {
     final data = value as Map<String, dynamic>;
     final summaryData = data['summary'] as Map<String, dynamic>;
-    return EngagementProgress(
+    final progress = EngagementProgress(
       totalPoints: data['totalPoints'] as int,
       wordSolvesCount: data['wordSolvesCount'] as int,
       quizCorrectCount: data['quizCorrectCount'] as int,
@@ -24,6 +24,32 @@ class EngagementProgress {
           AchievementBadge.fromJson(badge as Map<String, dynamic>),
       ],
     );
+    final badges = progress.badges;
+    final summary = progress.summary;
+    if ([
+          progress.totalPoints,
+          progress.wordSolvesCount,
+          progress.quizCorrectCount,
+          progress.activitiesParticipatedCount,
+          progress.activeDaysCount,
+        ].any((value) => value < 0) ||
+        summary.totalCount != badges.length ||
+        summary.unlockedCount !=
+            badges.where((badge) => badge.unlocked).length ||
+        badges.map((badge) => badge.id).toSet().length != badges.length ||
+        badges.any(
+          (badge) =>
+              badge.id.isEmpty ||
+              badge.target <= 0 ||
+              badge.current < 0 ||
+              badge.current > badge.target ||
+              badge.progressPercent < 0 ||
+              badge.progressPercent > 100 ||
+              badge.unlocked != (badge.current == badge.target),
+        )) {
+      throw const FormatException('Invalid achievement progress');
+    }
+    return progress;
   }
 
   final int totalPoints;

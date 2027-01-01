@@ -1011,6 +1011,7 @@
   "notebookMarkReviewed": "Marquer comme révisé",
   "notebookReviewComplete": "Vous avez terminé pour aujourd’hui.",
   "notebookMissingContext": "Aucun contexte supplémentaire enregistré.",
+  "notebookEditConflict": "Cet élément a changé ailleurs. Fermez l’éditeur pour voir la dernière version.",
   "notebookEdit": "Modifier l’élément enregistré",
   "notebookWord": "Mot ou expression",
   "notebookContext": "Contexte",

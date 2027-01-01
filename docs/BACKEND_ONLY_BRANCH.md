@@ -26,6 +26,16 @@ APK workflow and sample data remain in main; they are not part of this app.
   Revocation intent is stored before DELETE and restored after process death;
   retries cannot silently re-enable a disabled device. Queued actions belong to
   the account binding that requested them.
+- Notebook refreshes on foreground and pull-to-refresh. Duplicate saves from one
+  client coalesce, and ambiguous writes are checked against server state;
+  edits pre-read the current entry to preserve other-client notes and review
+  history, and conflicting edits are refused. The current User Service
+  (273203c) implements PUT upsert by word and provides no atomic
+  create-if-absent or conditional edit contract. Simultaneous cross-device
+  writes still require server support for a full concurrency guarantee.
+- Achievements read the current server response (Live Communication Service
+  d4b33a1); retained profile and progress routes revalidate on return and
+  foreground, without refreshing for every room event.
 - Bundled authored conversation and game packs are real selectable content, not fabricated participant state. Welcome portraits are decorative brand artwork.
 - Tests use controlled service responses in test/; they are never bundled. Offline preview-specific suites remain on main; live and shared-widget tests stay here.
 

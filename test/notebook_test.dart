@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:sadafm_mobile/design_system/context_menu.dart';
@@ -12,6 +13,7 @@ import 'package:sadafm_mobile/features/auth/presentation/providers/session_provi
 import 'package:sadafm_mobile/features/profile/data/notebook_api.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/notebook_api_provider.dart';
 import 'package:sadafm_mobile/features/profile/presentation/screens/notebook_screen.dart';
+import 'package:sadafm_mobile/features/profile/presentation/widgets/notebook_save_word_button.dart';
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
 
 const _saved = {
@@ -88,6 +90,313 @@ void main() {
     expect(entry.word, 'All aboard');
     expect(methods, ['GET', 'PUT']);
   });
+
+  test(
+    'concurrent saves share one request and recover a lost PUT response',
+    () async {
+      final first = Completer<http.Response>();
+      final methods = <String>[];
+      final api = _api((request) async {
+        methods.add(request.method);
+        if (methods.length == 1) return first.future;
+        if (request.method == 'PUT') return http.Response('', 503);
+        return http.Response(jsonEncode([_saved]), 200);
+      });
+      final a = api.saveWordClue('All aboard', 'Clue A', 'en');
+      final b = api.saveWordClue(' all aboard ', 'Clue B', 'fr');
+      expect(identical(a, b), isTrue);
+      first.complete(http.Response('[]', 200));
+      final values = await Future.wait([a, b]);
+      expect(values.map((entry) => entry.personalNote), [
+        'Keep my web note',
+        'Keep my web note',
+      ]);
+      expect(methods, ['GET', 'PUT', 'GET']);
+    },
+  );
+
+  test(
+    'editing one field preserves the current note and review timestamp',
+    () async {
+      final reviewed = DateTime.now().millisecondsSinceEpoch;
+      final latest = {
+        ..._saved,
+        'personalNote': 'Edited on web',
+        'reviewedAt': reviewed,
+      };
+      final methods = <String>[];
+      final api = _api((request) async {
+        methods.add(request.method);
+        if (request.method == 'GET') {
+          return http.Response(jsonEncode([latest]), 200);
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['reviewedAt'], reviewed);
+        expect(body['personalNote'], 'Edited on web');
+        expect(body['word'], 'All aboard!');
+        return http.Response(jsonEncode({...body, 'id': 'web-entry'}), 200);
+      });
+      final entry = await api.edit(
+        NotebookEntry.fromJson(_saved),
+        word: 'All aboard!',
+        clue: 'A call to passengers',
+        note: 'Keep my web note',
+      );
+      expect(entry.personalNote, 'Edited on web');
+      expect(entry.reviewedAt, reviewed);
+      expect(methods, ['GET', 'PUT']);
+    },
+  );
+
+  for (final removed in [false, true]) {
+    test(
+      'edit refuses stale conflicting or removed items (removed: $removed)',
+      () async {
+        final api = _api((request) async {
+          expect(request.method, 'GET');
+          return http.Response(
+            jsonEncode(
+              removed
+                  ? []
+                  : [
+                      {..._saved, 'personalNote': 'Changed on web'},
+                    ],
+            ),
+            200,
+          );
+        });
+        await expectLater(
+          api.edit(
+            NotebookEntry.fromJson(_saved),
+            word: 'All aboard',
+            clue: 'A call to passengers',
+            note: 'Changed on mobile',
+          ),
+          throwsA(isA<NotebookEditConflict>()),
+        );
+      },
+    );
+  }
+
+  test(
+    'ambiguous review and removal reconcile before returning success',
+    () async {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final methods = <String>[];
+      var removed = false;
+      final api = _api((request) async {
+        methods.add(request.method);
+        if (request.method == 'POST') return http.Response('', 503);
+        if (request.method == 'DELETE') {
+          removed = true;
+          return http.Response('', 503);
+        }
+        return http.Response(
+          jsonEncode(
+            removed
+                ? []
+                : [
+                    {..._saved, 'reviewedAt': now},
+                  ],
+          ),
+          200,
+        );
+      });
+      expect((await api.review('web-entry')).reviewedAt, now);
+      await api.remove('web-entry');
+      expect(methods, ['POST', 'GET', 'DELETE', 'GET']);
+    },
+  );
+
+  test('review response for another entry is rejected', () async {
+    final api = _api(
+      (_) async => http.Response(
+        jsonEncode({..._saved, 'id': 'other', 'reviewedAt': 2}),
+        200,
+      ),
+    );
+    await expectLater(api.review('web-entry'), throwsFormatException);
+  });
+
+  testWidgets(
+    'a refreshed notebook retains filters, and revoked access hides private words',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      var version = 0;
+      var reads = 0;
+      final api = _api((request) async {
+        reads++;
+        expectSync(request.method, 'GET');
+        if (version == 2) return http.Response('', 403);
+        return http.Response(
+          jsonEncode([
+            {..._saved, 'word': version == 0 ? 'All aboard' : 'Departure'},
+          ]),
+          200,
+        );
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notebookApiProvider.overrideWithValue(api),
+            sessionProvider.overrideWith(_Session.new),
+          ],
+          child: MaterialApp(
+            theme: SadaTheme.light,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const NotebookScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'English'));
+      await tester.pumpAndSettle();
+      version = 1;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(reads, 2);
+      expect(find.text('Departure'), findsWidgets);
+      expect(find.text('All aboard'), findsNothing);
+      expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'English'))
+            .selected,
+        isTrue,
+      );
+      version = 2;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(reads, 3);
+      expect(find.text('Departure'), findsNothing);
+      expect(find.text('Keep my web note'), findsNothing);
+      expect(find.text('Try again'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'late save from a previous reveal cannot mark the new word saved',
+    (tester) async {
+      final pending = Completer<http.Response>();
+      var word = 'All aboard';
+      final api = _api((request) async {
+        if (request.method == 'GET') return http.Response('[]', 200);
+        return pending.future;
+      });
+      late StateSetter update;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notebookApiProvider.overrideWithValue(api),
+            sessionProvider.overrideWith(_Session.new),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, setState) {
+                  update = setState;
+                  return NotebookSaveWordButton(
+                    word: word,
+                    clue: 'A clue',
+                    languageCode: 'en',
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save to Notebook'));
+      await tester.pump();
+      update(() => word = 'Departure');
+      await tester.pumpAndSettle();
+      pending.complete(http.Response(jsonEncode(_saved), 200));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved to Notebook'), findsNothing);
+      expect(find.text('Save to Notebook'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'conflicting edit remains visible until dismissed, then refreshes the notebook',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      var reads = 0;
+      final api = _api((request) async {
+        expectSync(request.method, 'GET');
+        reads++;
+        return http.Response(
+          jsonEncode([
+            {
+              ..._saved,
+              'personalNote': reads == 1
+                  ? 'Keep my web note'
+                  : 'Updated on the web',
+            },
+          ]),
+          200,
+        );
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notebookApiProvider.overrideWithValue(api),
+            sessionProvider.overrideWith(_Session.new),
+          ],
+          child: MaterialApp(
+            theme: SadaTheme.light,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const NotebookScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SadaContextMenu).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit saved item'));
+      await tester.pumpAndSettle();
+      final note = find
+          .descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(TextField),
+          )
+          .last;
+      await tester.enterText(note, 'My unsaved draft');
+      await tester.pumpAndSettle();
+      final save = find.widgetWithText(FilledButton, 'Save');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'This item changed elsewhere. Close the editor to see the latest version.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('My unsaved draft'), findsOneWidget);
+      expect(tester.widget<FilledButton>(save).onPressed, isNull);
+      tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+      await tester.pumpAndSettle();
+      expect(reads, 3);
+      expect(find.textContaining('Updated on the web'), findsOneWidget);
+      expect(find.text('My unsaved draft'), findsNothing);
+    },
+  );
 
   testWidgets(
     'review and remove use server acknowledgement before changing the notebook',

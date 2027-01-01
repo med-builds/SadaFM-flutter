@@ -1267,6 +1267,7 @@
   "notebookMarkReviewed": "Mark reviewed",
   "notebookReviewComplete": "You’re all caught up for today.",
   "notebookMissingContext": "No extra context was saved.",
+  "notebookEditConflict": "This item changed elsewhere. Close the editor to see the latest version.",
   "notebookEdit": "Edit saved item",
   "notebookWord": "Word or phrase",
   "notebookContext": "Context",

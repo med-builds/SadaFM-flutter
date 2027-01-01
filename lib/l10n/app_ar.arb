@@ -1011,6 +1011,7 @@
   "notebookMarkReviewed": "تمت المراجعة",
   "notebookReviewComplete": "أنهيت مراجعة اليوم.",
   "notebookMissingContext": "لم يُحفظ أي سياق إضافي.",
+  "notebookEditConflict": "تم تعديل هذا العنصر في مكان آخر. أغلق المحرر لعرض أحدث نسخة.",
   "notebookEdit": "تعديل العنصر المحفوظ",
   "notebookWord": "كلمة أو عبارة",
   "notebookContext": "السياق",
