@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:auth0_flutter/auth0_flutter.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:sadafm_mobile/core/network/service_origin.dart';
 
 class MobileConfiguration {
@@ -68,12 +69,62 @@ class NativeAuth {
   final MobileConfiguration config;
   final Auth0 _auth;
 
+  static const _dpopChannel = MethodChannel('auth0.com/auth0_flutter/dpop');
+
+  Map<String, dynamic> _androidDpopMetadata() => {
+    '_account': {'domain': config.domain, 'clientId': config.clientId},
+    '_userAgent': {'name': 'auth0-flutter', 'version': '3.2.0'},
+  };
+
+  Future<void> _clearDpopKey() async {
+    // Work around auth0_flutter 3.2.0 on Android: Auth0FlutterDPoPMethodCallHandler
+    // validates _account and _userAgent, which MethodChannelAuth0FlutterDPoP omits.
+    if (Platform.isAndroid) {
+      await _dpopChannel.invokeMapMethod(
+        'dpop#clearDPoPKey',
+        _androidDpopMetadata(),
+      );
+      return;
+    }
+    await _auth.clearDPoPKey();
+  }
+
+  Future<Map<String, String>> _dpopHeaders({
+    required String url,
+    required String method,
+    required String accessToken,
+    required String tokenType,
+  }) async {
+    if (Platform.isAndroid) {
+      final result = await _dpopChannel.invokeMapMethod<Object?, Object?>(
+        'dpop#getDPoPHeaders',
+        {
+          ..._androidDpopMetadata(),
+          'url': url,
+          'method': method,
+          'accessToken': accessToken,
+          'tokenType': tokenType,
+        },
+      );
+      if (result == null) {
+        throw StateError('Auth0 DPoP channel returned null');
+      }
+      return result.map((key, value) => MapEntry('$key', '$value'));
+    }
+    return _auth.getDPoPHeaders(
+      url: url,
+      method: method,
+      accessToken: accessToken,
+      tokenType: tokenType,
+    );
+  }
+
   Future<String?> restore() async {
     if (!await _auth.credentialsManager.hasValidCredentials()) return null;
     final credentials = await _auth.credentialsManager.credentials();
     if (!_isDpopToken(credentials)) {
       await _auth.credentialsManager.clearCredentials();
-      await _auth.clearDPoPKey();
+      await _clearDpopKey();
       return null;
     }
     return credentials.user.sub;
@@ -91,7 +142,7 @@ class NativeAuth {
         );
     if (!_isDpopToken(credentials)) {
       await _auth.credentialsManager.clearCredentials();
-      await _auth.clearDPoPKey();
+      await _clearDpopKey();
       throw StateError('Auth0 did not issue a DPoP-bound access token');
     }
     return credentials.user.sub;
@@ -116,7 +167,7 @@ class NativeAuth {
     if (!_isDpopToken(credentials)) {
       throw StateError('A DPoP-bound account session is required');
     }
-    return _auth.getDPoPHeaders(
+    return _dpopHeaders(
       url: uri.toString(),
       method: method.toUpperCase(),
       accessToken: credentials.accessToken,
@@ -131,7 +182,7 @@ class NativeAuth {
           .logout();
     } finally {
       await _auth.credentialsManager.clearCredentials();
-      await _auth.clearDPoPKey();
+      await _clearDpopKey();
     }
   }
 
