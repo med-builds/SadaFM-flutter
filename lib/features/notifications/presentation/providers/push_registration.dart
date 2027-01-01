@@ -10,6 +10,14 @@ enum PushStatus { unavailable, off, busy, waiting, on, denied, failed }
 typedef PushAccount = ({String id, NotificationsApi api});
 typedef PushOpen = ({String accountId, String location});
 
+/// Identity of one binding, not just a user ID. A new authenticated client
+/// may replace an earlier session for the same member.
+class _PushBinding {
+  const _PushBinding(this.id, this.api);
+  final String id;
+  final NotificationsApi api;
+}
+
 final pushDeviceProvider = Provider<PushDevice>((_) => FirebasePushDevice());
 final pushRegistrationProvider = Provider((ref) {
   final registration = PushRegistration(ref.watch(pushDeviceProvider));
@@ -34,7 +42,9 @@ class PushRegistration extends ChangeNotifier {
   final PushDevice device;
   PushStatus status;
   bool optedIn = false;
-  PushAccount? _target;
+  bool _revocationPending = false;
+  bool get revocationPending => _revocationPending;
+  _PushBinding? _target, _queuedRefresh;
   bool _bound = false, _disposed = false;
   String? _registeredToken;
   Future<void> _tail = Future.value();
@@ -59,18 +69,31 @@ class PushRegistration extends ChangeNotifier {
 
   void bind(PushAccount? account) {
     if (!device.configured) return;
-    if (_bound && _target?.id == account?.id) {
-      _target = account;
+    if (_bound &&
+        _target?.id == account?.id &&
+        identical(_target?.api.http, account?.api.http)) {
       return;
     }
     _bound = true;
-    _target = account;
+    final binding = account == null
+        ? null
+        : _PushBinding(account.id, account.api);
+    _target = binding;
+    _queuedRefresh = null;
     _registeredToken = null;
     optedIn = false;
-    unawaited(_queue(() => _restore(account)));
+    _revocationPending = false;
+    // bind runs from the app's build; notify after the queued restore begins.
+    status = PushStatus.busy;
+    unawaited(_queue(() => _restore(binding)));
   }
 
-  bool _current(PushAccount account) => !_disposed && _target?.id == account.id;
+  bool _current(_PushBinding? account) =>
+      !_disposed && identical(_target, account);
+
+  void _statusFor(_PushBinding? account, PushStatus value) {
+    if (_current(account)) _status(value);
+  }
 
   /// Live Activity updates may only use the already-confirmed iOS push token
   /// for this account. Never create a token or prompt for push permission here.
@@ -85,96 +108,139 @@ class PushRegistration extends ChangeNotifier {
 
   Future<void> _start() async {
     await device.initialize();
-    _rotation ??= device.tokenChanges.listen(
-      (_) => refresh(),
-      onError: (Object _) {},
-    );
+    if (_disposed) return;
+    _rotation ??= device.tokenChanges.listen((token) {
+      if (token != _registeredToken) refresh();
+    }, onError: (Object _) {});
     _taps ??= device.opened.listen(_open, onError: (Object _) {});
   }
 
-  Future<void> _restore(PushAccount? account) async {
+  Future<void> _restore(_PushBinding? account) async {
     try {
-      if (_target?.id != account?.id) return;
+      if (!_current(account)) return;
       final saved = await device.readConsent();
-      if (_target?.id != account?.id) return;
+      if (!_current(account)) return;
       if (saved != null && saved.accountId != account?.id) {
         // Never send an old token DELETE with a new account's credentials.
         await _start();
+        if (!_current(account)) return;
         await device.deleteToken();
         await device.saveConsent(null);
         _registeredToken = null;
       }
       if (account == null || !_current(account)) {
-        _status(PushStatus.off);
+        _statusFor(account, PushStatus.off);
         return;
       }
       if (saved?.accountId != account.id) {
         optedIn = false;
+        _revocationPending = false;
         _status(PushStatus.off);
         return;
       }
+      if (!saved!.enabled || _revocationPending) {
+        await _finishRevocation(account);
+        return;
+      }
       optedIn = true;
       await _sync(account);
     } catch (_) {
-      _status(PushStatus.failed);
+      _statusFor(account, PushStatus.failed);
     }
   }
 
-  Future<void> enable() => _queue(() async {
+  Future<void> enable() {
     final account = _target;
-    if (account == null || !device.configured) return;
-    _status(PushStatus.busy);
-    try {
-      final previous = await device.readConsent();
-      if (previous != null && previous.accountId != account.id) {
-        await _start();
-        await device.deleteToken();
-        await device.saveConsent(null);
-      }
-      await _start();
-      if (!_initialRead && previous?.accountId != account.id) {
-        _initialRead = true;
-        await device
-            .initialOpen(); // Discard any pre-consent or old-account tap.
-      }
-      final allowed = await device.permission(request: true);
-      if (!_current(account)) return;
-      if (!allowed) {
-        if (previous?.accountId == account.id) await _revoke(account);
-        _status(PushStatus.denied);
+    return _queue(() async {
+      if (account == null ||
+          !_current(account) ||
+          !device.configured ||
+          _revocationPending) {
         return;
       }
-      await device.saveConsent(
-        previous?.accountId == account.id
-            ? previous
-            : (accountId: account.id, token: null),
-      );
-      optedIn = true;
-      await _sync(account);
-    } catch (_) {
-      _status(PushStatus.failed);
-    }
-  });
+      _status(PushStatus.busy);
+      try {
+        final previous = await device.readConsent();
+        if (!_current(account)) return;
+        if (previous?.accountId == account.id && !previous!.enabled) {
+          await _finishRevocation(account);
+          return;
+        }
+        if (previous != null && previous.accountId != account.id) {
+          await _start();
+          if (!_current(account)) return;
+          await device.deleteToken();
+          await device.saveConsent(null);
+        }
+        await _start();
+        if (!_current(account)) return;
+        if (!_initialRead && previous?.accountId != account.id) {
+          _initialRead = true;
+          await device.initialOpen();
+        }
+        if (!_current(account)) return;
+        final allowed = await device.permission(request: true);
+        if (!_current(account)) return;
+        if (!allowed) {
+          if (previous?.accountId == account.id) await _revoke(account);
+          _statusFor(account, PushStatus.denied);
+          return;
+        }
+        await device.saveConsent(
+          previous?.accountId == account.id
+              ? previous
+              : (accountId: account.id, token: null, enabled: true),
+        );
+        if (!_current(account)) return;
+        optedIn = true;
+        await _sync(account);
+      } catch (_) {
+        _statusFor(account, PushStatus.failed);
+      }
+    });
+  }
 
   void refresh() {
     final account = _target;
-    if (account == null || !optedIn || status == PushStatus.busy) return;
-    unawaited(_queue(() => _sync(account)));
+    if (account == null ||
+        (!optedIn && !_revocationPending) ||
+        identical(_queuedRefresh, account)) {
+      return;
+    }
+    // Retain one trailing refresh during a register/revoke. The newest token
+    // must be read from the device, even when it rotated during the POST.
+    _queuedRefresh = account;
+    unawaited(
+      _queue(() async {
+        if (identical(_queuedRefresh, account)) _queuedRefresh = null;
+        if (!_current(account)) return;
+        if (_revocationPending) {
+          await _finishRevocation(account);
+        } else {
+          await _sync(account);
+        }
+      }),
+    );
   }
 
-  Future<void> retry() => _queue(() async {
+  Future<void> retry() {
     final account = _target;
-    if (account != null) await _restore(account);
-  });
+    return _queue(() async {
+      if (account != null && _current(account)) await _restore(account);
+    });
+  }
 
-  Future<void> _sync(PushAccount account) async {
-    if (!_current(account) || !optedIn) return;
+  Future<void> _sync(_PushBinding account) async {
+    if (!_current(account) || !optedIn || _revocationPending) return;
     _status(PushStatus.busy);
     try {
       await _start();
-      if (!await device.permission()) {
+      if (!_current(account)) return;
+      final allowed = await device.permission();
+      if (!_current(account)) return;
+      if (!allowed) {
         await _revoke(account);
-        _status(PushStatus.denied);
+        _statusFor(account, PushStatus.denied);
         return;
       }
       final saved = await device.readConsent();
@@ -183,6 +249,10 @@ class PushRegistration extends ChangeNotifier {
         optedIn = false;
         _registeredToken = null;
         _status(PushStatus.off);
+        return;
+      }
+      if (!saved!.enabled) {
+        await _finishRevocation(account);
         return;
       }
       final token = await device.token();
@@ -196,12 +266,18 @@ class PushRegistration extends ChangeNotifier {
           !RegExp(r'^[A-Za-z0-9_:\-.]+$').hasMatch(token)) {
         throw StateError('Invalid FCM token');
       }
-      if (saved!.token != null && saved.token != token) {
+      if (saved.token != null && saved.token != token) {
         await account.api.removePush(saved.token!);
+        if (!_current(account)) return;
+        _registeredToken = null;
       }
       if (!_current(account)) return;
       // Record before POST, so an ambiguous registration can still be revoked.
-      await device.saveConsent((accountId: account.id, token: token));
+      await device.saveConsent((
+        accountId: account.id,
+        token: token,
+        enabled: true,
+      ));
       if (!_current(account)) return;
       if (_registeredToken != token) {
         await account.api.registerPush(token, device.platform);
@@ -216,47 +292,77 @@ class PushRegistration extends ChangeNotifier {
         if (data != null && _current(account)) _open(data);
       }
     } catch (_) {
-      _status(PushStatus.failed);
+      _statusFor(account, PushStatus.failed);
     }
   }
 
-  Future<void> disable() => _queue(() async {
+  Future<void> disable() {
     final account = _target;
-    if (account == null) return;
+    return _queue(() async {
+      if (account != null && _current(account)) {
+        await _finishRevocation(account);
+      }
+    });
+  }
+
+  Future<void> _finishRevocation(_PushBinding account) async {
+    if (!_current(account)) return;
     _status(PushStatus.busy);
     try {
       await _revoke(account);
-      _status(PushStatus.off);
+      _statusFor(account, PushStatus.off);
     } catch (_) {
-      _status(PushStatus.failed);
+      _statusFor(account, PushStatus.failed);
     }
-  });
+  }
 
   /// Must run before auth credentials are cleared. If neither revocation nor
   /// vendor invalidation succeeds, keep the account and surface a retry.
-  Future<void> beforeSignOut({bool accountDeleted = false}) => _queue(() async {
+  Future<void> beforeSignOut({bool accountDeleted = false}) {
     final account = _target;
-    if (!device.configured || account == null) return;
-    _status(PushStatus.busy);
-    try {
-      await _revoke(account, accountDeleted: accountDeleted);
-      _status(PushStatus.off);
-    } catch (_) {
-      _status(PushStatus.failed);
-      rethrow;
-    }
-  });
+    return _queue(() async {
+      if (!device.configured || account == null) return;
+      if (!_current(account)) throw StateError('Account changed');
+      _status(PushStatus.busy);
+      try {
+        await _revoke(account, accountDeleted: accountDeleted);
+        if (!_current(account)) throw StateError('Account changed');
+        _status(PushStatus.off);
+      } catch (_) {
+        _statusFor(account, PushStatus.failed);
+        rethrow;
+      }
+    });
+  }
 
   Future<void> _revoke(
-    PushAccount account, {
+    _PushBinding account, {
     bool accountDeleted = false,
   }) async {
     _registeredToken = null; // Stop accepting taps while revocation runs.
+    if (_current(account)) {
+      optedIn = false;
+      _revocationPending = true;
+    }
     final saved = await device.readConsent();
     if (saved?.accountId != account.id) {
-      optedIn = false;
-      _registeredToken = null;
+      if (_current(account)) {
+        optedIn = false;
+        _revocationPending = false;
+        _registeredToken = null;
+      }
       return;
+    }
+    // Persist opt-out before the network call. A restart after an ambiguous
+    // revoke retries deletion instead of silently re-registering the token.
+    try {
+      await device.saveConsent((
+        accountId: account.id,
+        token: saved!.token,
+        enabled: false,
+      ));
+    } catch (_) {
+      // Attempt both independent revocation paths even if storage failed.
     }
     bool revoked = saved?.token == null || accountDeleted;
     if (!revoked) {
@@ -275,8 +381,11 @@ class PushRegistration extends ChangeNotifier {
       if (!revoked) rethrow;
     }
     await device.saveConsent(null);
-    optedIn = false;
-    _registeredToken = null;
+    if (_current(account)) {
+      optedIn = false;
+      _revocationPending = false;
+      _registeredToken = null;
+    }
   }
 
   void _open(Map<String, dynamic> data) {
@@ -311,6 +420,7 @@ String? pushLocation(Map<String, dynamic> data, String accountId) {
     r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
   );
   bool id(Object? value) => value is String && uuid.hasMatch(value);
+  if (data['accountId'] != null && data['accountId'] != accountId) return null;
   if (data['type'] == 'MESSAGING_NOTICE') {
     if (data['accountId'] != accountId || !id(data['conversationId'])) {
       return null;

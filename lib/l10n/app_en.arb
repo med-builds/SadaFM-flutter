@@ -1071,6 +1071,7 @@
   "pushOn": "Device registered for alerts.",
   "pushDenied": "Notifications are not allowed in system settings.",
   "pushFailed": "Device registration could not be confirmed. Retry.",
+  "pushRevokeFailed": "Couldn’t turn off notifications. Try again.",
   "pushOpenSettings": "Open device settings",
   "pushSignOutFailed": "Could not turn off device notifications. Retry sign-out when connected.",
   "roomStandings": "Room standings",

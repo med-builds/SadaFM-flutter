@@ -4,7 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/services.dart';
 
-typedef PushConsent = ({String accountId, String? token});
+typedef PushConsent = ({String accountId, String? token, bool enabled});
 
 /// Platform boundary; the app never infers permission, token or delivery.
 abstract interface class PushDevice {
@@ -90,7 +90,11 @@ class FirebasePushDevice implements PushDevice {
     final account = value?['accountId'];
     return account == null
         ? null
-        : (accountId: account, token: value?['token']);
+        : (
+            accountId: account,
+            token: value?['token'],
+            enabled: value?['enabled'] == null || value?['enabled'] == 'true',
+          );
   }
 
   @override
@@ -100,6 +104,7 @@ class FirebasePushDevice implements PushDevice {
         ? null
         : {
             'accountId': consent.accountId,
+            'enabled': consent.enabled.toString(),
             if (consent.token != null) 'token': consent.token,
           },
   );

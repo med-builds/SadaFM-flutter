@@ -849,6 +849,7 @@
   "pushOn": "Appareil inscrit aux alertes.",
   "pushDenied": "Les notifications ne sont pas autorisées dans les réglages système.",
   "pushFailed": "Impossible de confirmer l’inscription de l’appareil. Réessayez.",
+  "pushRevokeFailed": "Impossible de désactiver les notifications. Réessayez.",
   "pushOpenSettings": "Ouvrir les réglages de l’appareil",
   "pushSignOutFailed": "Impossible de désactiver les notifications de l’appareil. Réessayez de vous déconnecter avec une connexion réseau.",
   "roomStandings": "Classement du salon",

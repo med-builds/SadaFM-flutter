@@ -48,7 +48,7 @@ Use the existing Android and iOS Firebase app registrations for `com.sadafm.mobi
 }
 ```
 
-Build with `--dart-define-from-file=config.local.json`. Android generates native Firebase resources; the iOS Thin Binary phase generates the native Firebase plist in the built bundle. Unconfigured builds keep in-app SSE alerts and show push as unavailable. Do not commit a service-account key, APNs signing key, or local configuration.
+Build with `--dart-define-from-file=config.local.json`. Android generates native Firebase resources; the iOS Thin Binary phase generates the native Firebase plist in the built bundle. Unconfigured builds keep in-app SSE alerts and show push as unavailable. CI reads the matching public FIREBASE_* repository variables for each platform. If absent, CI still builds with push unavailable. Do not commit a service-account key, APNs signing key, or local configuration.
 
 Enable Push Notifications for the iOS App ID and provisioning profile and upload the APNs key to the Firebase project using the owner console. Debug uses the development APNs entitlement; profile/release uses production. Verify the signed entitlement matches the selected provisioning profile. The native app opts in at Settings → Notifications → Device notifications; it does not ask on launch. Disable/revoke before sign-out, refresh the token on foreground, and use authenticated inbox and thread navigation instead of trusting remote URLs.
 

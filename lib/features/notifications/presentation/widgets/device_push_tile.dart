@@ -22,7 +22,10 @@ class DevicePushTile extends ConsumerWidget {
           PushStatus.waiting => context.l.pushWaiting,
           PushStatus.on => context.l.pushOn,
           PushStatus.denied => context.l.pushDenied,
-          PushStatus.failed => context.l.pushFailed,
+          PushStatus.failed =>
+            push.revocationPending
+                ? context.l.pushRevokeFailed
+                : context.l.pushFailed,
         };
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -64,7 +67,8 @@ class DevicePushTile extends ConsumerWidget {
                 value: push.optedIn,
                 onChanged:
                     status == PushStatus.unavailable ||
-                        status == PushStatus.busy
+                        status == PushStatus.busy ||
+                        push.revocationPending
                     ? null
                     : (enabled) async {
                         if (enabled) {
@@ -80,7 +84,9 @@ class DevicePushTile extends ConsumerWidget {
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
                   icon: const Icon(Icons.refresh),
-                  onPressed: push.optedIn ? push.retry : push.enable,
+                  onPressed: push.optedIn || push.revocationPending
+                      ? push.retry
+                      : push.enable,
                   label: Text(context.l.tryAgain),
                 ),
               ),

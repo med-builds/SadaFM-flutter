@@ -94,7 +94,8 @@ class MainActivity : FlutterActivity() {
                         val account = consent.getString("accountId", null)
                         result.success(account?.let {
                             mapOf("accountId" to it) + listOfNotNull(
-                                consent.getString("token", null)?.let { token -> "token" to token }
+                                consent.getString("token", null)?.let { token -> "token" to token },
+                                consent.getString("enabled", null)?.let { enabled -> "enabled" to enabled }
                             )
                         })
                     }
@@ -104,6 +105,7 @@ class MainActivity : FlutterActivity() {
                             if (account != null) {
                                 putString("accountId", account)
                                 putString("token", call.argument<String>("token"))
+                                putString("enabled", call.argument<String>("enabled"))
                             }
                         }.commit()) result.success(null)
                         else result.error("storage_unavailable", null, null)

@@ -21,7 +21,7 @@ class SadaApp extends ConsumerWidget {
       final session = ref.watch(sessionProvider);
       if (session.hasValue && session.value == null) {
         push.bind(null);
-      } else if (ready) {
+      } else if (ready && !ref.watch(memberProfileProvider).isLoading) {
         final member = ref.watch(memberProfileProvider).requireValue!;
         push.bind((
           id: member.id,
@@ -34,6 +34,7 @@ class SadaApp extends ConsumerWidget {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!context.mounted ||
               ref.read(sessionProvider).asData?.value == null ||
+              ref.read(memberProfileProvider).isLoading ||
               ref.read(memberProfileProvider).asData?.value?.id !=
                   opened.accountId) {
             return;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -128,7 +129,11 @@ void main() {
       await push.enable();
       expect(push.status, PushStatus.on);
       expect(device.prompts, 2);
-      expect(device.saved, (accountId: accountA, token: oldToken));
+      expect(device.saved, (
+        accountId: accountA,
+        token: oldToken,
+        enabled: true,
+      ));
       final request = backend.requests.single;
       expect(request.url.path, '/api/v1/notifications/push-subscriptions');
       expect(request.headers['authorization'], 'Bearer $accountA');
@@ -145,7 +150,7 @@ void main() {
   test(
     'restore and rotate a saved token without prompting; revoke before logout',
     () async {
-      device.saved = (accountId: accountA, token: oldToken);
+      device.saved = (accountId: accountA, token: oldToken, enabled: true);
       push.bind(backend.account(accountA));
       await settle();
       expect(device.prompts, 0);
@@ -213,7 +218,7 @@ void main() {
   test(
     'do not register previous account token or trust a stale cold tap',
     () async {
-      device.saved = (accountId: accountA, token: oldToken);
+      device.saved = (accountId: accountA, token: oldToken, enabled: true);
       device.initial = {
         'type': 'MESSAGING_NOTICE',
         'accountId': accountA,
@@ -280,6 +285,170 @@ void main() {
     },
   );
 
+  test('a token rotation during registration is reconciled once without user effort', () async {
+    final started = Completer<void>();
+    final posted = Completer<void>();
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      if (requests.length == 1) {
+        started.complete();
+        await posted.future;
+      }
+      return http.Response('', 204);
+    });
+    addTearDown(client.close);
+    push.bind((
+      id: accountA,
+      api: NotificationsApi(
+        ApiClient(
+          origin: Uri.https('example.test'),
+          client: client,
+          accessToken: () async => accountA,
+        ),
+      ),
+    ));
+    final enabling = push.enable();
+    await started.future;
+    device.currentToken = nextToken;
+    device.rotations.add(nextToken);
+    push.refresh();
+    push.refresh();
+    await settle();
+    posted.complete();
+    await enabling;
+    await settle();
+    expect(push.status, PushStatus.on);
+    expect(device.saved, (
+      accountId: accountA,
+      token: nextToken,
+      enabled: true,
+    ));
+    expect(requests.map((r) => [r.method, jsonDecode(r.body)]), [
+      [
+        'POST',
+        {'token': oldToken, 'platform': 'android'},
+      ],
+      [
+        'DELETE',
+        {'token': oldToken},
+      ],
+      [
+        'POST',
+        {'token': nextToken, 'platform': 'android'},
+      ],
+    ]);
+    expect(device.tokenRequests, 2);
+  });
+
+  test('queued actions and late registration results cannot affect a different binding', () async {
+    final started = Completer<void>();
+    final posted = Completer<void>();
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      started.complete();
+      await posted.future;
+      return http.Response('', 204);
+    });
+    addTearDown(client.close);
+    device.saved = (accountId: accountA, token: oldToken, enabled: true);
+    push.bind((
+      id: accountA,
+      api: NotificationsApi(
+        ApiClient(
+          origin: Uri.https('example.test'),
+          client: client,
+          accessToken: () async => accountA,
+        ),
+      ),
+    ));
+    await started.future;
+    final enable = push.enable();
+    final disable = push.disable();
+    final retry = push.retry();
+    final signout = expectLater(push.beforeSignOut(), throwsStateError);
+    push.bind(backend.account(accountB));
+    posted.complete();
+    await Future.wait([enable, disable, retry, signout]);
+    await settle();
+    expect(backend.requests, isEmpty);
+    expect(device.saved, isNull);
+    expect(device.prompts, 0);
+    expect(push.optedIn, false);
+    expect(push.status, PushStatus.off);
+  });
+
+  test(
+    'failed opt-out is persisted and retried as revocation after restart',
+    () async {
+      push.bind(backend.account(accountA));
+      await push.enable();
+      backend.failRevoke = true;
+      device.failDelete = true;
+      await push.disable();
+      expect(push.status, PushStatus.failed);
+      expect(push.optedIn, false);
+      expect(push.revocationPending, true);
+      expect(device.saved, (
+        accountId: accountA,
+        token: oldToken,
+        enabled: false,
+      ));
+      push.refresh();
+      await settle();
+      expect(backend.requests.where((r) => r.method == 'POST'), hasLength(1));
+      expect(push.status, PushStatus.failed);
+
+      push.dispose();
+      backend.failRevoke = false;
+      device.failDelete = false;
+      push = PushRegistration(device);
+      push.bind(backend.account(accountA));
+      await settle();
+      expect(backend.requests.where((r) => r.method == 'POST'), hasLength(1));
+      expect(backend.requests.last.method, 'DELETE');
+      expect(device.saved, isNull);
+      expect(push.optedIn, false);
+      expect(push.revocationPending, false);
+      expect(push.status, PushStatus.off);
+      expect(device.prompts, 1);
+    },
+  );
+
+  test(
+    'native consent encoding handles older records and saves revocation intent',
+    () async {
+      const channel = MethodChannel('sadafm/push_consent');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      Object? written;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'read') {
+          return {'accountId': accountA, 'token': oldToken};
+        }
+        written = call.arguments;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final native = FirebasePushDevice();
+      expect(await native.readConsent(), (
+        accountId: accountA,
+        token: oldToken,
+        enabled: true,
+      ));
+      await native.saveConsent((
+        accountId: accountA,
+        token: oldToken,
+        enabled: false,
+      ));
+      expect(written, {
+        'accountId': accountA,
+        'token': oldToken,
+        'enabled': 'false',
+      });
+    },
+  );
+
   test('accept only audited in-app destinations, never payload URLs', () {
     expect(
       pushLocation({
@@ -302,6 +471,14 @@ void main() {
         'type': 'MESSAGING_NOTICE',
         'accountId': accountB,
         'conversationId': notice,
+      }, accountA),
+      isNull,
+    );
+    expect(
+      pushLocation({
+        'type': 'ROOM_DIRECT_INVITE',
+        'notificationId': notice,
+        'accountId': accountB,
       }, accountA),
       isNull,
     );
@@ -352,6 +529,48 @@ void main() {
     expect(retry, findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('failed disable keeps the switch off and retries deletion only', (
+    tester,
+  ) async {
+    push.dispose();
+    push = PushRegistration(device);
+    push.bind(backend.account(accountA));
+    await push.enable();
+    backend.failRevoke = true;
+    device.failDelete = true;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [pushRegistrationProvider.overrideWithValue(push)],
+        child: MaterialApp(
+          theme: SadaTheme.light,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: DevicePushTile()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const ValueKey('device-push'));
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Couldn’t turn off notifications. Try again.'),
+      findsOneWidget,
+    );
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    expect(tester.widget<SwitchListTile>(tile).onChanged, isNull);
+    backend.failRevoke = false;
+    device.failDelete = false;
+    await tester.tap(find.widgetWithText(TextButton, 'Try again'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    expect(tester.widget<SwitchListTile>(tile).onChanged, isNotNull);
+    expect(backend.requests.where((r) => r.method == 'POST'), hasLength(1));
+    expect(backend.requests.last.method, 'DELETE');
+    expect(device.saved, isNull);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Arabic 320dp high contrast opt-in is not preselected', (

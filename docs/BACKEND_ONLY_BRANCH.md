@@ -19,6 +19,13 @@ APK workflow and sample data remain in main; they are not part of this app.
   stops microphone capture; recovery requires a fresh explicit unmute.
   On directory reconnect, previously loaded REST pages are revalidated;
   unconfirmed rooms do not expose Join or stale attendance counts.
+- Alerts follow the latest server cursor chain after reconnect and automatically
+  re-load previously requested history; revoked access hides cached notices.
+  Account preferences serialize writes per client and reject stale read responses.
+- Native push registration handles token rotation during in-flight requests.
+  Revocation intent is stored before DELETE and restored after process death;
+  retries cannot silently re-enable a disabled device. Queued actions belong to
+  the account binding that requested them.
 - Bundled authored conversation and game packs are real selectable content, not fabricated participant state. Welcome portraits are decorative brand artwork.
 - Tests use controlled service responses in test/; they are never bundled. Offline preview-specific suites remain on main; live and shared-widget tests stay here.
 
@@ -27,7 +34,11 @@ services and matches both backends' checked-in DPoP origin allowlists. Use
 config.production.example.json as a template for your untracked config.
 Supply the existing native Auth0 client ID through AUTH0_NATIVE_CLIENT_ID;
 the SPA's public client ID is not a substitute. These build-time values are
-public application configuration, not private credentials.
+public application configuration, not private credentials. The optional
+FIREBASE_* fields in the template can also be supplied as matching GitHub
+repository variables for Android/iOS build jobs. Without valid platform
+values, the app uses in-app SSE and native push stays unavailable. APNs
+signing and delivery still require signed-device verification.
 
 Verification is separate from authenticated deployment: both raw Heroku health
 endpoints returned HTTP 200; both protected direct and gateway endpoints
