@@ -88,23 +88,29 @@ final memberPageProvider = FutureProvider.autoDispose
           .cast<Map<String, dynamic>>()
           .map(MemberSummary.fromJson)
           .toList();
-      if (members.isEmpty) return MemberPage(members, next);
-      try {
-        final response = await PresenceApi(ref.watch(roomClientProvider))
-            .batchPresence(members.map((member) => member.id).toList());
-        final liveRooms = {
-          for (final item
-              in (response.data as List).cast<Map<String, dynamic>>())
-            if (item['live'] == true && item['roomId'] is String)
-              item['userId'] as String: item['roomId'] as String,
-        };
-        return MemberPage(
-          members
-              .map((member) => member.withLiveRoom(liveRooms[member.id]))
-              .toList(),
-          next,
-        );
-      } catch (_) {
-        return MemberPage(members, next);
+      return MemberPage(members, next);
+    }, retry: (_, _) => null);
+
+// Identity is useful even when the live service is slow. One independent
+// visibility-filtered batch per loaded page, never one lookup per row.
+final memberPagePresenceProvider = FutureProvider.autoDispose
+    .family<Map<String, String>, MemberQuery>((ref, query) async {
+      final api = PresenceApi(ref.watch(roomClientProvider));
+      final page = await ref.watch(memberPageProvider(query).future);
+      final ids = page.members.map((member) => member.id).toSet();
+      if (!ref.mounted || ids.isEmpty) return const {};
+      final response = await api.batchPresence(ids.toList());
+      final rows = response.data;
+      if (rows is! List) {
+        throw const FormatException('Invalid presence response');
       }
+      return {
+        for (final row in rows)
+          if (row is Map &&
+              ids.contains(row['userId']) &&
+              row['live'] == true &&
+              row['roomId'] is String &&
+              (row['roomId'] as String).isNotEmpty)
+            row['userId'] as String: row['roomId'] as String,
+      };
     }, retry: (_, _) => null);

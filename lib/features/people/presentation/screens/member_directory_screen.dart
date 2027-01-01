@@ -11,6 +11,8 @@ import 'package:sadafm_mobile/features/chats/models/dm_models.dart';
 import 'package:sadafm_mobile/features/chats/presentation/providers/dm_providers.dart';
 import 'package:sadafm_mobile/features/connections/presentation/providers/member_relationships.dart';
 import 'package:sadafm_mobile/features/people/models/member_page.dart';
+import 'package:sadafm_mobile/features/discovery/presentation/providers/live_directory_provider.dart';
+import 'package:sadafm_mobile/features/people/data/presence_api.dart';
 import 'package:sadafm_mobile/features/notifications/presentation/providers/live_inbox.dart';
 import 'package:sadafm_mobile/l10n/country_labels.dart';
 import 'package:sadafm_mobile/features/people/presentation/providers/member_directory.dart';
@@ -56,6 +58,7 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
       : _scrollOffset;
   final Set<String> _membersBeingUpdated = {};
   bool _restoreScrollAfterData = false;
+  bool _seenDirectory = false;
 
   @override
   String? get restorationId => 'member_directory_${widget.list}';
@@ -162,9 +165,36 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
       for (final query in pageQueries) ref.watch(memberPageProvider(query)),
     ];
     final rootState = pageStates.first;
-    final members = <MemberSummary>[
-      for (final pageState in pageStates) ...?pageState.asData?.value.members,
-    ];
+    final directory = liveDirectoryProvider(null);
+    final live = ref.watch(directory);
+    final closed = live.value?.closedRoomIds ?? const <String>{};
+    if (live.asData != null) _seenDirectory = true;
+    ref.listen(directory, (_, next) {
+      final update = next.asData?.value;
+      if (update == null) return;
+      if (_seenDirectory && update.isSnapshot) {
+        for (final query in pageQueries) {
+          ref.invalidate(memberPagePresenceProvider(query));
+        }
+      }
+      _seenDirectory = true;
+    });
+    final byId = <String, MemberSummary>{};
+    for (var i = 0; i < pageQueries.length; i++) {
+      final page = pageStates[i].asData?.value;
+      if (page == null || page.members.isEmpty) continue;
+      final presence = ref.watch(memberPagePresenceProvider(pageQueries[i]));
+      final confirmed = presence.isLoading || presence.hasError
+          ? null
+          : presence.asData?.value;
+      for (final member in page.members) {
+        final roomId = confirmed?[member.id];
+        byId[member.id] = member.withLiveRoom(
+          closed.contains(roomId) ? null : roomId,
+        );
+      }
+    }
+    final members = byId.values.toList();
     if (pageStates.every((state) => !state.isLoading)) {
       _restoreScrollOffsetAfterData();
     }
@@ -267,8 +297,7 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
       onToggleFollow: _toggleFollow,
       onOpenLiveNotifications: _openLiveNotifications,
       onBlock: _blockMember,
-      onJoinRoom: (member) =>
-          context.push('/room/${Uri.encodeComponent(member.liveRoomId!)}'),
+      onJoinRoom: _joinMemberRoom,
       onOpenProfileSetup: () => context.go('/profile'),
     );
   }
@@ -427,6 +456,33 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
   void _loadMore(MemberQuery nextPage) {
     if (_nextPages.contains(nextPage)) return;
     setState(() => _nextPages.add(nextPage));
+  }
+
+  Future<void> _joinMemberRoom(MemberSummary member) async {
+    final expectedRoom = member.liveRoomId;
+    if (expectedRoom == null || !_membersBeingUpdated.add(member.id)) return;
+    setState(() {});
+    final client = ref.read(roomClientProvider);
+    try {
+      final roomId = await PresenceApi(client).confirmedRoom(member.id);
+      if (!mounted || !identical(ref.read(roomClientProvider), client)) return;
+      if (roomId != expectedRoom) {
+        ref.invalidate(memberPagePresenceProvider);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(context.l.roomUnavailable)));
+        return;
+      }
+      await context.push('/room/${Uri.encodeComponent(expectedRoom)}');
+    } catch (error) {
+      if (mounted) {
+        ref.invalidate(memberPagePresenceProvider);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
+      }
+    } finally {
+      if (mounted) setState(() => _membersBeingUpdated.remove(member.id));
+    }
   }
 
   Future<void> _toggleFollow(MemberSummary member) async {

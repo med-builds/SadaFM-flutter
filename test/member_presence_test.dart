@@ -52,6 +52,7 @@ Widget _app({
   double scale = 1,
   bool reduceMotion = false,
   LiveDirectoryUpdate? directory,
+  Stream<LiveDirectoryUpdate>? directoryEvents,
   bool usePublicApis = false,
   bool alreadyFollowing = false,
   LiveVoice? voice,
@@ -106,7 +107,10 @@ Widget _app({
       roomClientProvider.overrideWithValue(roomApi),
       liveDirectoryProvider(null).overrideWith(
         (_) =>
-            directory == null ? const Stream.empty() : Stream.value(directory),
+            directoryEvents ??
+            (directory == null
+                ? const Stream.empty()
+                : Stream.value(directory)),
       ),
       if (voice != null) liveVoiceProvider.overrideWithValue(voice),
       if (!usePublicApis)
@@ -1307,6 +1311,125 @@ void main() {
     expect(find.text('Hana'), findsOneWidget);
     expect(find.text('Join live room'), findsNothing);
     expect(find.text('Live'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'People loads identity independently and rechecks presence on reconnect',
+    (tester) async {
+      final firstPresence = Completer<http.Response>();
+      final recoveredPresence = Completer<http.Response>();
+      final directory = StreamController<LiveDirectoryUpdate>.broadcast();
+      addTearDown(directory.close);
+      var userReads = 0;
+      var batches = 0;
+      final userTransport = MockClient((request) async {
+        userReads++;
+        return http.Response(
+          jsonEncode({
+            'content': [_member],
+            'hasNext': false,
+          }),
+          200,
+        );
+      });
+      final roomTransport = MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/voice-rooms/presence/batch');
+        batches++;
+        return batches == 1 ? firstPresence.future : recoveredPresence.future;
+      });
+      addTearDown(userTransport.close);
+      addTearDown(roomTransport.close);
+
+      await tester.pumpWidget(
+        _app(
+          userApi: _api(userTransport),
+          roomApi: _api(roomTransport),
+          directoryEvents: directory.stream,
+        ),
+      );
+      directory.add(LiveDirectoryUpdate(const [], const {}, isSnapshot: true));
+      await tester.pumpAndSettle();
+      expect(find.text('Hana'), findsOneWidget);
+      expect(find.text('Live'), findsNothing);
+      expect(batches, 1);
+      firstPresence.complete(
+        http.Response(
+          '[{"userId":"member-1","live":true,"roomId":"room-live"}]',
+          200,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Live'), findsOneWidget);
+
+      // The new snapshot invalidates only presence, not the people search.
+      directory.add(LiveDirectoryUpdate(const [], const {}, isSnapshot: true));
+      await tester.pumpAndSettle();
+      expect(userReads, 1);
+      expect(batches, 2);
+      expect(find.text('Hana'), findsOneWidget);
+      expect(find.text('Live'), findsNothing);
+      recoveredPresence.complete(
+        http.Response(
+          '[{"userId":"member-1","live":false,"roomId":null}]',
+          200,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Live'), findsNothing);
+      expect(userReads, 1);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('profile Join revalidates the person’s current room', (
+    tester,
+  ) async {
+    var presenceReads = 0;
+    final userTransport = MockClient(
+      (request) async => http.Response(
+        jsonEncode({
+          ..._member,
+          'learningLanguages': [],
+          'socialStats': {'followedByMe': false, 'followerCount': 3},
+        }),
+        200,
+      ),
+    );
+    final roomTransport = MockClient((request) async {
+      expect(request.url.path, '/api/v1/voice-rooms/presence/member-1');
+      presenceReads++;
+      return http.Response(
+        jsonEncode({
+          'userId': 'member-1',
+          'live': presenceReads == 1,
+          'roomId': presenceReads == 1 ? 'room-live' : null,
+        }),
+        200,
+      );
+    });
+    addTearDown(userTransport.close);
+    addTearDown(roomTransport.close);
+    await tester.pumpWidget(
+      _app(
+        userApi: _api(userTransport),
+        roomApi: _api(roomTransport),
+        initialLocation: '/people/member-1',
+        usePublicApis: true,
+        directory: const LiveDirectoryUpdate([], {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Join live room'), findsOneWidget);
+    await tester.ensureVisible(find.text('Join live room'));
+    await tester.tap(find.text('Join live room'));
+    await tester.pumpAndSettle();
+    expect(presenceReads, 2);
+    expect(find.byType(PublicMemberScreen), findsOneWidget);
+    expect(find.text('Room room-live'), findsNothing);
+    expect(find.text('Join live room'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

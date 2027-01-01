@@ -171,7 +171,7 @@ class MemberDirectoryItem extends StatelessWidget {
                 child: Tooltip(
                   message: context.l.peopleJoinPersonRoom(member.name),
                   child: TextButton.icon(
-                    onPressed: onJoinRoom,
+                    onPressed: isBusy ? null : onJoinRoom,
                     icon: const Icon(Icons.headphones_outlined),
                     label: Text(context.l.joinLiveRoom),
                   ),

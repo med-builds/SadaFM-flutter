@@ -80,7 +80,10 @@ class _MemberState extends ConsumerState<PublicMemberScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(publicMemberProvider(widget.id));
     final own = ref.watch(memberProfileProvider).asData?.value?.id == widget.id;
-    final confirmed = !state.hasError && state.value?.member.id == widget.id;
+    final confirmed =
+        !state.isLoading &&
+        !state.hasError &&
+        state.asData?.value.member.id == widget.id;
     final canShare = confirmed && canShareProfile(widget.id);
     final imageOrigin = Uri.parse(ref.watch(configurationProvider).userOrigin);
     final preview = widget.preview?.id == widget.id ? widget.preview : null;
@@ -93,6 +96,7 @@ class _MemberState extends ConsumerState<PublicMemberScreen> {
           : null,
       busy: busy,
       children: state.when(
+        skipLoadingOnRefresh: false,
         skipError: false,
         loading: () => [
           if (preview != null) ...[
@@ -274,13 +278,22 @@ class _PublicLiveRoom extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final roomId = ref
-        .watch(publicMemberLiveRoomProvider(memberId))
-        .asData
-        ?.value;
+    final provider = publicMemberLiveRoomProvider(memberId);
+    final presence = ref.watch(provider);
+    final directoryProvider = liveDirectoryProvider(null);
+    final directoryState = ref.watch(directoryProvider);
+    ref.listen(directoryProvider, (previous, next) {
+      if (next.asData?.value.isSnapshot == true &&
+          (previous?.hasValue == true || previous?.hasError == true)) {
+        ref.invalidate(provider);
+      }
+    });
+    final roomId = presence.isLoading || presence.hasError
+        ? null
+        : presence.asData?.value;
     if (roomId == null) return const SizedBox.shrink();
 
-    final directory = ref.watch(liveDirectoryProvider(null)).value;
+    final directory = directoryState.value;
     if (directory?.closedRoomIds.contains(roomId) == true) {
       return const SizedBox.shrink();
     }
@@ -305,7 +318,39 @@ class _PublicLiveRoom extends ConsumerWidget {
           language: displayed?.language,
           count: displayed?.count,
           current: current,
-          onOpen: () => context.push(location),
+          onOpen: () async {
+            if (current) {
+              await context.push(location);
+              return;
+            }
+            try {
+              final client = ref.read(roomClientProvider);
+              final confirmed = await ref.refresh(provider.future);
+              if (!context.mounted ||
+                  !identical(ref.read(roomClientProvider), client)) {
+                return;
+              }
+              if (confirmed != roomId ||
+                  ref
+                          .read(directoryProvider)
+                          .value
+                          ?.closedRoomIds
+                          .contains(roomId) ==
+                      true) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(context.l.roomUnavailable)),
+                );
+                return;
+              }
+              await context.push(location);
+            } catch (error) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(requestMessage(context, error))),
+                );
+              }
+            }
+          },
         );
       },
     );

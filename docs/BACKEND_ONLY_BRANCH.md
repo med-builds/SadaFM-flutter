@@ -8,6 +8,10 @@ APK workflow and sample data remain in main; they are not part of this app.
 - Rooms, stage, comments, Micro-Mic, moderation and activities: existing Live Communication Service API, SSE and LiveKit snapshots.
 - People, follows, profile, preferences, private messages and alerts: existing User Service API, notification stream and authenticated account state.
 - Game scores, votes, membership and message delivery remain server-authoritative.
+- People identity and visibility-filtered room presence load independently.
+  Reconnection revalidates loaded presence batches; joining from a person’s
+  card verifies their current room first. Profile mutations and reconciliation
+  are scoped to the authenticated client that started them.
 - Room discovery, invitation availability, notifications and room snapshots retry
   transient transport/gateway failures with bounded backoff; authorization and
   invalid response failures stop rather than repeatedly requesting the backend.

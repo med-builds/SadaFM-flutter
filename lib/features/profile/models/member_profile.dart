@@ -62,7 +62,9 @@ class MemberProfile {
   final DailyDiscovery? dailyDiscovery;
 
   MemberProfile withPreservedSummaryFrom(MemberProfile? previous) {
-    if (previous == null || (createdAt != null && socialStats != null)) {
+    if (previous == null ||
+        previous.id != id ||
+        (createdAt != null && socialStats != null)) {
       return this;
     }
     return MemberProfile(

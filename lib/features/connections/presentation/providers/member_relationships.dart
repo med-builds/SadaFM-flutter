@@ -120,16 +120,7 @@ final publicMemberProvider = FutureProvider.autoDispose.family((
 // A slow or unavailable presence lookup must never block public identity.
 final publicMemberLiveRoomProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, id) async {
-      final response = await PresenceApi(ref.watch(roomClientProvider))
-          .presence(id);
-      final data = response.data;
-      if (data is Map<String, dynamic> &&
-          data['live'] == true &&
-          data['roomId'] is String) {
-        final roomId = data['roomId'] as String;
-        if (roomId.isNotEmpty) return roomId;
-      }
-      return null;
+      return PresenceApi(ref.watch(roomClientProvider)).confirmedRoom(id);
     }, retry: (_, _) => null);
 
 final blockedMembersProvider = FutureProvider.autoDispose((ref) async {

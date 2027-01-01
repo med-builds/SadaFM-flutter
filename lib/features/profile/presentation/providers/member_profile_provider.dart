@@ -37,9 +37,31 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     }
   }
 
-  MemberProfile _updatedProfile(Object? response) =>
-      MemberProfile.fromJson(response)
-          .withPreservedSummaryFrom(state.asData?.value);
+  // A provider can rebuild with a different authenticated client while a
+  // request is in flight. Never reconcile or publish against the new account.
+  bool _isCurrent(ProfileApi api) {
+    if (!ref.mounted || !identical(_api, api)) return false;
+    try {
+      return identical(ref.read(userClientProvider), api.http);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _requireCurrent(ProfileApi api) {
+    if (!_isCurrent(api)) throw StateError('Account changed');
+  }
+
+  MemberProfile _updatedProfile(Object? response) {
+    final previous = state.asData?.value;
+    final updated = MemberProfile.fromJson(response);
+    if (previous != null && previous.id != updated.id) {
+      throw const FormatException(
+        'Profile response belongs to another account',
+      );
+    }
+    return updated.withPreservedSummaryFrom(previous);
+  }
 
   /// Returns whether an optional avatar was saved. Profile success does not
   /// depend on a second profile read or an independent avatar request.
@@ -48,11 +70,12 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     ({List<int> bytes, String contentType})? avatar,
   }) async {
     final api = _api;
+    if (!_isCurrent(api)) return false;
     MemberProfile? found;
     if (identical(_unconfirmedCreate, api)) {
       // An inconclusive follow-up read must not lead to a second POST.
       found = await _load(api);
-      if (!ref.mounted || !identical(_api, api)) return false;
+      if (!_isCurrent(api)) return false;
       _unconfirmedCreate = null;
     }
     var reconciled = found != null;
@@ -64,9 +87,11 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
         created = MemberProfile.fromJson((await api.create(draft)).data);
       } catch (error, stack) {
         // POST may have committed even when its response was lost.
+        if (!_isCurrent(api)) return false;
         _unconfirmedCreate = api;
         try {
           found = await _load(api);
+          if (!_isCurrent(api)) return false;
           _unconfirmedCreate = null;
         } catch (_) {
           // Keep the original submission error if this read also fails.
@@ -76,7 +101,7 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
         reconciled = true;
       }
     }
-    if (!ref.mounted || !identical(_api, api)) return false;
+    if (!_isCurrent(api)) return false;
 
     var avatarSaved = avatar == null;
     // Do not overwrite an avatar already committed by another client.
@@ -88,10 +113,13 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
         ).withPreservedSummaryFrom(created);
         avatarSaved = true;
       } catch (_) {
-        if (ref.mounted && identical(_api, api)) {
+        if (_isCurrent(api)) {
           try {
             final saved = await _load(api);
-            if (saved != null && saved.avatarUrl != previous) {
+            if (_isCurrent(api) &&
+                saved?.id == created.id &&
+                saved!.avatarUrl != null &&
+                saved.avatarUrl != previous) {
               created = saved.withPreservedSummaryFrom(created);
               avatarSaved = true;
             }
@@ -101,11 +129,10 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
         }
       }
     }
-    if (ref.mounted && identical(_api, api)) {
-      state = AsyncData(created);
-      if (created.socialStats == null) {
-        unawaited(_enrichCreatedSummary(api, created.id));
-      }
+    if (!_isCurrent(api)) return false;
+    state = AsyncData(created);
+    if (created.socialStats == null) {
+      unawaited(_enrichCreatedSummary(api, created.id));
     }
     return avatarSaved;
   }
@@ -113,7 +140,7 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
   Future<void> _enrichCreatedSummary(ProfileApi api, String profileId) async {
     try {
       final saved = await _load(api);
-      if (!ref.mounted || !identical(_api, api) || saved?.id != profileId) {
+      if (!_isCurrent(api) || saved?.id != profileId) {
         return;
       }
       final current = state.asData?.value;
@@ -130,25 +157,28 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     String? username,
     ProfileDetails? details,
   }) async {
+    final api = _api;
+    _requireCurrent(api);
     try {
-      final response = await _api.edit(
+      final response = await api.edit(
         name,
         bio,
         username: username,
         details: details,
       );
-      if (ref.mounted) {
-        state = AsyncData(_updatedProfile(response.data));
-      }
+      _requireCurrent(api);
+      state = AsyncData(_updatedProfile(response.data));
     } catch (error) {
+      _requireCurrent(api);
       try {
-        final saved = await _load();
+        final saved = await _load(api);
+        _requireCurrent(api);
         if (saved != null &&
             saved.name == name &&
             saved.bio == bio &&
             (username == null || saved.username == username) &&
             (details == null || saved.details.matches(details))) {
-          if (ref.mounted) state = AsyncData(saved);
+          state = AsyncData(saved);
           return;
         }
       } catch (_) {
@@ -158,16 +188,26 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     }
   }
 
-  Future<bool> isUsernameAvailable(String username) =>
-      _api.isUsernameAvailable(username);
+  Future<bool> isUsernameAvailable(String username) async {
+    final api = _api;
+    _requireCurrent(api);
+    final available = await api.isUsernameAvailable(username);
+    _requireCurrent(api);
+    return available;
+  }
 
   Future<void> deleteAccount() async {
+    final api = _api;
+    _requireCurrent(api);
     try {
-      await _api.deleteMe();
+      await api.deleteMe();
     } catch (error) {
+      _requireCurrent(api);
       try {
-        if (await _load() == null) {
-          if (ref.mounted) state = const AsyncData(null);
+        final saved = await _load(api);
+        _requireCurrent(api);
+        if (saved == null) {
+          state = const AsyncData(null);
           return;
         }
       } catch (_) {
@@ -175,19 +215,27 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
       }
       rethrow;
     }
-    if (ref.mounted) state = const AsyncData(null);
+    _requireCurrent(api);
+    state = const AsyncData(null);
   }
 
   Future<void> uploadAvatar(List<int> image, String contentType) async {
+    final api = _api;
+    _requireCurrent(api);
     final before = state.asData?.value?.avatarUrl;
     try {
-      final response = await _api.uploadAvatar(image, contentType);
-      if (ref.mounted) state = AsyncData(_updatedProfile(response.data));
+      final response = await api.uploadAvatar(image, contentType);
+      _requireCurrent(api);
+      state = AsyncData(_updatedProfile(response.data));
     } catch (error) {
+      _requireCurrent(api);
       try {
-        final saved = await _load();
-        if (saved?.avatarUrl != before) {
-          if (ref.mounted) state = AsyncData(saved);
+        final saved = await _load(api);
+        _requireCurrent(api);
+        if (saved != null &&
+            saved.avatarUrl != null &&
+            saved.avatarUrl != before) {
+          state = AsyncData(saved);
           return;
         }
       } catch (_) {
@@ -201,50 +249,61 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     String code, {
     String proficiencyLevel = 'BEGINNER',
   }) async {
+    final api = _api;
+    _requireCurrent(api);
     try {
-      await _api.addLearning(code, proficiencyLevel: proficiencyLevel);
+      await api.addLearning(code, proficiencyLevel: proficiencyLevel);
     } catch (error) {
+      _requireCurrent(api);
       try {
-        final matrix = await _languageMatrix();
+        final matrix = await _languageMatrix(api);
         if (matrix.learningLanguages.any(
           (entry) =>
               entry.languageCode == code &&
               entry.proficiencyLevel == proficiencyLevel,
         )) {
-          await _refresh();
+          await _refresh(api);
           return;
         }
       } catch (_) {}
       rethrow;
     }
-    await _refresh();
+    await _refresh(api);
   }
 
   Future<void> removeLearning(String code) async {
+    final api = _api;
+    _requireCurrent(api);
     try {
-      await _api.removeLearning(code);
+      await api.removeLearning(code);
     } catch (error) {
+      _requireCurrent(api);
       try {
-        final matrix = await _languageMatrix();
+        final matrix = await _languageMatrix(api);
         if (!matrix.nativeLanguages.contains(code) &&
             !matrix.learningLanguages.any(
               (entry) => entry.languageCode == code,
             )) {
-          await _refresh();
+          await _refresh(api);
           return;
         }
       } catch (_) {}
       rethrow;
     }
-    await _refresh();
+    await _refresh(api);
   }
 
-  Future<LanguageMatrix> _languageMatrix() async => LanguageMatrix.fromJson(
-    (await _api.languages()).data as Map<String, dynamic>,
-  );
+  Future<LanguageMatrix> _languageMatrix(ProfileApi api) async {
+    _requireCurrent(api);
+    final response = await api.languages();
+    _requireCurrent(api);
+    return LanguageMatrix.fromJson(response.data as Map<String, dynamic>);
+  }
 
-  Future<void> _refresh() async {
-    final profile = await _load();
-    if (ref.mounted) state = AsyncData(profile);
+  Future<void> _refresh(ProfileApi api) async {
+    _requireCurrent(api);
+    final profile = await _load(api);
+    _requireCurrent(api);
+    state = AsyncData(profile);
   }
 }
