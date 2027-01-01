@@ -1294,6 +1294,206 @@ void main() {
     expect(thread.conversation, isNull);
   });
 
+  test('older-message access revocation clears private history and cursor', () async {
+    var olderStatus = 503;
+    var canRead = true;
+    var olderRequests = 0;
+    var inboxChanges = 0;
+    final client = MockClient((req) async {
+      switch (req.url.path) {
+        case '/api/v1/dm/conversations/chat':
+          return canRead ? _json(_conversation) : http.Response('', 403);
+        case '/api/v1/users/batch':
+          return _json([
+            {'id': 'peer', 'displayName': 'Hana'},
+          ]);
+        case '/api/v1/dm/conversations/chat/messages':
+          if (req.url.queryParameters['cursor'] == 'older') {
+            olderRequests++;
+            return http.Response('', olderStatus);
+          }
+          if (!canRead) return http.Response('', 403);
+          return _json({
+            'items': [_message('first', sender: 'me')],
+            'hasMore': true,
+            'nextCursor': 'older',
+            'sequence': 10,
+          });
+        default:
+          fail('Unexpected route ${req.url}');
+      }
+    });
+    addTearDown(client.close);
+    final thread = DmThread(
+      DmApi(_api(client)),
+      'chat',
+      onInboxChanged: () => inboxChanges++,
+    );
+    addTearDown(thread.dispose);
+
+    await thread.load();
+    thread.setReceiptSharing(true);
+    thread.receivePeerReceipt(
+      actor: 'peer',
+      messageId: 'first',
+      viewerId: 'me',
+    );
+    thread.showTyping(DateTime.now().add(const Duration(seconds: 10)));
+    expect(thread.peerSeenMessageId, 'first');
+    expect(thread.typing, isTrue);
+
+    // A transient gateway failure retains confirmed data and the retry cursor.
+    await thread.older();
+    expect(thread.messages.single.id, 'first');
+    expect(thread.nextCursor, 'older');
+    expect(thread.sequence, 10);
+    expect(inboxChanges, 0);
+
+    olderStatus = 403;
+    canRead = false;
+    await thread.older();
+    expect(thread.messages, isEmpty);
+    expect(thread.conversation, isNull);
+    expect(thread.peer, isNull);
+    expect(thread.peerSeenMessageId, isNull);
+    expect(thread.typing, isFalse);
+    expect(inboxChanges, 1);
+    expect(thread.nextCursor, isNull);
+    expect(thread.sequence, isNull);
+    expect(
+      thread.error,
+      isA<ApiFailure>().having((e) => e.status, 'status', 403),
+    );
+    await thread.older();
+    await thread.markRead('first');
+    expect(await thread.send(const DmDraft(text: 'Denied').freeze()), isFalse);
+    thread.showTyping(DateTime.now().add(const Duration(seconds: 10)));
+    expect(olderRequests, 2);
+    expect(thread.typing, isFalse);
+
+    // Explicit retry fetches authoritative history, not the revoked cache.
+    canRead = true;
+    await thread.sync();
+    expect(thread.messages.single.id, 'first');
+    expect(thread.sequence, 10);
+    expect(thread.peerSeenMessageId, isNull);
+    expect(thread.error, isNull);
+  });
+
+  test('late send acknowledgement cannot repopulate revoked history', () async {
+    final olderResponse = Completer<http.Response>();
+    final sendResponse = Completer<http.Response>();
+    final olderStarted = Completer<void>();
+    final sendStarted = Completer<void>();
+    final client = MockClient((req) async {
+      switch (req.url.path) {
+        case '/api/v1/dm/conversations/chat':
+          return _json(_conversation);
+        case '/api/v1/users/batch':
+          return _json([
+            {'id': 'peer', 'displayName': 'Hana'},
+          ]);
+        case '/api/v1/dm/conversations/chat/messages':
+          if (req.method == 'POST') {
+            sendStarted.complete();
+            return sendResponse.future;
+          }
+          if (req.url.queryParameters['cursor'] == 'older') {
+            olderStarted.complete();
+            return olderResponse.future;
+          }
+          return _json({
+            'items': [_message('first')],
+            'hasMore': true,
+            'nextCursor': 'older',
+            'sequence': 10,
+          });
+        default:
+          fail('Unexpected route ${req.url}');
+      }
+    });
+    addTearDown(client.close);
+    final thread = DmThread(DmApi(_api(client)), 'chat', onInboxChanged: () {});
+    addTearDown(thread.dispose);
+    await thread.load();
+
+    final older = thread.older();
+    await olderStarted.future;
+    final send = thread.send(const DmDraft(text: 'Hello').freeze());
+    await sendStarted.future;
+    olderResponse.complete(http.Response('', 403));
+    await older;
+    expect(thread.conversation, isNull);
+    sendResponse.complete(_json(_message('late', sender: 'me'), 201));
+    expect(await send, isTrue);
+    expect(thread.messages, isEmpty);
+    expect(thread.nextCursor, isNull);
+  });
+
+  test(
+    'invalid DM change cursor cannot modify messages or move the watermark',
+    () async {
+      var nextSequence = 9;
+      var hasMore = false;
+      final client = MockClient((req) async {
+        switch (req.url.path) {
+          case '/api/v1/dm/conversations/chat':
+            return _json(_conversation);
+          case '/api/v1/users/batch':
+            return _json([
+              {'id': 'peer', 'displayName': 'Hana'},
+            ]);
+          case '/api/v1/dm/conversations/chat/messages':
+            return _json({
+              'items': [_message('first')],
+              'hasMore': false,
+              'sequence': 10,
+            });
+          case '/api/v1/dm/conversations/chat/changes':
+            expect(req.url.queryParameters['afterSequence'], '10');
+            return _json({
+              'items': [
+                {'kind': 'DM_MESSAGE_HIDDEN', 'messageId': 'first'},
+              ],
+              'updates': [],
+              'nextSequence': nextSequence,
+              'hasMore': hasMore,
+              'resetRequired': false,
+            });
+          default:
+            fail('Unexpected route ${req.url}');
+        }
+      });
+      addTearDown(client.close);
+      final thread = DmThread(
+        DmApi(_api(client)),
+        'chat',
+        onInboxChanged: () {},
+      );
+      addTearDown(thread.dispose);
+
+      await thread.load();
+      await thread.sync();
+      expect(thread.error, isA<FormatException>());
+      expect(thread.sequence, 10);
+      expect(thread.messages.single.id, 'first');
+
+      nextSequence = 10;
+      hasMore = true;
+      await thread.sync();
+      expect(thread.error, isA<FormatException>());
+      expect(thread.sequence, 10);
+      expect(thread.messages.single.id, 'first');
+
+      nextSequence = 11;
+      hasMore = false;
+      await thread.sync();
+      expect(thread.error, isNull);
+      expect(thread.sequence, 11);
+      expect(thread.messages, isEmpty);
+    },
+  );
+
   test(
     'corrections and room invitations use distinct verified service contracts',
     () async {

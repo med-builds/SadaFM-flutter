@@ -171,7 +171,34 @@ class DmThread extends ChangeNotifier {
   }
 
   bool get _invalid => _disposed;
+
+  // An access denial on any conversation read invalidates the entire private
+  // view, including pagination and transient presence. A temporary outage
+  // should instead preserve the last confirmed history for recovery.
+  void _handleReadFailure(Object failure) {
+    if (_invalid) return;
+    error = failure;
+    if (failure is! ApiFailure ||
+        !const {401, 403, 404}.contains(failure.status)) {
+      return;
+    }
+    final hadAccess = conversation != null;
+    messages = [];
+    conversation = null;
+    peer = null;
+    nextCursor = null;
+    sequence = null;
+    _peerReceipt = null;
+    _readAcknowledged = null;
+    _lastTyping = null;
+    _typingTimer?.cancel();
+    typing = false;
+    if (hadAccess) onInboxChanged();
+  }
+
   void _merge(Iterable<DmMessage> updates, [Set<String> hidden = const {}]) {
+    // A late mutation response must not repopulate an inaccessible thread.
+    if (conversation == null) return;
     final byId = {for (final message in messages) message.id: message};
     for (final message in updates) {
       if (message.conversationId == id) byId[message.id] = message;
@@ -210,15 +237,7 @@ class DmThread extends ChangeNotifier {
       sequence = page.sequence;
       _readAcknowledged = summary.lastReadMessageId;
     } catch (e) {
-      if (!_invalid) {
-        error = e;
-        if (e is ApiFailure && [401, 403, 404].contains(e.status)) {
-          messages = [];
-          _peerReceipt = null;
-          conversation = null;
-          peer = null;
-        }
-      }
+      _handleReadFailure(e);
     } finally {
       if (!_invalid) {
         loading = false;
@@ -250,7 +269,7 @@ class DmThread extends ChangeNotifier {
       nextCursor = page.nextCursor;
       error = null;
     } catch (e) {
-      if (!_invalid) error = e;
+      _handleReadFailure(e);
     } finally {
       if (!_invalid) {
         loadingOlder = false;
@@ -299,12 +318,13 @@ class DmThread extends ChangeNotifier {
           await load();
           return;
         }
+        if (changes.sequence < after ||
+            (changes.hasMore && changes.sequence == after)) {
+          throw const FormatException('Invalid DM change cursor');
+        }
         _merge(changes.updates, changes.hiddenIds);
         sequence = changes.sequence;
         if (!changes.hasMore) break;
-        if (changes.sequence <= after) {
-          throw const FormatException('Invalid DM change cursor');
-        }
         after = changes.sequence;
       }
       final summary = await api.conversation(id);
@@ -313,16 +333,7 @@ class DmThread extends ChangeNotifier {
       if (!summary.active) _peerReceipt = null;
       error = null;
     } catch (e) {
-      if (!_invalid) {
-        error = e;
-        // Revoked access must remove previously displayed private content.
-        if (e is ApiFailure && [401, 403, 404].contains(e.status)) {
-          messages = [];
-          _peerReceipt = null;
-          conversation = null;
-          peer = null;
-        }
-      }
+      _handleReadFailure(e);
     } finally {
       if (!_invalid) {
         _syncing = false;
@@ -339,7 +350,7 @@ class DmThread extends ChangeNotifier {
     Future<void> Function() action, {
     bool inbox = true,
   }) async {
-    if (_invalid || busy || loading) return false;
+    if (_invalid || busy || loading || conversation == null) return false;
     busy = true;
     error = null;
     _notify();
@@ -410,6 +421,7 @@ class DmThread extends ChangeNotifier {
     bool shareIfEligible = false,
   }) async {
     if (_invalid ||
+        conversation == null ||
         _readInFlight != null ||
         _readAcknowledged == messageId ||
         conversation?.unreadCount == 0) {
@@ -429,7 +441,7 @@ class DmThread extends ChangeNotifier {
             newest?.senderId == conversation?.peerId &&
             newest?.deleted == false,
       );
-      if (!_invalid) {
+      if (!_invalid && conversation != null) {
         _readAcknowledged = messageId;
         onInboxChanged();
       }
@@ -453,7 +465,12 @@ class DmThread extends ChangeNotifier {
 
   void showTyping(DateTime? expires) {
     final remaining = expires?.difference(DateTime.now());
-    if (_invalid || remaining == null || remaining.isNegative) return;
+    if (_invalid ||
+        conversation?.active != true ||
+        remaining == null ||
+        remaining.isNegative) {
+      return;
+    }
     _typingTimer?.cancel();
     typing = true;
     _notify();
