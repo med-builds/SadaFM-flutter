@@ -67,3 +67,7 @@ endpoints returned HTTP 200; both protected direct and gateway endpoints
 returned HTTP 401 without a token. No authenticated production write or
 physical-device login was performed. Do not advertise a release as end-to-end
 verified until the native registration and real account flow pass.
+
+### Room invitation eligibility
+
+Verified against live service `d4b33a1` and user service `273203c`. The invite picker checks the search results in one authenticated `POST /voice-rooms/{roomId}/invite-candidates` request, excludes self, and only offers backend-approved recipients. Previously claimed and privacy-restricted recipients are not offered on fresh search. A typed duplicate response confirms an existing room invite; a typed privacy or ban refusal disables the affected row without exposing the recipient's settings. Other failures remain retryable and never imply delivery. The send operation still revalidates on the server; local tests are not staging evidence.

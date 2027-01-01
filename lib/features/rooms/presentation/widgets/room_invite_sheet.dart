@@ -2,6 +2,7 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_session_s
 
 import 'dart:async';
 
+import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,15 +13,41 @@ import 'package:sadafm_mobile/features/auth/presentation/providers/session_provi
 import 'package:sadafm_mobile/features/people/models/member_page.dart';
 import 'package:sadafm_mobile/features/people/presentation/providers/member_directory.dart';
 import 'package:sadafm_mobile/l10n/language_labels.dart';
+import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
+
+final _inviteCandidatesProvider = FutureProvider.autoDispose
+    .family<
+      ({List<MemberSummary> people, Set<String> eligible}),
+      ({String roomId, String myId, MemberQuery query})
+    >((ref, input) async {
+      final api = RoomApi(ref.watch(roomClientProvider));
+      final page = await ref.watch(memberPageProvider(input.query).future);
+      if (!ref.mounted) {
+        return (people: <MemberSummary>[], eligible: <String>{});
+      }
+      final people = page.members
+          .where((person) => person.id != input.myId)
+          .toList();
+      final eligible = await api.inviteCandidates(
+        input.roomId,
+        people.map((person) => person.id).toSet(),
+      );
+      return (people: people, eligible: eligible);
+    }, retry: (_, _) => null);
+
+const _inviteProblemPrefix = 'urn:SadaFM:live-communication:problem:';
 
 class RoomInviteSheet extends ConsumerStatefulWidget {
   const RoomInviteSheet({
     required this.myId,
+    required this.roomId,
+    this.canInvite = true,
     required this.onInvite,
     super.key,
   });
 
-  final String myId;
+  final String myId, roomId;
+  final bool canInvite;
   final Future<void> Function(String memberId) onInvite;
 
   @override
@@ -35,6 +62,7 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
   Object? _inviteError;
   MemberSummary? _failedPerson;
   final _sentIds = <String>{};
+  final _unavailableIds = <String>{};
 
   @override
   void dispose() {
@@ -58,12 +86,18 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
   }
 
   Future<void> _invite(MemberSummary person) async {
-    if (_sendingId != null || _sentIds.contains(person.id)) return;
+    if (!widget.canInvite ||
+        _sendingId != null ||
+        _sentIds.contains(person.id) ||
+        _unavailableIds.contains(person.id)) {
+      return;
+    }
     setState(() {
       _sendingId = person.id;
       _inviteError = null;
       _failedPerson = person;
     });
+    final requestedQuery = _query;
     try {
       await widget.onInvite(person.id);
       if (!mounted) return;
@@ -75,7 +109,31 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(context.l.roomInviteSent)));
     } catch (error) {
-      if (mounted) setState(() => _inviteError = error);
+      if (!mounted) return;
+      if (error is ApiFailure &&
+          error.status == 429 &&
+          error.problemType ==
+              '${_inviteProblemPrefix}room-invitation-already-sent') {
+        setState(() {
+          _sentIds.add(person.id);
+          _failedPerson = null;
+        });
+      } else if (error is ApiFailure &&
+          error.status == 403 &&
+          (error.problemType ==
+                  '${_inviteProblemPrefix}room-invitation-unavailable' ||
+              error.problemType == '${_inviteProblemPrefix}kicked-from-room')) {
+        setState(() {
+          _unavailableIds.add(person.id);
+          _failedPerson = null;
+        });
+      } else if (_query == requestedQuery &&
+          _search.text.trim() == requestedQuery) {
+        setState(() {
+          _inviteError = error;
+          _failedPerson = person;
+        });
+      }
     } finally {
       if (mounted) setState(() => _sendingId = null);
     }
@@ -98,25 +156,36 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
         text: context.l.roomInviteSearchPrompt,
       );
     }
-    final query = _memberQuery;
+    final input = (
+      roomId: widget.roomId,
+      myId: widget.myId,
+      query: _memberQuery,
+    );
     return ref
-        .watch(memberPageProvider(query))
+        .watch(_inviteCandidatesProvider(input))
         .when(
+          skipLoadingOnRefresh: false,
+          skipError: false,
           loading: () => const Center(
             child: SadaLoadingIndicator(showLabel: true, expressive: true),
           ),
-          error: (error, _) => RequestFeedback(
-            error,
-            () => ref.invalidate(memberPageProvider(query)),
-          ),
+          error: (error, _) => RequestFeedback(error, () {
+            ref.invalidate(memberPageProvider(input.query));
+            ref.invalidate(_inviteCandidatesProvider(input));
+          }),
           data: (page) {
-            final people = page.members
-                .where((person) => person.id != widget.myId)
+            final people = page.people
+                .where(
+                  (person) =>
+                      page.eligible.contains(person.id) ||
+                      _sentIds.contains(person.id) ||
+                      _unavailableIds.contains(person.id),
+                )
                 .toList();
             if (people.isEmpty) {
               return EmptyContent(
                 icon: Icons.person_search_outlined,
-                text: context.l.noPeople,
+                text: context.l.roomInviteNoCandidates,
               );
             }
             final imageOrigin = Uri.parse(
@@ -140,6 +209,7 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
   ) {
     final sent = _sentIds.contains(person.id);
     final busy = _sendingId == person.id;
+    final unavailable = _unavailableIds.contains(person.id);
     final Widget action = sent
         ? Semantics(
             label: context.l.roomInviteSent,
@@ -150,8 +220,16 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
               color: SadaAccent.positive.colors(context.colors).ink,
             ),
           )
+        : unavailable
+        ? SadaStatusCue(
+            icon: Icons.block_outlined,
+            label: context.l.roomInviteUnavailableShort,
+            color: context.colors.onSurfaceVariant,
+          )
         : FilledButton.tonal(
-            onPressed: _sendingId == null ? () => _invite(person) : null,
+            onPressed: widget.canInvite && _sendingId == null
+                ? () => _invite(person)
+                : null,
             child: busy
                 ? const SizedBox.square(
                     dimension: 24,
@@ -281,7 +359,9 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
             if (_query.isEmpty && _search.text.trim().isNotEmpty)
               const LinearProgressIndicator()
             else ...[
-              if (_inviteError != null && _failedPerson != null)
+              if (widget.canInvite &&
+                  _inviteError != null &&
+                  _failedPerson != null)
                 RequestFeedback(_inviteError!, () => _invite(_failedPerson!)),
               _searchResults(context),
             ],

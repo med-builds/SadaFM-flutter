@@ -65,6 +65,7 @@ Source: user-provided HTTP and realtime route map (10 December 2026). Paths norm
 | DELETE | `/api/v1/voice-rooms/{roomId}` | Host closes; 204 before asynchronous cleanup |
 | POST | `/api/v1/voice-rooms/{roomId}/transfer-host` | Host transfers to an active participant with `{"toUserId":"<participantId>"}`; 204 |
 | POST | `/api/v1/voice-rooms/{roomId}/keepalive` | Host resets solo idle countdown |
+| POST | `/api/v1/voice-rooms/{roomId}/invite-candidates` | Batch checks current room invitation eligibility (up to 100 candidate IDs) |
 | POST | `/api/v1/voice-rooms/{roomId}/invites` | Participant sends durable invite; no self or banned target |
 | GET | `/api/v1/voice-rooms/presence/{userId}` | Visibility-filtered presence |
 | POST | `/api/v1/voice-rooms/presence/batch` | Up to 500 users |

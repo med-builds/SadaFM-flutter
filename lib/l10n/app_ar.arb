@@ -50,6 +50,8 @@
   "roomInviteSearchPrompt": "ابحث بالاسم أو اسم المستخدم لإرسال دعوة.",
   "sendRoomInvite": "أرسل دعوة",
   "roomInviteSent": "تم إرسال طلب دعوة الغرفة.",
+  "roomInviteNoCandidates": "لا يوجد أشخاص متاحون للدعوة",
+  "roomInviteUnavailableShort": "يتعذّر إرسال الدعوة",
   "roomInviteSubmittedShort": "تمت الدعوة",
   "micOn": "الميكروفون يعمل",
   "micOff": "الميكروفون مغلق",

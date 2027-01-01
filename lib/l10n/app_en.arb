@@ -50,6 +50,8 @@
   "roomInviteSearchPrompt": "Search by name or username to send an invite.",
   "sendRoomInvite": "Send invite",
   "roomInviteSent": "Room invitation submitted.",
+  "roomInviteNoCandidates": "No one available to invite",
+  "roomInviteUnavailableShort": "Can't invite",
   "roomInviteSubmittedShort": "Invited",
   "micOn": "Mic on",
   "micOff": "Muted",

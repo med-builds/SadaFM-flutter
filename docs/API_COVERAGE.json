@@ -398,6 +398,15 @@
     "service": "live",
     "feature": "discovery",
     "method": "POST",
+    "path": "/api/v1/voice-rooms/{roomId}/invite-candidates",
+    "requirement": "Authenticated batch eligibility; excludes self, banned, privacy-restricted and claimed recipients",
+    "status": "client wired; staging unverified",
+    "evidence": "lib/features/rooms/data/room_api.dart; lib/features/rooms/presentation/widgets/room_invite_sheet.dart; test/room_invite_test.dart"
+  },
+  {
+    "service": "live",
+    "feature": "discovery",
+    "method": "POST",
     "path": "/api/v1/voice-rooms/{roomId}/invites",
     "requirement": "Participant sends durable invite; no self or banned target",
     "status": "client wired; staging unverified",

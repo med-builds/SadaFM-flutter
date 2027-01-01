@@ -247,6 +247,24 @@ class RoomApi {
     },
   );
 
+  Future<Set<String>> inviteCandidates(
+    String id,
+    Set<String> recipientIds,
+  ) async {
+    if (recipientIds.isEmpty) return const {};
+    final response = await http.request(
+      'POST',
+      _room(id, ['invite-candidates']),
+      body: {'recipientIds': recipientIds.toList()},
+    );
+    final rows = response.data;
+    if (rows is! List ||
+        rows.any((row) => row is! String || !recipientIds.contains(row))) {
+      throw const FormatException('Invalid room invite candidates');
+    }
+    return rows.cast<String>().toSet();
+  }
+
   Future<ApiResponse> inviteToRoom(String id, String targetUserId) =>
       http.request(
         'POST',

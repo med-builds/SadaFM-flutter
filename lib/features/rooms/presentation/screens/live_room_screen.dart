@@ -598,22 +598,40 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     BuildContext context,
     LiveVoice voice,
     String myId,
-  ) => showRoomSessionSheet<void>(
-    context: context,
-    voice: voice,
-    isScrollControlled: true,
-    adaptiveSheet: true,
-    showDragHandle: true,
-    builder: (_) => RoomInviteSheet(
-      myId: myId,
-      onInvite: (memberId) async {
-        final invited = await voice.perform(
-          (roomId) => voice.api.inviteToRoom(roomId, memberId),
-        );
-        if (!invited) throw voice.error ?? StateError('Room invitation failed');
-      },
-    ),
-  );
+  ) async {
+    final roomId = voice.roomId;
+    if (roomId == null) return;
+    await showRoomSessionSheet<void>(
+      context: context,
+      voice: voice,
+      isScrollControlled: true,
+      adaptiveSheet: true,
+      showDragHandle: true,
+      builder: (_) => ListenableBuilder(
+        listenable: voice,
+        builder: (_, _) => RoomInviteSheet(
+          myId: myId,
+          roomId: roomId,
+          canInvite:
+              voice.roomId == roomId &&
+              voice.connected &&
+              voice.fresh &&
+              !voice.busy,
+          onInvite: (memberId) async {
+            if (voice.roomId != roomId ||
+                !voice.connected ||
+                !voice.fresh ||
+                voice.busy) {
+              throw StateError('Room invitation unavailable');
+            }
+            // Sending a notification does not change the joined snapshot.
+            // Keep microphone and other room controls independent.
+            await voice.api.inviteToRoom(roomId, memberId);
+          },
+        ),
+      ),
+    );
+  }
 
   Future<void> _showRaisedHands(BuildContext context, LiveVoice voice) =>
       showRoomSessionSheet<void>(
