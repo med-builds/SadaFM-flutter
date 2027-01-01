@@ -55,14 +55,17 @@ final memberRelationshipProvider = FutureProvider.autoDispose
     }, retry: (_, _) => null);
 
 final memberRelationshipActionsProvider = Provider((ref) {
-  return MemberRelationshipActions(
-    ConnectionsApi(ref.watch(userClientProvider)),
-    (id) {
-      if (!ref.mounted) return;
-      ref.read(memberRelationshipChangesProvider.notifier).forget(id);
-      ref.invalidate(memberRelationshipProvider(id));
-    },
-  );
+  final client = ref.watch(userClientProvider);
+  return MemberRelationshipActions(ConnectionsApi(client), (id) {
+    if (!ref.mounted) return;
+    try {
+      if (!identical(ref.read(userClientProvider), client)) return;
+    } catch (_) {
+      return;
+    }
+    ref.read(memberRelationshipChangesProvider.notifier).forget(id);
+    ref.invalidate(memberRelationshipProvider(id));
+  });
 });
 
 class MemberRelationshipActions {

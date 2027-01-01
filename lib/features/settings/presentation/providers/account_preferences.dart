@@ -161,41 +161,90 @@ final preferredActivityTopicsProvider = Provider.autoDispose<List<String>>((
       : const [];
 });
 
-final _receiptWritesProvider = NotifierProvider<_ReceiptWrites, int>(
-  _ReceiptWrites.new,
-);
+final _receiptWritesProvider =
+    NotifierProvider<_ReceiptWrites, Map<ApiClient, int>>(_ReceiptWrites.new);
 
 // Keep the saved appearance/language visible while a privacy write is pending.
-class _ReceiptWrites extends Notifier<int> {
+class _ReceiptWrites extends Notifier<Map<ApiClient, int>> {
   @override
-  int build() => 0;
+  Map<ApiClient, int> build() => const {};
 
-  void start() => state++;
-  void finish() {
-    if (ref.mounted) state--;
+  void start(ApiClient client) =>
+      state = {...state, client: (state[client] ?? 0) + 1};
+
+  void finish(ApiClient client) {
+    if (!ref.mounted) return;
+    final remaining = (state[client] ?? 1) - 1;
+    final writes = {...state};
+    if (remaining > 0) {
+      writes[client] = remaining;
+    } else {
+      writes.remove(client);
+    }
+    state = writes;
   }
 }
 
 final readReceiptSharingProvider = Provider.autoDispose<bool>((ref) {
-  final writing = ref.watch(_receiptWritesProvider) > 0;
   final value = ref.watch(accountPreferencesProvider);
-  return !writing &&
-      !value.isLoading &&
-      value.asData?.value.showReadReceipts == true;
+  if (value.isLoading || value.asData?.value.showReadReceipts != true) {
+    return false;
+  }
+  final client = ref.watch(userClientProvider);
+  return (ref.watch(_receiptWritesProvider)[client] ?? 0) == 0;
 });
 
 class AccountPreferenceController extends AsyncNotifier<AccountPreferences> {
-  late PreferencesApi api;
+  PreferencesApi? _api;
+  PreferencesApi get api => _api!;
   Completer<void>? _write;
   int _roomLanguageRevision = 0;
+  int _writeRevision = 0;
   @override
   Future<AccountPreferences> build() async {
-    api = PreferencesApi(ref.watch(userClientProvider));
-    final result = await api.preferences();
-    return AccountPreferences.fromJson(
-      result.data as Map<String, dynamic>,
-      result.etag,
-    );
+    final client = ref.watch(userClientProvider);
+    if (!identical(_api?.http, client)) {
+      _api = PreferencesApi(client);
+      _write = null;
+      _roomLanguageRevision++;
+    }
+    final target = api;
+    // A resume/refresh read must not overtake an ongoing settings write.
+    while (true) {
+      var pending = _write;
+      while (pending != null) {
+        await pending.future;
+        _requireCurrent(target);
+        pending = _write;
+      }
+      _requireCurrent(target);
+      final revision = _writeRevision;
+      try {
+        final result = await target.preferences();
+        _requireCurrent(target);
+        if (revision != _writeRevision) continue;
+        return AccountPreferences.fromJson(
+          result.data as Map<String, dynamic>,
+          result.etag,
+        );
+      } catch (_) {
+        _requireCurrent(target);
+        if (revision == _writeRevision) rethrow;
+      }
+    }
+  }
+
+  bool _isCurrent(PreferencesApi target) {
+    if (!ref.mounted || !identical(_api, target)) return false;
+    try {
+      return identical(ref.read(userClientProvider), target.http);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _requireCurrent(PreferencesApi target) {
+    if (!_isCurrent(target)) throw StateError('Account changed');
   }
 
   Future<void> savePreferences({
@@ -239,13 +288,12 @@ class AccountPreferenceController extends AsyncNotifier<AccountPreferences> {
     var pending = _write;
     while (pending != null) {
       await pending.future;
-      if (!ref.mounted ||
-          !identical(api.http, target.http) ||
-          revision != _roomLanguageRevision) {
+      if (!_isCurrent(target) || revision != _roomLanguageRevision) {
         return;
       }
       pending = _write;
     }
+    if (!_isCurrent(target)) return;
     final saved = state.asData?.value.roomLanguages;
     if (saved == null ||
         (language == null
@@ -292,36 +340,39 @@ class AccountPreferenceController extends AsyncNotifier<AccountPreferences> {
     final receiptWrites = receiptWrite
         ? ref.read(_receiptWritesProvider.notifier)
         : null;
-    receiptWrites?.start();
+    _requireCurrent(target);
+    receiptWrites?.start(target.http);
     try {
       var pending = _write;
       while (pending != null) {
         await pending.future;
-        if (!ref.mounted || !identical(api.http, target.http)) return;
+        _requireCurrent(target);
         pending = _write;
       }
+      _requireCurrent(target);
       final write = _write = Completer<void>();
+      _writeRevision++;
       try {
         final result = await request(target);
-        if (ref.mounted && identical(api.http, target.http)) {
-          state = AsyncData(
-            AccountPreferences.fromJson(
-              result.data as Map<String, dynamic>,
-              result.etag,
-            ),
-          );
-        }
+        _requireCurrent(target);
+        state = AsyncData(
+          AccountPreferences.fromJson(
+            result.data as Map<String, dynamic>,
+            result.etag,
+          ),
+        );
       } catch (_) {
-        if (reloadOnError && ref.mounted && identical(api.http, target.http)) {
+        if (!_isCurrent(target)) throw StateError('Account changed');
+        if (reloadOnError) {
           ref.invalidateSelf();
         }
         rethrow;
       } finally {
-        _write = null;
+        if (identical(_write, write)) _write = null;
         write.complete();
       }
     } finally {
-      receiptWrites?.finish();
+      receiptWrites?.finish(target.http);
     }
   }
 }

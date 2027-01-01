@@ -28,7 +28,7 @@ class LiveAlertsScreen extends ConsumerStatefulWidget {
 
 class _AlertsState extends ConsumerState<LiveAlertsScreen>
     with RestorationMixin {
-  final List<InboxCursor?> _cursors = [null];
+  int _pageLimit = 1;
   final RestorableString _filter = RestorableString('all');
   bool _busy = false, _openingChat = false;
   String? _openingRoom;
@@ -66,50 +66,62 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
     super.dispose();
   }
 
+  bool _isCurrent(ApiClient client) {
+    if (!mounted) return false;
+    try {
+      return identical(ref.read(userClientProvider), client);
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _change(
     Future<void> Function(LiveInboxActions) operation, {
     bool cleared = false,
   }) async {
     if (_busy) return;
+    final client = ref.read(userClientProvider);
     setState(() {
       _busy = true;
       _revealedAlert = null;
     });
     try {
       await operation(ref.read(liveInboxActionsProvider));
-      if (cleared && mounted) {
-        setState(() => _cursors.removeRange(1, _cursors.length));
+      if (cleared && _isCurrent(client)) {
+        setState(() => _pageLimit = 1);
       }
     } catch (error) {
-      if (mounted) {
+      if (mounted && _isCurrent(client)) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
       }
     } finally {
-      if (mounted) {
+      if (_isCurrent(client)) {
         ref.invalidate(inboxPageProvider);
         ref.invalidate(unreadCountProvider);
-        setState(() => _busy = false);
       }
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _remove(InboxItem item) async {
     if (_busy) return;
+    final client = ref.read(userClientProvider);
     final approved = await confirmAction(
       context,
       context.l.removeAlertConfirm,
       action: context.l.remove,
       isDestructive: true,
     );
-    if (!approved || !mounted) return;
+    if (!approved || !_isCurrent(client)) return;
     await _change((actions) => actions.remove(item.id));
   }
 
   Future<void> _clearHistory() async {
     if (_busy) return;
     final filter = _selectedFilter;
+    final client = ref.read(userClientProvider);
     final approved = await confirmAction(
       context,
       filter == NotificationFilter.all
@@ -119,21 +131,19 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
       action: context.l.remove,
       isDestructive: true,
     );
-    if (!approved || !mounted) return;
+    if (!approved || !_isCurrent(client)) return;
     await _change((actions) => actions.clearAll(filter), cleared: true);
   }
 
   void _retry() {
-    for (final cursor in _cursors) {
-      ref.invalidate(inboxPageProvider(cursor));
-    }
+    ref.invalidate(inboxPageProvider);
     ref.invalidate(unreadCountProvider);
   }
 
   Future<void> _refresh() async {
     if (_busy) return;
-    if (_cursors.length > 1) {
-      setState(() => _cursors.removeRange(1, _cursors.length));
+    if (_pageLimit > 1) {
+      setState(() => _pageLimit = 1);
     }
     try {
       await Future.wait<void>([
@@ -145,10 +155,7 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
     }
   }
 
-  void _loadMore(InboxCursor cursor) {
-    if (_cursors.contains(cursor)) return;
-    setState(() => _cursors.add(cursor));
-  }
+  void _loadMore() => setState(() => _pageLimit++);
 
   AlertRoomStatus _roomStatus(InboxItem item, LiveVoice voice) {
     final id = item.referenceId?.trim();
@@ -324,17 +331,18 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
         (following && !known.followsMe)) {
       return;
     }
+    final client = ref.read(userClientProvider);
     setState(() => _relationshipBusy.add(id));
     try {
       await ref
           .read(memberRelationshipActionsProvider)
           .setFollowing(id, following);
-      if (mounted) {
+      if (_isCurrent(client)) {
         ref.invalidate(publicMemberProvider(id));
         ref.invalidate(memberPageProvider);
       }
     } catch (error) {
-      if (mounted) {
+      if (mounted && _isCurrent(client)) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
@@ -347,22 +355,24 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
   Future<void> _toggleLiveAlerts(InboxItem item, bool previous) async {
     final id = item.actorId;
     if (id == null || _relationshipBusy.contains(id)) return;
+    final client = ref.read(userClientProvider);
     final actions = ref.read(memberRelationshipActionsProvider);
     setState(() => _relationshipBusy.add(id));
     try {
-      if (await actions.liveNotificationsMuted(id) != previous) return;
+      if (await actions.liveNotificationsMuted(id) != previous ||
+          !_isCurrent(client)) {
+        return;
+      }
       await actions.setLiveNotificationsMuted(id, muted: !previous);
     } catch (error) {
-      if (mounted) {
+      if (mounted && _isCurrent(client)) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
       }
     } finally {
-      if (mounted) {
-        ref.invalidate(alertLiveMuteProvider(id));
-        setState(() => _relationshipBusy.remove(id));
-      }
+      if (_isCurrent(client)) ref.invalidate(alertLiveMuteProvider(id));
+      if (mounted) setState(() => _relationshipBusy.remove(id));
     }
   }
 
@@ -387,29 +397,54 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
 
   @override
   Widget build(BuildContext context) {
-    final pageStates = [
-      for (final cursor in _cursors) ref.watch(inboxPageProvider(cursor)),
-    ];
+    final client = ref.watch(userClientProvider);
     final items = <InboxItem>[];
     final seen = <String>{};
-    for (final state in pageStates) {
-      for (final item in state.value?.items ?? const <InboxItem>[]) {
+    final first = ref.watch(inboxPageProvider(null));
+    final stream = ref.watch(inboxEventsProvider);
+    final streamError = stream.hasError ? stream.error : null;
+    bool denied(Object? error) =>
+        error is ApiFailure && (error.status == 401 || error.status == 403);
+
+    Object? error = first.hasError ? first.error : null;
+    Object? moreError;
+    Object? accessError = denied(streamError) ? streamError : null;
+    var isLoadingMore = false;
+    InboxCursor? nextCursor;
+    final visited = <InboxCursor?>{};
+
+    // Follow the current cursor chain only. A new first page can change the
+    // boundary of every subsequent page; old pages must not create gaps.
+    for (var index = 0; index < _pageLimit; index++) {
+      final cursor = nextCursor;
+      if (!visited.add(cursor)) break;
+      final state = index == 0 ? first : ref.watch(inboxPageProvider(cursor));
+      if (denied(state.error)) accessError = state.error;
+      if (index > 0) {
+        if (state.hasError) moreError = state.error;
+        isLoadingMore = isLoadingMore || state.isLoading;
+      }
+      final page = state.value;
+      if (page == null ||
+          state.isReloading ||
+          (page.client != null && !identical(page.client, client))) {
+        nextCursor = null;
+        break;
+      }
+      for (final item in page.items) {
         if (seen.add(item.id)) items.add(item);
       }
+      nextCursor = page.next;
+      if (nextCursor == null || accessError != null) break;
     }
-
-    Object? moreError;
-    var isLoadingMore = false;
-
-    for (final state in pageStates.skip(1)) {
-      if (state.hasError) moreError = state.error;
-      isLoadingMore = isLoadingMore || state.isLoading;
+    if (accessError != null) {
+      items.clear();
+      error = accessError;
+      moreError = null;
+      nextCursor = null;
     }
-    final candidate = pageStates.last.value?.next;
-    final nextCursor = _cursors.contains(candidate) ? null : candidate;
-    final loadMoreCursor = nextCursor;
+    final loadMoreCursor = visited.contains(nextCursor) ? null : nextCursor;
 
-    final stream = ref.watch(inboxEventsProvider);
     if (items.any(isRoomAlert)) ref.watch(liveDirectoryProvider(null));
     final voice = ref.watch(liveVoiceProvider);
     final imageOrigin = Uri.parse(ref.watch(configurationProvider).userOrigin);
@@ -422,14 +457,16 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
         items: items,
         imageOrigin: imageOrigin,
         filter: _selectedFilter,
-        unreadCount: ref.watch(unreadCountProvider).asData?.value,
+        unreadCount: accessError == null
+            ? ref.watch(unreadCountProvider).asData?.value
+            : null,
         busy: _busy,
-        isLoading: pageStates.first.isLoading,
+        isLoading: first.isLoading,
         isLoadingMore: isLoadingMore,
-        error: pageStates.first.hasError ? pageStates.first.error : null,
-        streamError: stream.hasError ? stream.error : null,
+        error: error,
+        streamError: accessError == streamError ? null : streamError,
         moreError: moreError,
-        nextCursor: nextCursor,
+        nextCursor: loadMoreCursor,
         onSetFilter: _setFilter,
         actionFor: (item) => _action(item, voice),
         roomStatusFor: (item) => _roomStatus(item, voice),
@@ -470,11 +507,14 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
         },
         onClearHistory: () => unawaited(_clearHistory()),
         onOpenSettings: () => context.push('/settings/notifications'),
-        onRetry: _retry,
+        onRetry: () {
+          _retry();
+          if (denied(streamError)) ref.invalidate(inboxEventsProvider);
+        },
         onRefresh: _refresh,
         onRetryStream: () => ref.invalidate(inboxEventsProvider),
         onLoadMore: () {
-          if (loadMoreCursor != null) _loadMore(loadMoreCursor);
+          if (loadMoreCursor != null) _loadMore();
         },
         onEmptyAction: _openEmptyAction,
       ),

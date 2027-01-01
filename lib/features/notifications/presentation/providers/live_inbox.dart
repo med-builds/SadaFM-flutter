@@ -42,10 +42,11 @@ class InboxItem {
 typedef InboxCursor = ({String time, String id});
 
 class InboxPage {
-  const InboxPage(this.items, this.next);
+  const InboxPage(this.items, this.next, {this.client});
 
   final List<InboxItem> items;
   final InboxCursor? next;
+  final ApiClient? client;
 }
 
 final inboxPageProvider = FutureProvider.autoDispose
@@ -67,12 +68,20 @@ final inboxPageProvider = FutureProvider.autoDispose
               id: result['nextAfterId'] as String,
             )
           : null;
-      return InboxPage(items, next);
+      if (next != null &&
+          (next == cursor ||
+              next.id.trim().isEmpty ||
+              DateTime.tryParse(next.time) == null ||
+              items.isEmpty)) {
+        throw const FormatException('Invalid notification page cursor');
+      }
+      return InboxPage(items, next, client: api.http);
     }, retry: (_, _) => null);
 
 /// Bounded, read-only view of follower notices already represented in Alerts.
 final unreadFollowerIdsProvider = Provider.autoDispose<Set<String>>((ref) {
-  final page = ref.watch(inboxPageProvider(null)).asData?.value;
+  final state = ref.watch(inboxPageProvider(null));
+  final page = state.isLoading || state.hasError ? null : state.asData?.value;
   return {
     for (final item in page?.items ?? const <InboxItem>[])
       if (!item.read && item.type == 'NEW_FOLLOWER')
@@ -83,7 +92,11 @@ final unreadFollowerIdsProvider = Provider.autoDispose<Set<String>>((ref) {
 final unreadCountProvider = FutureProvider.autoDispose<int>((ref) async {
   final result = await NotificationsApi(ref.watch(userClientProvider))
       .unreadCount();
-  return (result.data as Map<String, dynamic>)['count'] as int;
+  final count = (result.data as Map<String, dynamic>)['count'];
+  if (count is! int || count < 0) {
+    throw const FormatException('Invalid unread notification count');
+  }
+  return count;
 }, retry: (_, _) => null);
 
 final liveInboxActionsProvider = Provider((ref) {
