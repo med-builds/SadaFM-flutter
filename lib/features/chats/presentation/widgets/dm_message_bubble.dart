@@ -1,13 +1,17 @@
 import 'package:sadafm_mobile/features/chats/presentation/widgets/chat_room_share_card.dart';
 
 import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart' show Bidi, DateFormat;
+import 'package:intl/intl.dart' show Bidi;
 import 'package:sadafm_mobile/features/chats/presentation/widgets/chat_bubble_frame.dart';
 import 'package:sadafm_mobile/design_system/language_correction_card.dart';
+import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:sadafm_mobile/design_system/message_actions.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/reaction_feedback.dart';
@@ -44,6 +48,8 @@ class DmMessageBubble extends StatefulWidget {
     this.seen = false,
     this.invitationScope,
     this.onPrioritizeInvitation,
+    this.replyBlockedReason,
+    this.correctBlockedReason,
     super.key,
   });
   final DmMessage message;
@@ -55,6 +61,11 @@ class DmMessageBubble extends StatefulWidget {
   final ValueChanged<String>? onReaction;
   final String? selectedReaction;
   final bool highlighted, connectedBefore, connectedAfter, seen;
+
+  /// Why Reply/Correct are currently unavailable (draft in progress etc.).
+  /// The actions stay visible, disabled, with this reason instead of
+  /// silently disappearing or doing nothing.
+  final String? replyBlockedReason, correctBlockedReason;
 
   @override
   State<DmMessageBubble> createState() => _DmMessageBubbleState();
@@ -111,16 +122,31 @@ class _DmMessageBubbleState extends State<DmMessageBubble> {
               widget.onReaction?.call(emoji);
             },
       primaryActions: [
-        if (active) item(DmMessageAction.reply, context.l.reply, Icons.reply),
+        _maybeDisabled(
+          context,
+          DmMessageAction.reply,
+          context.l.reply,
+          Icons.reply,
+          !active ? context.l.dmUnavailableReason : widget.replyBlockedReason,
+          item,
+        ),
         if (message.readableText != null)
           item(DmMessageAction.copy, context.l.dmCopy, Icons.copy_outlined),
-        if (active && !own && message.kind == 'TEXT')
-          item(
-            DmMessageAction.correct,
-            context.l.suggestCorrection,
-            Icons.spellcheck,
-            color: context.colors.tertiary,
-          ),
+        _maybeDisabled(
+          context,
+          DmMessageAction.correct,
+          context.l.suggestCorrection,
+          Icons.spellcheck,
+          !active
+              ? context.l.dmUnavailableReason
+              : own
+              ? context.l.dmCorrectUnavailableOwn
+              : message.kind != 'TEXT'
+              ? context.l.dmCorrectUnavailableKind
+              : widget.correctBlockedReason,
+          item,
+          color: context.colors.tertiary,
+        ),
         if (active &&
             own &&
             (message.kind == 'TEXT' || message.linkedCorrection))
@@ -146,13 +172,49 @@ class _DmMessageBubbleState extends State<DmMessageBubble> {
     );
   }
 
+  /// Enabled action, or a visibly disabled one whose tap explains why.
+  /// (The shared menu has no disabled state, so the reason rides in the
+  /// label and a snackbar instead of the action silently vanishing.)
+  MessageMenuAction _maybeDisabled(
+    BuildContext context,
+    DmMessageAction action,
+    String label,
+    IconData icon,
+    String? reason,
+    MessageMenuAction Function(
+      DmMessageAction,
+      String,
+      IconData, {
+      Color? color,
+    })
+    item, {
+    Color? color,
+  }) {
+    if (reason == null) return item(action, label, icon, color: color);
+    final message = context.l.dmActionUnavailableReason(label, reason);
+    return (
+      label: message,
+      icon: icon,
+      color: context.colors.onSurfaceVariant,
+      onTap: () {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
     final own = widget.own;
     final active = widget.active;
     final onAction = widget.onAction;
-    final timestamp = DateFormat.Hm().format(message.createdAt.toLocal());
+    final timestamp = MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(message.createdAt.toLocal()),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
     final reply = message.reply;
     final gif = Uri.tryParse(message.mediaUrl ?? '');
     final allowedGif =
@@ -189,20 +251,20 @@ class _DmMessageBubbleState extends State<DmMessageBubble> {
           ? 300
           : 520,
       onLongPress: hasActions ? () => _openActions(context) : null,
+      // No visible per-message More button: long-press opens the menu, and
+      // assistive tech gets the same action as a custom semantics action.
+      customSemanticsActions: hasActions
+          ? {
+              CustomSemanticsAction(label: context.l.moreActions): () =>
+                  _openActions(context),
+            }
+          : null,
       onSwipeReply:
           hasActions &&
               active &&
               widget.allowSwipeReply &&
               message.kind != 'VOICE_NOTE'
           ? () => onAction(DmMessageAction.reply)
-          : null,
-      action: hasActions
-          ? IconButton(
-              key: ValueKey('dm-actions-${message.id}'),
-              tooltip: context.l.moreActions,
-              onPressed: () => _openActions(context),
-              icon: Icon(Icons.adaptive.more),
-            )
           : null,
       footer: !message.deleted
           ? SadaReactionFeedback(
@@ -265,16 +327,7 @@ class _DmMessageBubbleState extends State<DmMessageBubble> {
               onPrioritize: widget.onPrioritizeInvitation,
             )
           else if (hasGif)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(Space.sm),
-              child: Image.network(
-                gif.toString(),
-                width: 180,
-                fit: BoxFit.contain,
-                semanticLabel: context.l.gif,
-                errorBuilder: (_, _, _) => Text(context.l.gif),
-              ),
-            )
+            _DmGif(url: gif.toString())
           else if (message.kind == 'VOICE_NOTE')
             DmVoiceMessage(message)
           else if (message.kind == 'CORRECTION' &&
@@ -303,6 +356,15 @@ class _DmMessageBubbleState extends State<DmMessageBubble> {
                   ? TextDirection.rtl
                   : TextDirection.ltr,
             ),
+          if (message.kind == 'CORRECTION' && !own) ...[
+            const SizedBox(height: Space.xs),
+            Text(
+              context.l.dmCorrectionNoResolution,
+              style: context.text.bodySmall?.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+          ],
           if (!widget.connectedAfter || seen) ...[
             const SizedBox(height: Space.xs),
             Text(time, style: context.text.labelSmall),
@@ -363,6 +425,142 @@ class _InvitationCard extends ConsumerWidget {
               }
             }
           : null,
+    );
+  }
+}
+
+/// Animated GIF, except under reduced motion
+/// ([MediaQuery.disableAnimationsOf] / reduce-motion, via
+/// [SadaMotion.shouldReduceMotion]): there it rests on its first frame
+/// with a play button, and only animates after an explicit tap.
+class _DmGif extends StatefulWidget {
+  const _DmGif({required this.url});
+  final String url;
+  @override
+  State<_DmGif> createState() => _DmGifState();
+}
+
+class _DmGifState extends State<_DmGif> {
+  var _playing = false;
+
+  @override
+  void didUpdateWidget(_DmGif oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _playing = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = SadaMotion.shouldReduceMotion(context);
+    final animated = Image.network(
+      widget.url,
+      width: 180,
+      fit: BoxFit.contain,
+      semanticLabel: context.l.gif,
+      errorBuilder: (_, _, _) => Text(context.l.gif),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(Space.sm),
+      child: !reduceMotion || _playing
+          ? animated
+          : Stack(
+              alignment: Alignment.center,
+              children: [
+                _FirstFrame(url: widget.url, label: context.l.gif),
+                IconButton.filledTonal(
+                  key: const ValueKey('dm-gif-play'),
+                  tooltip: context.l.gif,
+                  onPressed: () => setState(() => _playing = true),
+                  icon: const Icon(Icons.play_arrow),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// First frame only: capture the stream's first [ImageInfo], stop
+/// listening, and paint that still. Later frames are never decoded here.
+class _FirstFrame extends StatefulWidget {
+  const _FirstFrame({required this.url, required this.label});
+  final String url, label;
+  @override
+  State<_FirstFrame> createState() => _FirstFrameState();
+}
+
+class _FirstFrameState extends State<_FirstFrame> {
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  ui.Image? _frame;
+  var _failed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_stream == null) _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_FirstFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) {
+      _detach();
+      _frame?.dispose();
+      _frame = null;
+      _failed = false;
+      _resolve();
+    }
+  }
+
+  void _resolve() {
+    final stream = NetworkImage(widget.url)
+        .resolve(createLocalImageConfiguration(context));
+    final listener = ImageStreamListener(
+      (info, _) {
+        if (_frame != null) return;
+        _frame = info.image.clone();
+        _detach();
+        if (mounted) setState(() {});
+      },
+      onError: (_, _) {
+        _detach();
+        if (mounted) setState(() => _failed = true);
+      },
+    );
+    _stream = stream;
+    _listener = listener;
+    stream.addListener(listener);
+  }
+
+  void _detach() {
+    final listener = _listener;
+    if (listener != null) _stream?.removeListener(listener);
+    _stream = null;
+    _listener = null;
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    _frame?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return Text(widget.label);
+    final frame = _frame;
+    if (frame == null) {
+      return const SizedBox(
+        width: 180,
+        height: 135,
+        child: Center(child: SadaLoadingIndicator()),
+      );
+    }
+    return Semantics(
+      image: true,
+      label: widget.label,
+      child: RawImage(image: frame, width: 180, fit: BoxFit.contain),
     );
   }
 }

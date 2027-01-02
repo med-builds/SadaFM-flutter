@@ -35,7 +35,19 @@ class _DmOpenState extends ConsumerState<DmOpenButton> {
 
   Future<void> _open() async {
     if (_busy) return;
-    final greeting = widget.offerGreeting && !widget.hasKnownChat && !_opened
+    var knownChat = widget.hasKnownChat;
+    if (!knownChat) {
+      for (final tab in DmInboxTab.values) {
+        final inbox = dmInboxProvider((tab: tab, cursor: null));
+        if (!ref.read(inbox.exists)) continue;
+        final chats = ref.read(inbox).asData?.value.page.items ?? [];
+        if (chats.any((chat) => chat.peerId == widget.peerId)) {
+          knownChat = true;
+          break;
+        }
+      }
+    }
+    final greeting = widget.offerGreeting && !knownChat && !_opened
         ? DmGreetingEntry(widget.peerId, widget.peerSpokenLanguages)
         : null;
     setState(() => _busy = true);
@@ -61,7 +73,22 @@ class _DmOpenState extends ConsumerState<DmOpenButton> {
   @override
   Widget build(BuildContext context) {
     if (widget.offerGreeting) {
-      final greeting = !widget.hasKnownChat && !_opened;
+      // Consistent label everywhere: Say hi only when no conversation is
+      // known, Message once one exists. Callers may pass what they know;
+      // already-loaded inbox pages fill the gap (e.g. from a profile).
+      var knownChat = widget.hasKnownChat;
+      if (!knownChat) {
+        for (final tab in DmInboxTab.values) {
+          final inbox = dmInboxProvider((tab: tab, cursor: null));
+          if (!ref.watch(inbox.exists)) continue;
+          final chats = ref.watch(inbox).asData?.value.page.items ?? [];
+          if (chats.any((chat) => chat.peerId == widget.peerId)) {
+            knownChat = true;
+            break;
+          }
+        }
+      }
+      final greeting = !knownChat && !_opened;
       final action = _busy ? null : _open;
       if (!widget.emphasized) {
         return DmContactButton(

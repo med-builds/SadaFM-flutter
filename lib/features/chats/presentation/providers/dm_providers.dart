@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
+import 'package:sadafm_mobile/app/local_store.dart';
 import 'package:sadafm_mobile/features/chats/data/dm_api.dart';
+import 'package:sadafm_mobile/features/chats/data/dm_local_cache.dart';
 import 'package:sadafm_mobile/features/chats/models/dm_models.dart';
 import 'package:sadafm_mobile/features/notifications/presentation/providers/live_inbox.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
@@ -24,13 +26,39 @@ typedef DmInboxPage = ({
   Map<String, DmPeer> peers,
 });
 
+/// Last saved first page for a tab, rendered stale while the live page
+/// loads or fails. Null when nothing is cached for this account.
+final dmInboxCacheProvider = Provider.autoDispose
+    .family<DmInboxCacheEntry?, DmInboxTab>((ref, tab) {
+      final account = ref.watch(
+        sessionProvider.select((value) => value.asData?.value),
+      );
+      if (account == null) return null;
+      return readDmInboxCache(ref.watch(localStoreProvider), account, tab);
+    });
+
 final dmInboxProvider = FutureProvider.autoDispose
     .family<DmInboxPage, DmInboxQuery>((ref, query) async {
       final api = ref.watch(dmApiProvider);
-      final page = await api.inbox(query.tab, query.cursor);
-      // Resolve one deduplicated batch for each visible page; no per-row calls.
-      final peers = await api.peers(page.items.map((item) => item.peerId));
-      return (page: page, peers: peers);
+      final account = ref.watch(
+        sessionProvider.select((value) => value.asData?.value),
+      );
+      final store = ref.watch(localStoreProvider);
+      try {
+        final page = await api.inbox(query.tab, query.cursor);
+        // Resolve one deduplicated batch for each visible page; no per-row calls.
+        final peers = await api.peers(page.items.map((item) => item.peerId));
+        if (query.cursor == null && account != null) {
+          unawaited(writeDmInboxCache(store, account, query.tab, page, peers));
+        }
+        return (page: page, peers: peers);
+      } on ApiFailure catch (error) {
+        // Access denied: the saved list must not outlive the session.
+        if (account != null && (error.status == 401 || error.status == 403)) {
+          unawaited(deleteDmInboxCache(store, account));
+        }
+        rethrow;
+      }
     }, retry: (_, _) => null);
 
 final dmDraftsProvider = NotifierProvider<DmDrafts, Map<String, DmDraft>>(
@@ -38,14 +66,35 @@ final dmDraftsProvider = NotifierProvider<DmDrafts, Map<String, DmDraft>>(
 );
 
 class DmDrafts extends Notifier<Map<String, DmDraft>> {
+  String? _account;
+
   @override
   Map<String, DmDraft> build() {
-    ref.watch(sessionProvider.select((value) => value.asData?.value));
-    return {};
+    // Account-scoped: switching accounts rebuilds from that account's saved
+    // drafts only, never the previous member's composer text.
+    _account = ref.watch(
+      sessionProvider.select((value) => value.asData?.value),
+    );
+    final account = _account;
+    if (account == null) return {};
+    return readDmDrafts(ref.watch(localStoreProvider), account);
   }
 
-  void set(String id, DmDraft draft) => state = {...state, id: draft};
-  void clear(String id) => state = {...state}..remove(id);
+  void _persist() {
+    final account = _account;
+    if (account == null) return;
+    unawaited(writeDmDrafts(ref.read(localStoreProvider), account, state));
+  }
+
+  void set(String id, DmDraft draft) {
+    state = {...state, id: draft};
+    _persist();
+  }
+
+  void clear(String id) {
+    state = {...state}..remove(id);
+    _persist();
+  }
 }
 
 final dmThreadProvider = Provider.autoDispose.family<DmThread, String>((
@@ -428,8 +477,52 @@ class DmThread extends ChangeNotifier {
       mutate(() => api.react(id, message.id, emoji), inbox: false);
   Future<bool> report(DmMessage message, String reason) =>
       mutate(() => api.report(message.id, reason), inbox: false);
-  Future<bool> mute(DateTime? until) => mutate(() => api.mute(id, until));
-  Future<bool> archive(bool value) => mutate(() => api.archive(id, value));
+
+  /// Optimistic: the toggle reflects immediately and rolls back if the
+  /// service rejects it, instead of waiting on a full sync.
+  Future<bool> mute(DateTime? until) async {
+    final previous = conversation;
+    if (_invalid || busy || loading || previous == null) return false;
+    conversation = previous.copyWith(muted: until != null);
+    _notify();
+    try {
+      await api.mute(id, until);
+    } catch (e) {
+      if (!_invalid) {
+        conversation = previous;
+        error = e;
+        _notify();
+      }
+      return false;
+    }
+    if (!_invalid) {
+      onInboxChanged();
+      scheduleSync();
+    }
+    return true;
+  }
+
+  Future<bool> archive(bool value) async {
+    final previous = conversation;
+    if (_invalid || busy || loading || previous == null) return false;
+    conversation = previous.copyWith(archived: value);
+    _notify();
+    try {
+      await api.archive(id, value);
+    } catch (e) {
+      if (!_invalid) {
+        conversation = previous;
+        error = e;
+        _notify();
+      }
+      return false;
+    }
+    if (!_invalid) {
+      onInboxChanged();
+      scheduleSync();
+    }
+    return true;
+  }
 
   Future<void> markRead(
     String messageId, {

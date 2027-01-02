@@ -25,6 +25,9 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_gif_picke
 import 'package:sadafm_mobile/features/chats/presentation/providers/dm_providers.dart';
 import 'package:sadafm_mobile/features/chats/presentation/widgets/dm_message_bubble.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
+import 'package:sadafm_mobile/features/connections/data/connections_api.dart';
+import 'package:sadafm_mobile/features/connections/presentation/providers/member_relationships.dart';
+import 'package:sadafm_mobile/features/people/presentation/providers/member_directory.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
 
 bool _connectMessages(DmMessage first, DmMessage other) =>
@@ -168,7 +171,19 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
     if (thread.busy) return;
     switch (action) {
       case DmMessageAction.reply:
-        if (_draft.needsRetry || _draft.kind != 'TEXT') return;
+        if (_draft.needsRetry || _draft.kind != 'TEXT') {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                context.l.dmActionUnavailableReason(
+                  context.l.reply,
+                  context.l.dmReplyUnavailableDraft,
+                ),
+              ),
+            ),
+          );
+          return;
+        }
         _store(
           DmDraft(
             text: _draft.text,
@@ -177,7 +192,19 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
           ),
         );
       case DmMessageAction.correct:
-        if (_draft.hasContent || _draft.needsRetry) return;
+        if (_draft.hasContent || _draft.needsRetry) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                context.l.dmActionUnavailableReason(
+                  context.l.suggestCorrection,
+                  context.l.dmReplyUnavailableDraft,
+                ),
+              ),
+            ),
+          );
+          return;
+        }
         final corrected = await _textDialog(
           context.l.dmCorrection,
           fieldLabel: context.l.correctedSentence,
@@ -199,6 +226,10 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
         await Clipboard.setData(
           ClipboardData(text: message.readableText ?? ''),
         );
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(context.l.messageCopied)));
+        }
       case DmMessageAction.edit:
         final edited = await _textDialog(
           context.l.dmEdit,
@@ -237,6 +268,159 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
               .showSnackBar(SnackBar(content: Text(context.l.dmReportSent)));
         }
     }
+  }
+
+  void _savedSnackBar(String message, VoidCallback undo) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: SnackBarAction(label: context.l.undo, onPressed: undo),
+      ),
+    );
+  }
+
+  Future<void> _toggleMute(DmThread thread, DmConversation chat) async {
+    final ok = await thread.mute(
+      chat.muted ? null : DateTime.now().add(const Duration(days: 1)),
+    );
+    if (!ok || !mounted) return;
+    _savedSnackBar(
+      chat.muted ? context.l.chatSavedUnmuted : context.l.chatSavedMuted,
+      () {
+        final current = thread.conversation;
+        if (current != null) unawaited(_toggleMute(thread, current));
+      },
+    );
+  }
+
+  Future<void> _toggleArchive(DmThread thread, DmConversation chat) async {
+    final ok = await thread.archive(!chat.archived);
+    if (!ok || !mounted) return;
+    _savedSnackBar(
+      chat.archived
+          ? context.l.chatSavedUnarchived
+          : context.l.chatSavedArchived,
+      () {
+        final current = thread.conversation;
+        if (current != null) unawaited(_toggleArchive(thread, current));
+      },
+    );
+  }
+
+  Future<void> _setBlocked(DmConversation chat, bool blocked) async {
+    try {
+      await ConnectionsApi(ref.read(userClientProvider))
+          .block(chat.peerId, blocked);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
+      }
+      return;
+    }
+    if (!mounted) return;
+    ref.invalidate(memberPageProvider);
+    ref.invalidate(blockedMembersProvider);
+    ref.invalidate(dmInboxProvider);
+    unawaited(ref.read(dmThreadProvider(widget.id)).sync());
+    _savedSnackBar(
+      blocked
+          ? context.l.blockedPersonSaved(
+              ref.read(dmThreadProvider(widget.id)).peer?.name ??
+                  context.l.someone,
+            )
+          : context.l.unblockedPersonSaved(
+              ref.read(dmThreadProvider(widget.id)).peer?.name ??
+                  context.l.someone,
+            ),
+      () => unawaited(_setBlocked(chat, !blocked)),
+    );
+  }
+
+  Future<void> _block(DmConversation chat) async {
+    final confirmed = await confirmAction(
+      context,
+      context.l.blockConfirm,
+      description: context.l.blockEffect,
+      action: context.l.block,
+      isDestructive: true,
+      icon: Icons.block,
+    );
+    if (confirmed && mounted) await _setBlocked(chat, true);
+  }
+
+  /// Report targets a message on the backend, so the thread-level action
+  /// reports the peer's latest message and says so when there is none.
+  Future<void> _reportPeer(DmThread thread) async {
+    final peerId = thread.conversation?.peerId;
+    final target = thread.messages
+        .where((m) => m.senderId == peerId && !m.deleted)
+        .firstOrNull;
+    if (target == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(context.l.dmReportNoMessage)));
+      return;
+    }
+    await _messageAction(thread, target, DmMessageAction.report);
+  }
+
+  Future<void> _decline(DmThread thread) async {
+    // Decline has no verified inverse endpoint, so confirm instead of
+    // offering an undo the backend may not honour.
+    final confirmed = await confirmAction(
+      context,
+      context.l.dmDeclineConfirm,
+      description: context.l.dmDeclineHint,
+      action: context.l.decline,
+      isDestructive: true,
+    );
+    if (confirmed && mounted) await thread.decision(false);
+  }
+
+  Future<bool> _previewGif(RoomGif gif) async {
+    final send = await showSadaContentSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(Space.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                sheetContext.l.dmGifPreview,
+                style: sheetContext.text.sheetTitle,
+              ),
+              const SizedBox(height: Space.md),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(SadaRadii.large),
+                child: Image.network(
+                  gif.url,
+                  height: 240,
+                  fit: BoxFit.contain,
+                  semanticLabel: sheetContext.l.gif,
+                  errorBuilder: (_, _, _) => Text(sheetContext.l.gif),
+                ),
+              ),
+              const SizedBox(height: Space.md),
+              FilledButton.icon(
+                onPressed: () => Navigator.pop(sheetContext, true),
+                icon: const Icon(Icons.send),
+                label: Text(sheetContext.l.sendGif),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(sheetContext, false),
+                child: Text(sheetContext.l.cancel),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return send == true;
   }
 
   Future<String?> _textDialog(
@@ -333,6 +517,21 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
             _clear();
           }
         });
+        // Reverse list entries: newest first. A date separator follows the
+        // oldest message of its day in list order, so it renders above it.
+        final threadEntries = <({int? messageIndex, DateTime? day})>[
+          for (var i = 0; i < thread.messages.length; i++) ...[
+            (messageIndex: i, day: null),
+            if (i + 1 < thread.messages.length
+                ? !DateUtils.isSameDay(
+                    thread.messages[i].createdAt.toLocal(),
+                    thread.messages[i + 1].createdAt.toLocal(),
+                  )
+                : thread.nextCursor == null)
+              (messageIndex: null, day: thread.messages[i].createdAt),
+          ],
+          if (thread.nextCursor != null) (messageIndex: null, day: null),
+        ];
         return Scaffold(
           appBar: AppBar(
             toolbarHeight: ChatThreadTitle.toolbarHeight(context),
@@ -349,6 +548,11 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                   : chat?.archived == true
                   ? context.l.dmArchived
                   : null,
+              onTap: chat == null
+                  ? null
+                  : () => context.push(
+                      '/people/${Uri.encodeComponent(chat.peerId)}',
+                    ),
             ),
             actions: [
               if (chat?.active == true &&
@@ -418,11 +622,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                       label: chat.muted
                           ? context.l.unmute
                           : context.l.dmMuteDay,
-                      onPressed: () => thread.mute(
-                        chat.muted
-                            ? null
-                            : DateTime.now().add(const Duration(days: 1)),
-                      ),
+                      onPressed: () => unawaited(_toggleMute(thread, chat)),
                     ),
                     SadaMenuAction(
                       icon: chat.archived
@@ -431,7 +631,18 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                       label: chat.archived
                           ? context.l.dmUnarchive
                           : context.l.dmArchive,
-                      onPressed: () => thread.archive(!chat.archived),
+                      onPressed: () => unawaited(_toggleArchive(thread, chat)),
+                    ),
+                    SadaMenuAction(
+                      icon: Icons.flag_outlined,
+                      label: context.l.dmReport,
+                      onPressed: () => unawaited(_reportPeer(thread)),
+                    ),
+                    SadaMenuAction(
+                      icon: Icons.block,
+                      label: context.l.block,
+                      destructive: true,
+                      onPressed: () => unawaited(_block(chat)),
                     ),
                   ],
                 ),
@@ -475,6 +686,8 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                                 onUseStarter: (text) =>
                                     _useStarter(thread, text),
                               )
+                            : thread.messages.isEmpty && thread.loading
+                            ? const _ThreadSkeleton()
                             : thread.messages.isEmpty && !thread.loading
                             ? (isGreetingEntry
                                   ? const SizedBox.expand()
@@ -485,11 +698,13 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                                 keyboardDismissBehavior:
                                     ScrollViewKeyboardDismissBehavior.onDrag,
                                 padding: const EdgeInsets.all(Space.md),
-                                itemCount:
-                                    thread.messages.length +
-                                    (thread.nextCursor == null ? 0 : 1),
-                                itemBuilder: (context, index) {
-                                  if (index == thread.messages.length) {
+                                itemCount: threadEntries.length,
+                                itemBuilder: (context, entryIndex) {
+                                  final entry = threadEntries[entryIndex];
+                                  if (entry.day case final day?) {
+                                    return _DateSeparator(day);
+                                  }
+                                  if (entry.messageIndex == null) {
                                     return Center(
                                       child: TextButton(
                                         onPressed: thread.loadingOlder
@@ -499,6 +714,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                                       ),
                                     );
                                   }
+                                  final index = entry.messageIndex!;
                                   final message = thread.messages[index];
                                   final ownReaction = me.isEmpty
                                       ? null
@@ -556,6 +772,14 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                                             }
                                           }
                                         : null,
+                                    replyBlockedReason:
+                                        draft.needsRetry || draft.kind != 'TEXT'
+                                        ? context.l.dmReplyUnavailableDraft
+                                        : null,
+                                    correctBlockedReason:
+                                        draft.hasContent || draft.needsRetry
+                                        ? context.l.dmReplyUnavailableDraft
+                                        : null,
                                     onAction: (action) =>
                                         _messageAction(thread, message, action),
                                   );
@@ -571,7 +795,7 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                       ChatRequestDecision(
                         onDecline: thread.busy
                             ? null
-                            : () => thread.decision(false),
+                            : () => unawaited(_decline(thread)),
                         onAccept: thread.busy
                             ? null
                             : () => thread.decision(true),
@@ -638,6 +862,9 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
                                                           ),
                                                     );
                                                 if (gif != null &&
+                                                    mounted &&
+                                                    !_draft.hasContent &&
+                                                    await _previewGif(gif) &&
                                                     mounted &&
                                                     !_draft.hasContent) {
                                                   _store(
@@ -781,6 +1008,78 @@ class _ThreadState extends ConsumerState<LiveDmThreadScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+/// Static first-load placeholder shaped like message bubbles. No shimmer,
+/// so Reduce Motion and high contrast need no special case.
+class _ThreadSkeleton extends StatelessWidget {
+  const _ThreadSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    Widget bubble(bool own, double width) => Align(
+      alignment: own
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          color: own ? colors.primaryContainer : colors.surfaceContainer,
+          shape: SadaShapes.large,
+        ),
+        child: SizedBox(width: width, height: 44),
+      ),
+    );
+    return Semantics(
+      liveRegion: true,
+      label: context.l.loading,
+      child: ExcludeSemantics(
+        child: ListView(
+          reverse: true,
+          padding: const EdgeInsets.all(Space.md),
+          children: [
+            bubble(true, 180),
+            const SizedBox(height: Space.sm),
+            bubble(false, 240),
+            const SizedBox(height: Space.sm),
+            bubble(false, 150),
+            const SizedBox(height: Space.sm),
+            bubble(true, 220),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DateSeparator extends StatelessWidget {
+  const _DateSeparator(this.date);
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    final local = date.toLocal();
+    final now = DateTime.now();
+    final label = DateUtils.isSameDay(local, now)
+        ? context.l.today
+        : DateUtils.isSameDay(local, DateTime(now.year, now.month, now.day - 1))
+        ? context.l.alertYesterday
+        : MaterialLocalizations.of(context).formatMediumDate(local);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Space.sm),
+      child: Center(
+        child: Semantics(
+          header: true,
+          child: Chip(
+            label: Text(label),
+            visualDensity: VisualDensity.compact,
+            side: BorderSide.none,
+            backgroundColor: context.colors.surfaceContainer,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -11,11 +11,13 @@ class ChatThreadTitle extends StatelessWidget {
     this.imageOrigin,
     this.handle,
     this.status,
+    this.onTap,
     super.key,
   });
 
   final String name;
   final String? avatar, handle, status;
+  final VoidCallback? onTap;
   final Uri? imageOrigin;
 
   static double toolbarHeight(BuildContext context) {
@@ -36,7 +38,7 @@ class ChatThreadTitle extends StatelessWidget {
             : username.startsWith('@')
             ? username
             : '@$username');
-    return Row(
+    final row = Row(
       spacing: Space.sm,
       children: [
         if (!SadaLayout.stacksForLargeText(context, at: 17))
@@ -73,6 +75,19 @@ class ChatThreadTitle extends StatelessWidget {
           ),
         ),
       ],
+    );
+    if (onTap == null) return row;
+    return Semantics(
+      button: true,
+      label: name,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(SadaRadii.large),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: row,
+        ),
+      ),
     );
   }
 }

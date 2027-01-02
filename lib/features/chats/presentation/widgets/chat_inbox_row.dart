@@ -3,6 +3,7 @@ import 'package:sadafm_mobile/design_system/context_menu.dart';
 import 'package:sadafm_mobile/design_system/swipe_action_reveal.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
+import 'package:sadafm_mobile/features/notifications/presentation/widgets/cached_avatar.dart';
 
 /// Same visual grouping and unread cue for both fixture and service inboxes.
 class ChatInboxRow extends StatefulWidget {
@@ -95,7 +96,7 @@ class _ChatInboxRowState extends State<ChatInboxRow> {
                 minVerticalPadding: Space.xs,
                 horizontalTitleGap: Space.sm,
                 leading: ExcludeSemantics(
-                  child: PersonAvatar(
+                  child: CachedAvatar(
                     widget.name,
                     radius: 22,
                     imageUrl: widget.avatarUrl,

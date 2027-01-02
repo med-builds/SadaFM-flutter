@@ -22,6 +22,7 @@ import 'package:sadafm_mobile/features/chats/models/dm_models.dart';
 import 'package:sadafm_mobile/features/chats/data/dm_pins.dart';
 import 'package:sadafm_mobile/features/chats/presentation/providers/dm_pins_provider.dart';
 import 'package:sadafm_mobile/features/chats/presentation/providers/dm_providers.dart';
+import 'package:sadafm_mobile/features/notifications/presentation/widgets/list_skeleton.dart';
 import 'package:sadafm_mobile/features/people/data/people_api.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
 
@@ -42,6 +43,27 @@ class _InboxState extends ConsumerState<LiveDmInboxScreen> {
   bool _opening = false;
   ({String id, SwipeRevealSide side})? _revealed;
   final _updating = <String>{};
+
+  /// Optimistic mute/archive state, keyed by conversation. It matches the
+  /// confirmed server state after success, so it can stay until the next
+  /// fresh page replaces the row; undo simply flips it back.
+  final _overrides = <String, ({bool? muted, bool? archived})>{};
+
+  DmConversation _effective(DmConversation chat) {
+    final override = _overrides[chat.id];
+    if (override == null) return chat;
+    return chat.copyWith(muted: override.muted, archived: override.archived);
+  }
+
+  void _savedSnackBar(String message, VoidCallback undo) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: SnackBarAction(label: context.l.undo, onPressed: undo),
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -76,7 +98,12 @@ class _InboxState extends ConsumerState<LiveDmInboxScreen> {
     setState(() => _updating.add(chat.id));
     try {
       await setDmPinned(account, chat.id, !pinned);
-      if (mounted) ref.invalidate(dmPinsProvider(account));
+      if (!mounted) return;
+      ref.invalidate(dmPinsProvider(account));
+      _savedSnackBar(
+        pinned ? context.l.chatSavedUnpinned : context.l.chatSavedPinned,
+        () => _togglePin(chat, account, !pinned),
+      );
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -89,11 +116,18 @@ class _InboxState extends ConsumerState<LiveDmInboxScreen> {
   }
 
   Future<void> _updateConversation(
-    DmConversation chat,
+    DmConversation rawChat,
     _InboxAction action,
   ) async {
-    if (_updating.contains(chat.id)) return;
-    setState(() => _updating.add(chat.id));
+    if (_updating.contains(rawChat.id)) return;
+    final chat = _effective(rawChat);
+    final previous = _overrides[chat.id];
+    setState(() {
+      _updating.add(chat.id);
+      _overrides[chat.id] = action == _InboxAction.mute
+          ? (muted: !chat.muted, archived: previous?.archived)
+          : (muted: previous?.muted, archived: !chat.archived);
+    });
     try {
       final api = ref.read(dmApiProvider);
       if (action == _InboxAction.mute) {
@@ -101,20 +135,28 @@ class _InboxState extends ConsumerState<LiveDmInboxScreen> {
           chat.id,
           chat.muted ? null : DateTime.now().add(const Duration(days: 1)),
         );
-      } else if (action == _InboxAction.archive) {
+      } else {
         await api.archive(chat.id, !chat.archived);
       }
       if (!mounted) return;
-      if (action == _InboxAction.archive) {
-        setState(() {
-          _cursors
-            ..clear()
-            ..add(null);
-        });
-      }
       ref.invalidate(dmInboxProvider);
+      _savedSnackBar(switch (action) {
+        _InboxAction.mute =>
+          chat.muted ? context.l.chatSavedUnmuted : context.l.chatSavedMuted,
+        _InboxAction.archive =>
+          chat.archived
+              ? context.l.chatSavedUnarchived
+              : context.l.chatSavedArchived,
+      }, () => _updateConversation(chat, action));
     } catch (error) {
       if (mounted) {
+        setState(() {
+          if (previous == null) {
+            _overrides.remove(chat.id);
+          } else {
+            _overrides[chat.id] = previous;
+          }
+        });
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
@@ -131,6 +173,7 @@ class _InboxState extends ConsumerState<LiveDmInboxScreen> {
     String? account,
     Set<String>? pins,
   ) {
+    chat = _effective(chat);
     final busy = _updating.contains(chat.id);
     final supportsSwipe =
         chat.active && SadaLayout.windowMode(context) == SadaWindowMode.compact;
@@ -253,12 +296,29 @@ class _InboxState extends ConsumerState<LiveDmInboxScreen> {
         .map((query) => ref.watch(dmInboxProvider(query)))
         .toList();
     final seen = <String>{};
-    final rows = [
+    final liveRows = [
       for (final page in pages)
         if (page.asData?.value case final value?)
           for (final item in value.page.items)
             if (seen.add(item.id)) (chat: item, peer: value.peers[item.peerId]),
     ];
+    // Stale-while-refreshing: the saved first page renders immediately on a
+    // cold start (and stays during an outage) until the live page lands.
+    // A live empty page wins over the cache; it is never resurrected.
+    final cache = ref.watch(dmInboxCacheProvider(_tab));
+    final usingCache =
+        liveRows.isEmpty &&
+        cache != null &&
+        cache.page.items.isNotEmpty &&
+        (pages.first.isLoading || pages.first.hasError);
+    final rows = usingCache
+        ? [
+            for (final item in cache.page.items)
+              (chat: item, peer: cache.peers[item.peerId]),
+          ]
+        : liveRows;
+    final firstLoadSkeleton =
+        !usingCache && rows.isEmpty && pages.first.isLoading;
     final account = ref.watch(sessionProvider).value;
     final pins = account == null
         ? null
@@ -269,6 +329,9 @@ class _InboxState extends ConsumerState<LiveDmInboxScreen> {
     final filtered = rows
         .where(
           (row) =>
+              // Optimistic archive/unarchive moves the row out of this tab
+              // immediately; the refreshed page confirms it.
+              _effective(row.chat).archived == (_tab == DmInboxTab.archived) &&
               (!_unreadOnly || row.chat.unreadCount > 0) &&
               (query.isEmpty ||
                   (row.peer?.name.toLowerCase().contains(query) ?? false) ||
@@ -313,64 +376,117 @@ class _InboxState extends ConsumerState<LiveDmInboxScreen> {
             // The page already renders the error and retry action.
           }
         },
-        child: PageBody(
-          topPadding: Space.sm,
-          bottomPadding: Space.xl + ChatComposeFab.scrollClearance(context),
-          children: [
-            ChatInboxControls(
-              hint: context.l.searchChats,
-              controller: _searchController,
-              onSearch: (value) => setState(() {
-                _query = value;
-                _revealed = null;
-              }),
-              filters: [
-                context.l.all,
-                context.l.unread,
-                context.l.requests,
-                context.l.dmArchived,
-              ],
-              selected: switch (_tab) {
-                DmInboxTab.primary => _unreadOnly ? 1 : 0,
-                DmInboxTab.requests => 2,
-                DmInboxTab.archived => 3,
-              },
-              onSelect: _select,
-            ),
-            const SizedBox(height: Space.xs),
-            for (final row in ordered)
-              _conversationRow(row.chat, row.peer, imageOrigin, account, pins),
-            if (filtered.isEmpty &&
-                pages.every((page) => page.hasValue) &&
-                (!_unreadOnly ||
-                    pages.last.asData?.value.page.nextCursor == null))
-              EmptyContent(
-                icon: query.isEmpty
-                    ? Icons.chat_bubble_outline
-                    : Icons.search_off,
-                text: _tab == DmInboxTab.requests
-                    ? context.l.noRequests
-                    : _unreadOnly
-                    ? context.l.noUnreadChats
-                    : context.l.noChats,
-              ),
-            for (final (index, page) in pages.indexed)
-              if (page.hasError)
-                RequestFeedback(
-                  page.error!,
-                  () => ref.invalidate(dmInboxProvider(queries[index])),
-                )
-              else if (page.isLoading)
-                const Center(child: SadaLoadingIndicator(showLabel: true)),
-            if (pages.last.asData?.value.page.nextCursor case final cursor?)
-              if (!_cursors.contains(cursor))
-                Center(
-                  child: TextButton(
-                    onPressed: () => setState(() => _cursors.add(cursor)),
-                    child: Text(context.l.showMore),
+        child: Builder(
+          builder: (context) {
+            // Lazy rows: only builder closures are created up front.
+            final entries = <Widget Function(BuildContext)>[
+              (_) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ChatInboxControls(
+                    hint: context.l.dmSearchLoaded,
+                    controller: _searchController,
+                    onSearch: (value) => setState(() {
+                      _query = value;
+                      _revealed = null;
+                    }),
+                    filters: [
+                      context.l.all,
+                      context.l.unread,
+                      context.l.requests,
+                      context.l.dmArchived,
+                    ],
+                    selected: switch (_tab) {
+                      DmInboxTab.primary => _unreadOnly ? 1 : 0,
+                      DmInboxTab.requests => 2,
+                      DmInboxTab.archived => 3,
+                    },
+                    onSelect: _select,
                   ),
+                  const SizedBox(height: Space.xs),
+                  if (query.isNotEmpty &&
+                      pages.last.asData?.value.page.nextCursor != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Space.xs),
+                      child: Text(
+                        context.l.dmSearchLoadedOnlyHint,
+                        style: context.text.bodySmall?.copyWith(
+                          color: context.colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  if (usingCache)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Space.xs),
+                      child: Text(
+                        context.l.chatsStaleSaved(
+                          MaterialLocalizations.of(context).formatTimeOfDay(
+                            TimeOfDay.fromDateTime(cache.savedAt.toLocal()),
+                            alwaysUse24HourFormat:
+                                MediaQuery.alwaysUse24HourFormatOf(context),
+                          ),
+                        ),
+                        style: context.text.bodySmall?.copyWith(
+                          color: context.colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (firstLoadSkeleton) (_) => const ListSkeleton(),
+              for (final row in ordered)
+                (_) => _conversationRow(
+                  row.chat,
+                  row.peer,
+                  imageOrigin,
+                  account,
+                  pins,
                 ),
-          ],
+              if (!usingCache &&
+                  !firstLoadSkeleton &&
+                  filtered.isEmpty &&
+                  pages.every((page) => page.hasValue) &&
+                  (!_unreadOnly ||
+                      pages.last.asData?.value.page.nextCursor == null))
+                (_) => EmptyContent(
+                  icon: query.isEmpty
+                      ? Icons.chat_bubble_outline
+                      : Icons.search_off,
+                  text: query.isNotEmpty
+                      ? context.l.dmNoLoadedMatches
+                      : _tab == DmInboxTab.requests
+                      ? context.l.noRequests
+                      : _unreadOnly
+                      ? context.l.noUnreadChats
+                      : context.l.noChats,
+                ),
+              for (final (index, page) in pages.indexed)
+                if (page.hasError)
+                  (_) => RequestFeedback(
+                    page.error!,
+                    () => ref.invalidate(dmInboxProvider(queries[index])),
+                  )
+                else if (page.isLoading && !firstLoadSkeleton && !usingCache)
+                  (_) => const Center(
+                    child: SadaLoadingIndicator(showLabel: true),
+                  ),
+              if (!usingCache)
+                if (pages.last.asData?.value.page.nextCursor case final cursor?)
+                  if (!_cursors.contains(cursor))
+                    (_) => Center(
+                      child: TextButton(
+                        onPressed: () => setState(() => _cursors.add(cursor)),
+                        child: Text(context.l.showMore),
+                      ),
+                    ),
+            ];
+            return PageBody.builder(
+              topPadding: Space.sm,
+              bottomPadding: Space.xl + ChatComposeFab.scrollClearance(context),
+              itemCount: entries.length,
+              itemBuilder: (context, index) => entries[index](context),
+            );
+          },
         ),
       ),
     );
