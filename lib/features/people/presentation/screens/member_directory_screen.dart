@@ -60,6 +60,11 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
       ? _exploreScrollOffset
       : _scrollOffset;
   final Set<String> _membersBeingUpdated = {};
+
+  /// Optimistic follow state and blocked-row hiding. Applying these locally
+  /// (instead of invalidating every directory page) keeps scroll position.
+  final Map<String, bool> _followingOverrides = {};
+  final Set<String> _blockedIds = {};
   bool _restoreScrollAfterData = false;
   bool _seenDirectory = false;
 
@@ -213,7 +218,13 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
         );
       }
     }
-    final members = byId.values.toList();
+    final members = [
+      for (final member in byId.values)
+        if (!_blockedIds.contains(member.id))
+          _followingOverrides.containsKey(member.id)
+              ? member.withFollowing(_followingOverrides[member.id]!)
+              : member,
+    ];
     if (pageStates.every((state) => !state.isLoading)) {
       _restoreScrollOffsetAfterData();
     }
@@ -249,7 +260,7 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
         ? ref.watch(unreadFollowerIdsProvider)
         : const <String>{};
     final knownChatPeers = <String>{};
-    if (!_isConnections && members.isNotEmpty) {
+    if (members.isNotEmpty) {
       // Reuse inbox pages already loaded by Chats; never start lookups per row.
       for (final tab in DmInboxTab.values) {
         final inbox = dmInboxProvider((tab: tab, cursor: null));
@@ -510,9 +521,17 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
     } catch (error) {
       if (mounted) {
         ref.invalidate(memberPagePresenceProvider);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              requestMessage(
+                context,
+                error,
+                contextMessage: context.l.roomUnavailable,
+              ),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _membersBeingUpdated.remove(member.id));
@@ -521,20 +540,32 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
 
   Future<void> _toggleFollow(MemberSummary member) async {
     if (!_membersBeingUpdated.add(member.id)) return;
-    setState(() {});
+    final target = !member.following;
+    setState(() => _followingOverrides[member.id] = target);
     try {
       await ref
           .read(memberRelationshipActionsProvider)
-          .setFollowing(member.id, !member.following);
+          .setFollowing(member.id, target);
+      if (mounted && !target) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.l.unfollowedPersonSaved(member.name)),
+            action: SnackBarAction(
+              label: context.l.undo,
+              onPressed: () => _toggleFollow(member.withFollowing(false)),
+            ),
+          ),
+        );
+      }
     } catch (error) {
       if (mounted) {
+        setState(() => _followingOverrides[member.id] = member.following);
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
       }
     } finally {
       if (mounted) {
-        ref.invalidate(memberPageProvider);
         setState(() => _membersBeingUpdated.remove(member.id));
       }
     }
@@ -571,25 +602,50 @@ class _MemberDirectoryState extends ConsumerState<MemberDirectoryScreen>
     if (!confirmed || !current() || !_membersBeingUpdated.add(member.id)) {
       return;
     }
-    setState(() {});
+    setState(() => _blockedIds.add(member.id));
     try {
       await ref
           .read(memberRelationshipActionsProvider)
           .setBlocked(member.id, true);
       if (!mounted || !current()) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l.blockedPeople)));
+      ref.invalidate(blockedMembersProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(context.l.blockedPersonSaved(member.name)),
+          action: SnackBarAction(
+            label: context.l.undo,
+            onPressed: () => unawaited(_unblockMember(member)),
+          ),
+        ),
+      );
     } catch (error) {
       if (mounted && current()) {
+        setState(() => _blockedIds.remove(member.id));
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
       }
     } finally {
-      if (mounted && current()) {
-        ref.invalidate(memberPageProvider);
-        ref.invalidate(blockedMembersProvider);
+      if (mounted) setState(() => _membersBeingUpdated.remove(member.id));
+    }
+  }
+
+  Future<void> _unblockMember(MemberSummary member) async {
+    if (!_membersBeingUpdated.add(member.id)) return;
+    setState(() => _blockedIds.remove(member.id));
+    try {
+      await ref
+          .read(memberRelationshipActionsProvider)
+          .setBlocked(member.id, false);
+      if (mounted) ref.invalidate(blockedMembersProvider);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _blockedIds.add(member.id));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
       }
+    } finally {
       if (mounted) setState(() => _membersBeingUpdated.remove(member.id));
     }
   }

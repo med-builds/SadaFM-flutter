@@ -35,13 +35,15 @@ final memberPageProvider = FutureProvider.autoDispose
             page: q.page + 1,
           );
         }
-      } else if (q.term.isNotEmpty &&
-          q.term.characters.length < (q.list == 'search' ? 1 : 2)) {
+      } else if (q.term.isNotEmpty && q.term.characters.length < 2) {
         return MemberPage(const [], null);
+      } else if (q.term.isNotEmpty) {
+        // Typed search uses /users/search like web; language filters and
+        // cursor paging belong to Explore browse only, so they are not sent.
+        rows = (await api.search(q.term)).data as List;
       } else if (q.list == 'explore') {
         final page =
             (await api.explore(
-                  query: q.term.isEmpty ? null : q.term,
                   spokenLanguage: q.spokenLanguage,
                   learningLanguage: q.learningLanguage,
                   afterTime: q.afterTime,
@@ -60,8 +62,6 @@ final memberPageProvider = FutureProvider.autoDispose
             page: 0,
           );
         }
-      } else if (q.term.isNotEmpty) {
-        rows = (await api.search(q.term)).data as List;
       } else {
         final page =
             (await api.matches(

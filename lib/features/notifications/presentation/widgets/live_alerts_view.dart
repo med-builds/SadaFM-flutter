@@ -10,6 +10,7 @@ import 'package:sadafm_mobile/features/notifications/presentation/providers/live
 import 'package:sadafm_mobile/features/notifications/presentation/providers/alert_presentation.dart';
 import 'package:sadafm_mobile/features/notifications/presentation/widgets/live_alert_row.dart';
 import 'package:sadafm_mobile/features/notifications/presentation/widgets/alerts_inbox.dart';
+import 'package:sadafm_mobile/features/notifications/presentation/widgets/list_skeleton.dart';
 
 typedef AlertSwipe = ({String id, SwipeRevealSide side});
 
@@ -48,6 +49,8 @@ class LiveAlertsView extends StatelessWidget {
     this.onRefresh,
     this.onMessage,
     this.messageBusy = false,
+    this.busyIds = const {},
+    this.messageBusyId,
     this.revealedAlert,
     this.onSwipeChanged,
     super.key,
@@ -84,6 +87,11 @@ class LiveAlertsView extends StatelessWidget {
   final AlertSwipe? revealedAlert;
   final String? viewerId;
   final bool messageBusy;
+
+  /// Per-item busy state: one alert updating must not freeze the list.
+  /// [busy] remains for whole-inbox operations (mark all, clear).
+  final Set<String> busyIds;
+  final String? messageBusyId;
   final Future<void> Function()? onRefresh;
   final ValueChanged<InboxItem>? onMessage;
   final void Function(String id, SwipeRevealSide? side)? onSwipeChanged;
@@ -100,22 +108,43 @@ class LiveAlertsView extends StatelessWidget {
         ((filter == NotificationFilter.all ||
                 filter == NotificationFilter.unread) &&
             (unreadCount ?? 0) > 0);
+    final entries = _entries(visibleItems);
     return Scaffold(
       appBar: AppBar(
         title: Text(context.l.alerts),
         actionsPadding: const EdgeInsetsDirectional.only(end: Space.md),
         actions: [
           if ((unreadCount ?? 0) > 0 && onMarkAllRead != null)
-            IconButton.filledTonal(
-              key: const ValueKey('alerts-mark-all-read'),
-              tooltip: context.l.markRead,
-              icon: const Icon(Icons.done_all),
-              style: IconButton.styleFrom(
-                backgroundColor: context.colors.primaryContainer,
-                foregroundColor: context.colors.onPrimaryContainer,
+            // Label + count where it fits; icon + count badge (same
+            // tooltip/semantics) on narrow screens or large text.
+            if (MediaQuery.sizeOf(context).width >= 420 &&
+                !SadaLayout.stacksForLargeText(context, at: 14))
+              FilledButton.tonalIcon(
+                key: const ValueKey('alerts-mark-all-read'),
+                icon: const Icon(Icons.done_all),
+                style: FilledButton.styleFrom(
+                  backgroundColor: context.colors.primaryContainer,
+                  foregroundColor: context.colors.onPrimaryContainer,
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: busy ? null : onMarkAllRead,
+                label: Text(context.l.alertMarkAllReadCount(unreadCount!)),
+              )
+            else
+              IconButton.filledTonal(
+                key: const ValueKey('alerts-mark-all-read'),
+                tooltip: context.l.alertMarkAllReadCount(unreadCount!),
+                icon: Badge.count(
+                  count: unreadCount!,
+                  maxCount: 99,
+                  child: const Icon(Icons.done_all),
+                ),
+                style: IconButton.styleFrom(
+                  backgroundColor: context.colors.primaryContainer,
+                  foregroundColor: context.colors.onPrimaryContainer,
+                ),
+                onPressed: busy ? null : onMarkAllRead,
               ),
-              onPressed: busy ? null : onMarkAllRead,
-            ),
           SadaContextMenu(
             icon: Icons.more_vert,
             enabled: !busy,
@@ -140,7 +169,7 @@ class LiveAlertsView extends StatelessWidget {
           ),
         ],
       ),
-      body: AlertsInbox(
+      body: AlertsInbox.builder(
         options: {
           for (final value in NotificationFilter.values)
             value: alertFilterLabel(context, value),
@@ -148,67 +177,67 @@ class LiveAlertsView extends StatelessWidget {
         onRefresh: onRefresh,
         value: filter,
         onChanged: busy ? null : onSetFilter,
-        children: [
-          if (streamError != null)
-            _recovery(context, streamError!, onRetryStream),
-
-          if (error != null && items.isEmpty)
-            _recovery(context, error!, onRetry)
-          else if (isLoading && items.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: Space.xxl),
-              child: Center(
-                child: SadaLoadingIndicator(showLabel: true, expressive: true),
-              ),
-            )
-          else if (visibleItems.isEmpty &&
-              error == null &&
-              moreError == null &&
-              !isLoadingMore &&
-              !isLoading)
-            nextCursor == null
-                ? _buildEmptyState(context)
-                : Padding(
-                    padding: const EdgeInsets.only(top: Space.xl),
-                    child: Text(
-                      context.l.noMatchingLoadedAlerts,
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-          else if (visibleItems.isNotEmpty)
-            ..._buildInbox(context, visibleItems),
-          if (error != null && items.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: Space.md),
-              child: _recovery(context, error!, onRetry),
-            ),
-          if (isLoading && items.isNotEmpty || isLoadingMore)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: Space.sm),
-              child: SadaMotion.shouldReduceMotion(context)
-                  ? SadaLoadingIndicator(showLabel: true)
-                  : LinearProgressIndicator(semanticsLabel: context.l.loading),
-            ),
-          if (moreError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: Space.md),
-              child: _recovery(context, moreError!, onRetry),
-            ),
-          if (nextCursor != null && moreError == null && !isLoadingMore)
-            Padding(
-              padding: const EdgeInsets.only(top: Space.md),
-              child: Center(
-                child: OutlinedButton.icon(
-                  onPressed: busy || isLoading ? null : onLoadMore,
-                  icon: const Icon(Icons.expand_more),
-                  label: Text(context.l.showMore),
-                ),
-              ),
-            ),
-        ],
+        // Row widgets build lazily as they scroll into view; only the
+        // lightweight builder closures are created up front.
+        itemCount: entries.length,
+        itemBuilder: (context, index) => entries[index](context),
       ),
     );
   }
+
+  List<Widget Function(BuildContext)> _entries(List<InboxItem> visibleItems) =>
+      [
+        if (streamError != null)
+          (context) => _recovery(context, streamError!, onRetryStream),
+        if (error != null && items.isEmpty)
+          (context) => _recovery(context, error!, onRetry)
+        else if (isLoading && items.isEmpty)
+          (_) => const ListSkeleton()
+        else if (visibleItems.isEmpty &&
+            error == null &&
+            moreError == null &&
+            !isLoadingMore &&
+            !isLoading)
+          (context) => nextCursor == null
+              ? _buildEmptyState(context)
+              : Padding(
+                  padding: const EdgeInsets.only(top: Space.xl),
+                  child: Text(
+                    context.l.noMatchingLoadedAlerts,
+                    textAlign: TextAlign.center,
+                  ),
+                )
+        else if (visibleItems.isNotEmpty)
+          ..._buildInbox(visibleItems),
+        if (error != null && items.isNotEmpty)
+          (context) => Padding(
+            padding: const EdgeInsets.only(top: Space.md),
+            child: _recovery(context, error!, onRetry),
+          ),
+        if (isLoading && items.isNotEmpty || isLoadingMore)
+          (context) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: Space.sm),
+            child: SadaMotion.shouldReduceMotion(context)
+                ? SadaLoadingIndicator(showLabel: true)
+                : LinearProgressIndicator(semanticsLabel: context.l.loading),
+          ),
+        if (moreError != null)
+          (context) => Padding(
+            padding: const EdgeInsets.only(top: Space.md),
+            child: _recovery(context, moreError!, onRetry),
+          ),
+        if (nextCursor != null && moreError == null && !isLoadingMore)
+          (context) => Padding(
+            padding: const EdgeInsets.only(top: Space.md),
+            child: Center(
+              child: OutlinedButton.icon(
+                onPressed: busy || isLoading ? null : onLoadMore,
+                icon: const Icon(Icons.expand_more),
+                label: Text(context.l.showMore),
+              ),
+            ),
+          ),
+      ];
 
   Widget _recovery(BuildContext context, Object failure, VoidCallback retry) =>
       Card.filled(
@@ -218,8 +247,7 @@ class LiveAlertsView extends StatelessWidget {
         child: RequestFeedback(failure, retry),
       );
 
-  Iterable<Widget> _buildInbox(
-    BuildContext context,
+  Iterable<Widget Function(BuildContext)> _buildInbox(
     List<InboxItem> items,
   ) sync* {
     final now = DateTime.now();
@@ -228,7 +256,7 @@ class LiveAlertsView extends StatelessWidget {
       final groups = groupAlerts(entries);
       if (groups.isEmpty) continue;
       if (filter != NotificationFilter.unread || day != AlertDay.today) {
-        yield Padding(
+        yield (context) => Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(
             Space.sm,
             Space.sm,
@@ -246,16 +274,14 @@ class LiveAlertsView extends StatelessWidget {
         );
       }
       for (final (index, group) in groups.indexed) {
-        if (index != 0) yield const SizedBox(height: Space.xs);
+        if (index != 0) yield (_) => const SizedBox(height: Space.xs);
         if (group.length == 1) {
-          yield _row(
-            context,
-            group.first,
-            first: index == 0,
-            last: index == groups.length - 1,
-          );
+          final item = group.first;
+          final first = index == 0;
+          final last = index == groups.length - 1;
+          yield (context) => _row(context, item, first: first, last: last);
         } else {
-          yield _buildGroup(context, group);
+          yield (context) => _buildGroup(context, group);
         }
       }
     }
@@ -269,14 +295,15 @@ class LiveAlertsView extends StatelessWidget {
     bool compact = false,
   }) {
     final swipe = onSwipeChanged;
-    // Alerts retain a physical rightward trash gesture in RTL as well.
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    final rightward = rtl ? SwipeRevealSide.trailing : SwipeRevealSide.leading;
-    final leftward = rtl ? SwipeRevealSide.leading : SwipeRevealSide.trailing;
+    final itemBusy = busy || busyIds.contains(item.id);
+    // Logical sides only: SwipeActionReveal mirrors the gesture in RTL,
+    // so remove stays on the leading side in both directions.
     final selectedSide = swipe != null && revealedAlert?.id == item.id
         ? revealedAlert?.side
         : null;
-    final side = item.read && selectedSide == leftward ? null : selectedSide;
+    final side = item.read && selectedSide == SwipeRevealSide.trailing
+        ? null
+        : selectedSide;
     final row = LiveAlertRow(
       key: ValueKey(item.id),
       item: item,
@@ -284,7 +311,7 @@ class LiveAlertsView extends StatelessWidget {
           ? item.body!
           : _title(context, item),
       imageOrigin: imageOrigin,
-      busy: busy,
+      busy: itemBusy,
       relationshipBusy: relationshipBusyIds.contains(item.actorId),
       action: actionFor(item),
       roomStatus: roomStatusFor(item),
@@ -293,7 +320,7 @@ class LiveAlertsView extends StatelessWidget {
       onMessage: onMessage != null && canMessageAlert(item, viewerId)
           ? () => onMessage!(item)
           : null,
-      messageBusy: messageBusy,
+      messageBusy: messageBusy || messageBusyId == item.id,
       onMarkRead: () => onMarkRead(item),
       onRemove: () => onRemove(item),
       onFollowBack: () => onFollowBack(item),
@@ -318,12 +345,12 @@ class LiveAlertsView extends StatelessWidget {
     return SwipeActionReveal(
       key: ValueKey('alert-swipe-${item.id}'),
       side: side,
-      enabled: !busy,
-      destructiveSide: rightward,
+      enabled: !itemBusy,
+      destructiveSide: SwipeRevealSide.leading,
       onFullSwipe: remove.onPressed,
       onSideChanged: (side) => swipe(item.id, side),
-      actions: rtl ? [remove] : [if (!item.read) read],
-      leadingActions: rtl ? [if (!item.read) read] : [remove],
+      actions: [if (!item.read) read],
+      leadingActions: [remove],
       child: row,
     );
   }
@@ -334,9 +361,24 @@ class LiveAlertsView extends StatelessWidget {
     final actor = first.actor?.trim().isNotEmpty == true
         ? first.actor!
         : context.l.someone;
+    final followerNames = [
+      for (final item in items)
+        if (item.actor?.trim().isNotEmpty == true) item.actor!.trim(),
+    ];
     final title = switch (first.type) {
+      'NEW_FOLLOWER' when followerNames.length >= 2 && items.length > 2 =>
+        context.l.alertGroupedFollowersNamed(
+          followerNames.take(2).join(', '),
+          items.length - 2,
+        ),
       'NEW_FOLLOWER' => context.l.alertGroupedFollowers(items.length),
       'HOST_WENT_LIVE' => context.l.alertGroupedRooms(actor, items.length),
+      'COMMENT_MENTION'
+          when items.every((item) => item.type == 'COMMENT_MENTION') =>
+        context.l.alertGroupedMentions(items.length, actor),
+      'COMMENT_REPLY'
+          when items.every((item) => item.type == 'COMMENT_REPLY') =>
+        context.l.alertGroupedReplies(items.length, actor),
       _ => context.l.alertGroupedComments(actor, items.length),
     };
     final live = <String, InboxItem>{};

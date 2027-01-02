@@ -140,6 +140,7 @@ class _LiveNotificationsSheetState
     extends ConsumerState<LiveNotificationsSheet> {
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _saved = false;
   bool? _muted;
   Object? _loadError;
 
@@ -178,15 +179,18 @@ class _LiveNotificationsSheetState
 
   Future<void> _setMuted(bool muted) async {
     if (_isSaving || _isLoading) return;
+    // Optimistic: the switch moves now and rolls back on failure.
     setState(() {
       _isSaving = true;
+      _saved = false;
+      _muted = muted;
       _loadError = null;
     });
     try {
       await ref
           .read(memberRelationshipActionsProvider)
           .setLiveNotificationsMuted(widget.memberId, muted: muted);
-      if (mounted) setState(() => _muted = muted);
+      if (mounted) setState(() => _saved = true);
     } catch (error) {
       if (!mounted) return;
       bool? currentMuted;
@@ -230,6 +234,22 @@ class _LiveNotificationsSheetState
               if (_isSaving)
                 const Center(
                   child: SadaLoadingIndicator(strokeWidth: 2, showLabel: true),
+                )
+              else if (_saved)
+                Semantics(
+                  liveRegion: true,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: Space.xs,
+                    children: [
+                      Icon(
+                        Icons.check_circle_outline,
+                        size: 18,
+                        color: context.colors.primary,
+                      ),
+                      Text(context.l.settingsSaved),
+                    ],
+                  ),
                 ),
               if (_loadError case final error?)
                 Card.filled(

@@ -23,10 +23,14 @@ class PresenceApi {
     if (userIds.isEmpty || userIds.length > 500) {
       throw ArgumentError('Presence lookup requires 1–500 user IDs.');
     }
+    // Read-only batch lookup: opt in to transient retry. The shared client
+    // currently only retries GET, so this takes effect if/when it permits
+    // opted-in read-only POSTs (same for the chats peers batch).
     return http.request(
       'POST',
       ['voice-rooms', 'presence', 'batch'],
       body: {'userIds': userIds},
+      retryTransient: true,
     );
   }
 }

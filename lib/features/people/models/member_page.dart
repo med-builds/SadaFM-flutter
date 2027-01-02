@@ -53,6 +53,21 @@ class MemberSummary {
     liveRoomId: roomId,
   );
 
+  MemberSummary withFollowing(bool value) => MemberSummary._(
+    id: id,
+    name: name,
+    username: username,
+    avatarUrl: avatarUrl,
+    language: language,
+    nativeLanguages: nativeLanguages,
+    learningLanguages: learningLanguages,
+    following: value,
+    followsMe: followsMe,
+    countryCode: countryCode,
+    matchExplanation: matchExplanation,
+    liveRoomId: liveRoomId,
+  );
+
   final String id, name, username, language;
   final String? avatarUrl, countryCode;
   final List<String> nativeLanguages;

@@ -13,12 +13,26 @@ class AlertsInbox<T> extends StatelessWidget {
     required this.children,
     this.onRefresh,
     super.key,
-  });
+  }) : itemCount = null,
+       itemBuilder = null;
+
+  /// Lazy variant: rows build only as they scroll into view.
+  const AlertsInbox.builder({
+    required this.options,
+    required this.value,
+    required this.onChanged,
+    required this.itemCount,
+    required this.itemBuilder,
+    this.onRefresh,
+    super.key,
+  }) : children = const [];
 
   final Map<T, String> options;
   final T value;
   final ValueChanged<T>? onChanged;
   final List<Widget> children;
+  final int? itemCount;
+  final IndexedWidgetBuilder? itemBuilder;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -69,14 +83,33 @@ class AlertsInbox<T> extends StatelessWidget {
               ),
           ],
         );
-        final list = PageBody(
-          key: PageStorageKey('alerts-$value'),
-          topPadding: Space.sm,
-          children: [
-            if (!pinned) ...[filters, const SizedBox(height: Space.sm)],
-            ...children,
-          ],
-        );
+        final builder = itemBuilder;
+        final list = builder == null
+            ? PageBody(
+                key: PageStorageKey('alerts-$value'),
+                topPadding: Space.sm,
+                children: [
+                  if (!pinned) ...[filters, const SizedBox(height: Space.sm)],
+                  ...children,
+                ],
+              )
+            : PageBody.builder(
+                key: PageStorageKey('alerts-$value'),
+                topPadding: Space.sm,
+                itemCount: itemCount! + (pinned ? 0 : 1),
+                itemBuilder: (context, index) {
+                  if (!pinned && index == 0) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        filters,
+                        const SizedBox(height: Space.sm),
+                      ],
+                    );
+                  }
+                  return builder(context, pinned ? index : index - 1);
+                },
+              );
         final refresh = onRefresh;
         final feed = refresh == null
             ? list

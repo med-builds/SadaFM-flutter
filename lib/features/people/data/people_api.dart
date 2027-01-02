@@ -15,6 +15,7 @@ class PeopleApi {
     return http.request(
       'GET',
       ['users', 'matchmaking'],
+      retryTransient: true,
       query: {
         'size': '20',
         'nativeLang': ?nativeLanguage,
@@ -39,6 +40,7 @@ class PeopleApi {
     return http.request(
       'GET',
       ['users', 'explore'],
+      retryTransient: true,
       query: {
         'size': '20',
         'q': ?query,
@@ -50,7 +52,9 @@ class PeopleApi {
     );
   }
 
-  Future<ApiResponse> search(String query, {int size = 20}) {
+  /// Typed search, as on web: GET /users/search?q=&size=30 returning a
+  /// plain list. Explore is browse-only (language filters, cursor paging).
+  Future<ApiResponse> search(String query, {int size = 30}) {
     if (query.trim().isEmpty ||
         query.length > peopleSearchLimit ||
         size < 1 ||
@@ -60,6 +64,7 @@ class PeopleApi {
     return http.request(
       'GET',
       ['users', 'search'],
+      retryTransient: true,
       query: {'q': query, 'size': '$size'},
     );
   }

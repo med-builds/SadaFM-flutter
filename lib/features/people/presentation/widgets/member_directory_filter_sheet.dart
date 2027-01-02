@@ -306,14 +306,17 @@ class _MemberDirectoryFilterSheetState
     final selection = spoken ? _spokenLanguage : _learningLanguage;
     final title = spoken ? context.l.theySpeak : context.l.theyAreLearning;
     final colors = context.colors;
-    final roleAccent = spoken ? SadaAccent.ocean : SadaAccent.lavender;
+    // Ocean selection for both roles (primaryContainer), spoken and learning.
+    final roleAccent = SadaAccent.ocean;
     final accent = roleAccent.colors(colors);
     // Keep the panel quieter than its selected role-specific choice so the shape
     // and tonal selection remain visible in both themes.
-    final panel = Color.alphaBlend(
-      accent.container.withValues(alpha: .36),
-      colors.surface,
-    );
+    final panel = MediaQuery.highContrastOf(context)
+        ? colors.surfaceContainerLow
+        : Color.alphaBlend(
+            accent.container.withValues(alpha: .36),
+            colors.surface,
+          );
     Widget choice(String? code, String label) => peopleLanguageChoice(
       context,
       key: ValueKey('people-filter-${role.name}-${code ?? "all"}'),

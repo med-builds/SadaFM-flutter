@@ -9,6 +9,7 @@ import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/connections/presentation/providers/member_relationships.dart';
 import 'package:sadafm_mobile/features/notifications/presentation/providers/alert_presentation.dart';
 import 'package:sadafm_mobile/features/notifications/presentation/providers/live_inbox.dart';
+import 'package:sadafm_mobile/features/notifications/presentation/widgets/cached_avatar.dart';
 
 class LiveAlertRow extends ConsumerStatefulWidget {
   const LiveAlertRow({
@@ -161,7 +162,7 @@ class _LiveAlertRowState extends ConsumerState<LiveAlertRow> {
             child: Stack(
               alignment: AlignmentDirectional.bottomEnd,
               children: [
-                PersonAvatar(
+                CachedAvatar(
                   item.actor!,
                   radius: 20,
                   imageUrl: item.actorAvatarUrl,
