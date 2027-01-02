@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -70,7 +71,9 @@ void main() {
       'POST',
     ]);
     expect(requests[0].url.path, '/api/v1/voice-rooms/room-id/comments');
-    expect(jsonDecode(requests[0].body), {
+    final correctionBody = jsonDecode(requests[0].body) as Map<String, dynamic>;
+    expect(correctionBody.remove('clientMessageId'), isA<String>());
+    expect(correctionBody, {
       'type': 'CORRECTION',
       'content': 'I am agree with you.',
       'correctedContent': 'I agree with you.',
@@ -86,7 +89,9 @@ void main() {
         },
       ],
     });
-    expect(jsonDecode(requests[1].body), {
+    final gifBody = jsonDecode(requests[1].body) as Map<String, dynamic>;
+    expect(gifBody.remove('clientMessageId'), isA<String>());
+    expect(gifBody, {
       'type': 'GIF',
       'content': 'https://static.klipy.com/example.gif',
       'width': 240,
@@ -227,4 +232,14 @@ void main() {
       });
     },
   );
+
+  test('GIF search times out instead of hanging', () async {
+    final search = RoomGifSearch(
+      client: MockClient((_) => Completer<http.Response>().future),
+      apiKey: 'public-key',
+      timeout: const Duration(milliseconds: 20),
+    );
+    addTearDown(search.client.close);
+    await expectLater(search.search('hello'), throwsA(isA<TimeoutException>()));
+  });
 }

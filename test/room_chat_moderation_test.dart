@@ -299,7 +299,10 @@ void main() {
       tester.widget<TextField>(tip).controller!.text,
       'Agree is already a verb.',
     );
-    expect(find.textContaining('Try again'), findsOneWidget);
+    expect(
+      find.text('Couldn’t complete that request. Try again.'),
+      findsOneWidget,
+    );
     final payload = {
       'type': 'CORRECTION',
       'content': 'I am agree with you.',
@@ -307,14 +310,26 @@ void main() {
       'tip': 'Agree is already a verb.',
       'replyTo': 'original',
     };
-    expect(jsonDecode(writes.single.body), payload);
+    final firstBody = jsonDecode(writes.single.body) as Map<String, dynamic>;
+    final clientMessageId = firstBody.remove('clientMessageId');
+    expect(clientMessageId, isA<String>());
+    expect(firstBody, payload);
+    // The failed correction also stays in the feed as a pending comment
+    // with its own retry, keyed by the same client id.
+    expect(
+      find.byKey(ValueKey('room-pending-retry-$clientMessageId')),
+      findsOneWidget,
+    );
 
     fail = false;
     await tester.ensureVisible(send);
     await tester.tap(send);
     await tester.pumpAndSettle();
     expect(field, findsNothing);
-    expect(jsonDecode(writes.last.body), payload);
+    final retryBody = jsonDecode(writes.last.body) as Map<String, dynamic>;
+    // The retry of the same correction reuses the idempotency client id.
+    expect(retryBody.remove('clientMessageId'), clientMessageId);
+    expect(retryBody, payload);
     expect(voice.joined!.messages.first.content, 'I am agree with you.');
     final card = find.byType(LanguageCorrectionCard);
     expect(
@@ -593,7 +608,7 @@ void main() {
     ]);
   });
 
-  testWidgets('non-hosts do not get host-only comment controls', (
+  testWidgets('non-host moderators do not get host-only comment controls', (
     tester,
   ) async {
     final voice =
@@ -643,13 +658,16 @@ void main() {
       ),
     );
 
-    expect(find.byTooltip('Comment actions'), findsNothing);
+    // The visible More button is for everyone; host-only controls are not.
+    expect(find.byTooltip('Comment actions'), findsOneWidget);
     expect(find.byTooltip('Set topic'), findsNothing);
     await tester.longPress(
       find.textContaining('Good morning', findRichText: true),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Delete comment'), findsNothing);
+    // Delete is host/moderator-only and this comment is not the host's,
+    // so the moderator gets it; setting the topic stays host-only above.
+    expect(find.text('Delete comment'), findsOneWidget);
     expect(find.text('Copy'), findsOneWidget);
     expect(find.text('Pin comment'), findsOneWidget);
   });
@@ -1243,9 +1261,23 @@ void main() {
       (request) => request.method == 'POST',
     );
     expect(successfulPost.headers['authorization'], 'Bearer token');
-    expect(jsonDecode(successfulPost.body), {
-      'type': 'TEXT',
-      'content': draft.trim(),
-    });
+    final successfulBody =
+        jsonDecode(successfulPost.body) as Map<String, dynamic>;
+    final clientMessageId = successfulBody.remove('clientMessageId');
+    expect(clientMessageId, isA<String>());
+    // The retry of the same draft reuses the idempotency client id.
+    final commentPosts = requests.where(
+      (request) =>
+          request.method == 'POST' && request.url.path.endsWith('/comments'),
+    );
+    expect(
+      commentPosts.map(
+        (request) =>
+            (jsonDecode(request.body)
+                as Map<String, dynamic>)['clientMessageId'],
+      ),
+      everyElement(clientMessageId),
+    );
+    expect(successfulBody, {'type': 'TEXT', 'content': draft.trim()});
   });
 }

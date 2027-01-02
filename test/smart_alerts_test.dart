@@ -194,7 +194,13 @@ void main() {
       );
       await tester.pumpAndSettle();
       final action = find.byKey(const ValueKey('alerts-mark-all-read'));
-      expect(tester.widget<IconButton>(action).tooltip, 'Mark all as read');
+      // Wide app bar: labeled tonal pill carrying the unread count.
+      expect(action, findsOneWidget);
+      expect(
+        find.descendant(of: action, matching: find.text('Mark all read (1)')),
+        findsOneWidget,
+      );
+      expect(tester.widget<FilledButton>(action).onPressed, isNotNull);
       expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
       await tester.tap(action);
       expect(reads, 1);
@@ -205,7 +211,7 @@ void main() {
       await tester.tap(more);
       await tester.pumpAndSettle();
       expect(
-        find.widgetWithText(MenuItemButton, 'Mark all as read'),
+        find.widgetWithText(MenuItemButton, 'Mark all read (1)'),
         findsNothing,
       );
       expect(tester.takeException(), isNull);
@@ -1221,7 +1227,7 @@ void main() {
     ('en', true),
   ]) {
     testWidgets(
-      'alert right-swipe reveals one icon without deleting ($language, reduced=$reduceMotion)',
+      'alert leading swipe reveals one icon without deleting ($language, reduced=$reduceMotion)',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(320, 700);
@@ -1282,13 +1288,18 @@ void main() {
         final label = tester.element(first).l.alertSwipeRemove;
         final action = find.byTooltip(label);
         final icon = find.byIcon(Icons.delete_outline);
-        final initialLeft = tester
-            .getTopLeft(find.byKey(const ValueKey('alert-surface-one')))
-            .dx;
+        final surface = tester.getRect(
+          find.byKey(const ValueKey('alert-surface-one')),
+        );
+        // Logical sides mirror in RTL: remove is leading, read trailing,
+        // so the physical drag directions flip with directionality.
+        final rtl = language == 'ar';
+        final revealRead = Offset(rtl ? 100 : -100, 0);
+        final revealRemove = Offset(rtl ? -100 : 100, 0);
         expect(action, findsNothing);
 
         final markRead = find.byTooltip(tester.element(first).l.markOneRead);
-        await tester.drag(first, const Offset(-100, 0));
+        await tester.drag(first, revealRead);
         await tester.pumpAndSettle();
         expect(action, findsNothing);
         expect(markRead.hitTestable(), findsOneWidget);
@@ -1297,13 +1308,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(reads, ['one']);
         expect(open, isNull);
-        await tester.drag(first, const Offset(-100, 0));
+        await tester.drag(first, revealRead);
         await tester.pumpAndSettle();
         expect(markRead, findsNothing);
         expect(removals, isEmpty);
 
         final touch = await tester.startGesture(tester.getCenter(first));
-        await touch.moveBy(const Offset(28, 0));
+        await touch.moveBy(Offset(rtl ? -28 : 28, 0));
         await tester.pump();
         expect(open, isNull);
         expect(icon, findsOneWidget);
@@ -1314,7 +1325,7 @@ void main() {
         );
         expect(icon.hitTestable(), findsNothing);
         expect(removals, isEmpty);
-        await touch.moveBy(const Offset(22, 0));
+        await touch.moveBy(Offset(rtl ? -22 : 22, 0));
         await touch.up();
         await tester.pump();
         expect(open?.id, 'one');
@@ -1327,19 +1338,24 @@ void main() {
         expect(open?.id, 'one');
         expect(icon, findsOneWidget);
         expect(find.text(label), findsNothing);
-        expect(tester.getCenter(icon).dx, lessThan(initialLeft + 64));
+        // Remove sits at the leading edge: left in LTR, right in RTL.
+        if (rtl) {
+          expect(tester.getCenter(icon).dx, greaterThan(surface.right - 64));
+        } else {
+          expect(tester.getCenter(icon).dx, lessThan(surface.left + 64));
+        }
         expect(removals, isEmpty);
 
-        await tester.drag(first, const Offset(-100, 0));
+        await tester.drag(first, revealRead);
         await tester.pumpAndSettle();
         expect(open, isNull);
         expect(removals, isEmpty);
 
-        await tester.drag(first, const Offset(100, 0));
+        await tester.drag(first, revealRemove);
         await tester.pumpAndSettle();
         expect(open?.id, 'one');
 
-        await tester.drag(second, const Offset(100, 0));
+        await tester.drag(second, revealRemove);
         await tester.pumpAndSettle();
         expect(action, findsOneWidget);
         expect(open?.id, 'two');

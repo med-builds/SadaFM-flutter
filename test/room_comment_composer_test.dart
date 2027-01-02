@@ -335,6 +335,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('room-send-comment')));
     await tester.pumpAndSettle();
 
+    expect(postBody.remove('clientMessageId'), isA<String>());
     expect(postBody, {
       'type': 'TEXT',
       'content': '@nora can you help?',
@@ -628,6 +629,7 @@ void main() {
       Navigator.of(tester.element(field)).pop(gif);
       await tester.pumpAndSettle();
 
+      expect(posted!.remove('clientMessageId'), isA<String>());
       expect(posted, {
         'type': 'GIF',
         'content': gif.url,

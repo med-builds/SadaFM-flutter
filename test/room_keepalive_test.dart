@@ -94,12 +94,17 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
 
-    expect(find.text('هذه الغرفة هادئة وقد تُغلق قريبًا.'), findsOneWidget);
+    expect(
+      find.text('ستُغلق هذه الغرفة خلال 60 ثانية إذا لم ينضم أحد.'),
+      findsOneWidget,
+    );
     expect(find.text('أبقِ الغرفة مفتوحة'), findsOneWidget);
     await tester.tap(find.text('أبقِ الغرفة مفتوحة'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
     expect(voice.error, isA<ApiFailure>());
     expect(voice.soloRoomIdleWarning?.targetUserId, 'host');
     expect(find.text('أبقِ الغرفة مفتوحة'), findsOneWidget);
@@ -107,10 +112,13 @@ void main() {
 
     failKeepalive = false;
     await tester.tap(find.text('أبقِ الغرفة مفتوحة'));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
     expect(keepaliveCalls, 2);
     expect(voice.soloRoomIdleWarning?.targetUserId, isNull);
-    expect(find.text('ستبقى الغرفة مفتوحة.'), findsOneWidget);
+    // A 204 does not prove a grant, so the copy never promises the room
+    // will stay open.
+    expect(find.text('تم إرسال طلب التمديد.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -168,23 +176,39 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await tester.pump();
+        await tester.pump();
         expect(tester.takeException(), isNull);
       }
 
       await render(5);
+      expect(
+        find.text(
+          'Stay live adds 5 min. The room closes in 60s if no one joins.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Stay live for 5 min'), findsOneWidget);
       await tester.tap(find.text('Stay live for 5 min'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump();
       expect(calls, 1);
       expect(find.text('Stay live request sent.'), findsOneWidget);
       expect(find.text('Your room will stay open.'), findsNothing);
 
       await render(10);
+      expect(
+        find.text(
+          'Stay live adds 10 min. The room closes in 60s if no one joins.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Stay live for 10 min'), findsOneWidget);
       await render(0);
       expect(
-        find.text('The room will close soon if no one joins.'),
+        find.text(
+          'No extensions left. The room closes in 60s if no one joins.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Stay live for 10 min'), findsNothing);
@@ -198,7 +222,7 @@ void main() {
     }),
   );
 
-  testWidgets('warning is hidden from non-hosts and non-solo rooms', (
+  testWidgets('warning is hidden from non-hosts but not by participant count', (
     tester,
   ) async {
     final voice = _ConnectedVoice(
@@ -240,7 +264,8 @@ void main() {
         ),
       ),
     );
-    expect(find.byType(Card), findsNothing);
+    // A lagging participant count must not hide the server warning.
+    expect(find.byType(Card), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

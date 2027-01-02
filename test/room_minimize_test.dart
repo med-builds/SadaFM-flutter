@@ -396,7 +396,14 @@ void main() {
       addTearDown(voice.dispose);
       await tester.pumpWidget(_roomApp(api: api, voice: voice));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('room-poll-strip')), findsOneWidget);
+      // Peek defaults to the game when both exist; the poll is one
+      // explicit switch away, never an auto-swap.
+      expect(find.byKey(const ValueKey('room-activity-strip')), findsOneWidget);
+      expect(find.byKey(const ValueKey('room-poll-strip')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('room-switch-activity')).hitTestable(),
+        findsOneWidget,
+      );
       final composer = find.byKey(const ValueKey('room-comment-composer-room'));
       await tester.enterText(composer, 'Keep my conversation draft');
       tester.view.viewInsets = const FakeViewPadding(bottom: 260);
@@ -414,8 +421,15 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       tester.view.viewInsets = const FakeViewPadding();
       await tester.pumpAndSettle();
+      // A new personal turn does not auto-swap the peek either.
       expect(find.byKey(const ValueKey('room-activity-strip')), findsOneWidget);
       expect(find.byKey(const ValueKey('room-poll-strip')), findsNothing);
+      expect(voice.draft, 'Keep my conversation draft');
+      // Only the switch action changes what the peek shows.
+      await tester.tap(find.byKey(const ValueKey('room-switch-activity')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('room-poll-strip')), findsOneWidget);
+      expect(find.byKey(const ValueKey('room-activity-strip')), findsNothing);
       expect(voice.draft, 'Keep my conversation draft');
       expect(voice.roomId, 'room');
       expect(tester.takeException(), isNull);

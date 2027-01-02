@@ -242,6 +242,16 @@ void _registerWalkthrough({required bool hostScenario}) {
       final join = find.text('Join room').first;
       await tester.ensureVisible(join);
       await tester.tap(join);
+      // Joining opens the pre-join sheet first; the card behind it shows an
+      // indeterminate joining indicator, so pump the sheet in instead of
+      // settling, and confirm nobody has joined before confirmation.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Before you join'), findsOneWidget);
+      expect(find.byType(LiveRoomScreen), findsNothing);
+      expect(voice.connected, isFalse);
+      expect(writes, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('pre-join-confirm')));
       await tester.pumpAndSettle();
       expect(find.byType(LiveRoomScreen), findsOneWidget);
       expect(voice.joined?.role, viewerRole, reason: '${voice.error}');
@@ -342,17 +352,38 @@ void _registerWalkthrough({required bool hostScenario}) {
       expect(sentReply?['content'], reply);
       expect(voice.draft, '');
       expect(voice.joined!.messages.last.content, reply);
-      Future<void> leaveRoom() async {
+      Future<void> leaveRoom({bool confirm = true}) async {
         final menu = find.byKey(const ValueKey('room-header-guest-menu'));
         expect(menu, findsOneWidget);
         await tester.tap(menu);
         await tester.pumpAndSettle();
         expect(find.text('Room settings'), findsNothing);
         expect(find.text('End room for everyone'), findsNothing);
+        final leavesBefore = writes
+            .where((path) => path.endsWith('/leave'))
+            .length;
         await tester.tap(find.text('Leave room'));
         await tester.pumpAndSettle();
+        // Leaving always asks first; nothing is sent before confirmation,
+        // and cancelling sends nothing at all.
+        expect(find.text('Leave this room?'), findsOneWidget);
+        expect(
+          writes.where((path) => path.endsWith('/leave')),
+          hasLength(leavesBefore),
+        );
+        await tester.tap(
+          confirm
+              ? find.widgetWithText(FilledButton, 'Leave')
+              : find.widgetWithText(TextButton, 'Cancel'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Leave this room?'), findsNothing);
       }
 
+      await leaveRoom(confirm: false);
+      expect(find.byType(LiveRoomScreen), findsOneWidget);
+      expect(voice.connected, isTrue);
+      expect(writes.where((path) => path.endsWith('/leave')), isEmpty);
       await leaveRoom();
       expect(find.byType(LiveRoomScreen), findsOneWidget);
       expect(voice.connected, isTrue);

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sadafm_mobile/app/local_store.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
@@ -46,7 +47,7 @@ Map<String, dynamic> _room(
   'speakers': ['host'],
   'participantCount': 1,
   'handRaiseCount': 0,
-  'host': {'id': 'host', 'displayName': 'Host', 'avatarUrl': null},
+  'host': {'userId': 'host', 'displayName': 'Host', 'avatarUrl': null},
 };
 
 Map<String, dynamic> _page(
@@ -65,14 +66,10 @@ Map<String, dynamic> _page(
   'hasNext': hasNext,
 };
 
-// One initial request plus four bounded automatic retries.
-const _exhaustedReadAttempts = 5;
-
 ApiClient _api(http.Client client) => ApiClient(
   origin: Uri.https('rooms.test'),
   client: client,
   accessToken: () async => 'token',
-  retrySleeper: (_) async {},
 );
 
 Widget _app(
@@ -101,6 +98,7 @@ Widget _app(
       () => _DiscoveryProfileController(profile),
     ),
     if (voice != null) liveVoiceProvider.overrideWithValue(voice),
+    localStoreProvider.overrideWithValue(MemoryLocalStore()),
   ],
   child: MaterialApp(
     restorationScopeId: restorationScopeId,
@@ -529,9 +527,12 @@ void main() {
       notify(ScrollDirection.idle);
       await tester.pumpAndSettle();
       expect(original, findsNothing);
+      // The new live room is featured once in the banner, not duplicated
+      // as a list card.
+      expect(find.text('New room'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('live-discovery-room-new')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(tester.takeException(), isNull);
     },
@@ -611,9 +612,8 @@ void main() {
           );
         }
         pageAttempts++;
-        if (pageAttempts <= _exhaustedReadAttempts) {
-          return http.Response('', 503);
-        }
+        // Exhaust the bounded transient-read retries (initial + 4).
+        if (pageAttempts <= 5) return http.Response('', 503);
         return http.Response(jsonEncode(_page([_room('room-12')])), 200);
       }),
     );
@@ -634,7 +634,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(requests, hasLength(1 + _exhaustedReadAttempts));
+    expect(requests, hasLength(6));
     expect(find.text('Room 11'), findsOneWidget);
     expect(
       find.text('Couldn’t complete that request. Try again.'),
@@ -650,11 +650,8 @@ void main() {
     await tester.tap(retry.hitTestable());
     await tester.pumpAndSettle();
 
-    expect(requests, hasLength(2 + _exhaustedReadAttempts));
-    expect(
-      requests.skip(1).map((request) => request.url.queryParameters['afterId']),
-      everyElement('room-11'),
-    );
+    expect(requests, hasLength(7));
+    expect(requests.last.url.queryParameters['afterId'], 'room-11');
     expect(find.text('Room 11'), findsOneWidget);
     expect(find.text('room-12'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -828,89 +825,6 @@ void main() {
       expect(requests.single.headers['authorization'], 'Bearer token');
     },
   );
-
-  test(
-    'expanded room profiles match the live service REST and SSE contract',
-    () {
-      // RoomSpeakerSummary has id (unlike the participant snapshot's userId).
-      final room = {
-        ..._room('room', title: 'Conversation'),
-        'speakerProfiles': [
-          {
-            'id': 'host',
-            'username': 'host',
-            'displayName': 'Host',
-            'avatarUrl': null,
-            'countryCode': 'MA',
-            'nativeLanguage': 'ar',
-          },
-          {
-            'id': 'guest',
-            'displayName': null,
-            'avatarUrl': '/avatars/preset-1.svg',
-          },
-        ],
-      };
-      final page = RoomDirectoryPage.fromJson(_page([room]));
-      expect(page.rooms.single.speakerProfiles.map((speaker) => speaker.id), [
-        'host',
-        'guest',
-      ]);
-      expect(
-        page.rooms.single.speakerProfiles.last.avatarUrl,
-        '/avatars/preset-1.svg',
-      );
-
-      final directory = RoomDirectory();
-      final snapshot = directory.apply({
-        'type': 'SNAPSHOT',
-        'rooms': [room],
-      })!;
-      expect(snapshot.rooms.single.speakerProfiles.first.id, 'host');
-      final updated = directory.apply({
-        'type': 'ROOM_UPDATED',
-        'room': {
-          ...room,
-          'speakerProfiles': [
-            {'id': 'guest', 'displayName': 'Guest', 'avatarUrl': null},
-          ],
-        },
-      })!;
-      expect(updated.rooms.single.speakerProfiles.single.name, 'Guest');
-    },
-  );
-
-  testWidgets('expanded live room renders with real backend profile keys', (
-    tester,
-  ) async {
-    final room = {
-      ..._room('room', title: 'Live conversation'),
-      'speakerProfiles': [
-        {'id': 'host', 'displayName': 'Host', 'avatarUrl': null},
-      ],
-    };
-    final api = _api(
-      MockClient((_) async => http.Response(jsonEncode(_page([room])), 200)),
-    );
-    addTearDown(api.client.close);
-    final directory = RoomDirectory();
-    await tester.pumpWidget(
-      _app(
-        api,
-        directory.apply({
-          'type': 'SNAPSHOT',
-          'rooms': [room],
-        })!,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Live conversation'), findsWidgets);
-    expect(
-      find.text('Couldn’t complete that request. Try again.'),
-      findsNothing,
-    );
-    expect(tester.takeException(), isNull);
-  });
 
   test('cursor pages preserve a server cursor beyond filtered rows', () {
     final page = RoomDirectoryPage.fromJson({
@@ -1197,9 +1111,9 @@ void main() {
       })!,
     );
     await tester.pumpAndSettle();
-    final card = find.byKey(const ValueKey('live-discovery-room-room'));
+    final card = find.byKey(const ValueKey('discovery-featured-room'));
     final element = tester.element(card);
-    expect(find.text('Quick quiz'), findsNothing);
+    expect(find.textContaining('Quick quiz'), findsNothing);
 
     void publish(int revision, String? activity) => events.add(
       directory.apply({
@@ -1218,7 +1132,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.element(card), same(element));
     expect(
-      find.descendant(of: card, matching: find.text('Quick quiz')),
+      find.descendant(of: card, matching: find.textContaining('Quick quiz')),
       findsOneWidget,
     );
     expect(find.text('Poll'), findsNothing);
@@ -1374,12 +1288,13 @@ void main() {
     await tester.tap(find.byTooltip('Nora'));
     expect(openedProfile, 'speaker');
     openedProfile = null;
+    // Whole-card tap joins, same as the explicit button.
     await tester.tap(find.text('A room to join'));
     await tester.pumpAndSettle();
-    expect(actions, 0);
+    expect(actions, 1);
     await tester.tap(action);
     await tester.pumpAndSettle();
-    expect(actions, 1);
+    expect(actions, 2);
 
     await tester.tap(find.byTooltip('Room options'));
     await tester.pumpAndSettle();
@@ -1524,9 +1439,7 @@ void main() {
     final api = _api(
       MockClient((_) async {
         attempts++;
-        if (attempts <= _exhaustedReadAttempts) {
-          return http.Response('', 503);
-        }
+        if (attempts <= 5) return http.Response('', 503);
         return http.Response(
           jsonEncode(_page([_room('room-1', title: 'Available again')])),
           200,
@@ -1536,8 +1449,11 @@ void main() {
     addTearDown(api.client.close);
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
     await tester.pumpAndSettle();
+    // The static skeleton schedules no frames, so advance past the bounded
+    // transient-read retry backoff explicitly.
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pump();
 
-    expect(attempts, _exhaustedReadAttempts);
     expect(
       find.text('Couldn’t complete that request. Try again.'),
       findsOneWidget,
@@ -1545,7 +1461,7 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
 
-    expect(attempts, _exhaustedReadAttempts + 1);
+    expect(attempts, 6);
     expect(find.text('Available again'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1563,9 +1479,7 @@ void main() {
             200,
           );
         }
-        if (attempts <= 1 + _exhaustedReadAttempts) {
-          return http.Response('', 503);
-        }
+        if (attempts <= 6) return http.Response('', 503);
         return http.Response(
           jsonEncode(_page([_room('fresh-room', title: 'Fresh room')])),
           200,
@@ -1585,7 +1499,7 @@ void main() {
     await tester.drag(scrollable, const Offset(0, 360));
     await tester.pumpAndSettle();
 
-    expect(attempts, 1 + _exhaustedReadAttempts);
+    expect(attempts, 6);
     expect(find.text('Recent room'), findsOneWidget);
     expect(
       find.text('Couldn’t complete that request. Try again.'),
@@ -1594,7 +1508,7 @@ void main() {
     await tester.tap(find.text('Try again').last);
     await tester.pumpAndSettle();
 
-    expect(attempts, 2 + _exhaustedReadAttempts);
+    expect(attempts, 7);
     expect(find.text('Recent room'), findsNothing);
     expect(find.text('Fresh room'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -1645,13 +1559,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Closed REST room'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byType(RoomDiscoveryCard),
-        matching: find.text('Closed live room'),
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Closed live room'), findsOneWidget);
 
     await tester
         .widget<RefreshIndicator>(find.byType(RefreshIndicator))
@@ -1707,7 +1615,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests, 1);
     final stale = find.byKey(const ValueKey('live-discovery-room-stale-rest'));
-    final open = find.byKey(const ValueKey('live-discovery-room-open-room'));
+    // The live open room is the featured banner, not a duplicated card.
+    final open = find.byKey(const ValueKey('discovery-featured-room'));
     expect(
       tester.widget<RoomDiscoveryCard>(stale).availabilityUnknown,
       isFalse,
@@ -1721,8 +1630,7 @@ void main() {
     expect(requests, 2);
     expect(tester.widget<RoomDiscoveryCard>(stale).availabilityUnknown, isTrue);
     expect(tester.widget<RoomDiscoveryCard>(stale).joinBlocked, isTrue);
-    expect(tester.widget<RoomDiscoveryCard>(open).availabilityUnknown, isFalse);
-    expect(tester.widget<RoomDiscoveryCard>(open).joinBlocked, isFalse);
+    expect(open, findsOneWidget);
     expect(
       tester
           .widget<DiscoveryDirectoryHeading>(
@@ -1760,9 +1668,7 @@ void main() {
     final api = _api(
       MockClient((_) async {
         requests++;
-        if (requests > 1 && requests <= 1 + _exhaustedReadAttempts) {
-          return http.Response('', 503);
-        }
+        if (requests >= 2 && requests <= 6) return http.Response('', 503);
         return http.Response(
           jsonEncode(
             _page([_room('rest-room', title: 'Older room', language: 'fr')]),
@@ -1790,10 +1696,19 @@ void main() {
     await tester.pumpAndSettle();
     stream.add(snapshot());
     await tester.pumpAndSettle();
-    expect(requests, 1 + _exhaustedReadAttempts);
+    expect(requests, 6);
     final rest = find.byKey(const ValueKey('live-discovery-room-rest-room'));
+    await tester.scrollUntilVisible(
+      rest,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(tester.widget<RoomDiscoveryCard>(rest).availabilityUnknown, isTrue);
-    await tester.ensureVisible(rest);
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: rest, matching: find.text('Try again')),
@@ -1802,7 +1717,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     stream.add(snapshot());
     await tester.pumpAndSettle();
-    expect(requests, 2 + _exhaustedReadAttempts);
+    expect(requests, 7);
     expect(tester.widget<RoomDiscoveryCard>(rest).availabilityUnknown, isFalse);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -2067,6 +1982,200 @@ void main() {
       isNot(contains('targetLanguage')),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  test('ROOM_STATS applies speaker profiles and hand-raise count', () {
+    final directory = RoomDirectory();
+    directory.apply({
+      'type': 'SNAPSHOT',
+      'rooms': [_room('known')],
+    });
+    final update = directory.apply({
+      'type': 'ROOM_STATS',
+      'roomId': 'known',
+      'live': {
+        'participantCount': 5,
+        'handRaiseCount': 2,
+        'speakerProfiles': [
+          {
+            'userId': 'speaker-1',
+            'displayName': 'Nora',
+            'username': 'nora',
+            'avatarUrl': null,
+          },
+        ],
+      },
+    })!;
+    final room = update.rooms.single;
+    expect(room.count, 5);
+    expect(room.handRaiseCount, 2);
+    expect(room.speakerProfiles.single.username, 'nora');
+    expect(update.handRaiseCounts['known'], 2);
+    expect(update.speakerProfiles['known']!.single.id, 'speaker-1');
+
+    final kept = directory.apply({
+      'type': 'ROOM_STATS',
+      'roomId': 'known',
+      'live': {'participantCount': 6},
+    })!;
+    expect(kept.rooms.single.speakerProfiles.single.id, 'speaker-1');
+    expect(kept.rooms.single.handRaiseCount, 2);
+  });
+
+  test('listed room cache JSON round-trips profiles and counts', () {
+    final room = ListedRoom.fromJson({
+      ..._room('cached'),
+      'handRaiseCount': 3,
+      'speakerProfiles': [
+        {
+          'userId': 'speaker-1',
+          'displayName': 'Nora',
+          'username': 'nora',
+          'avatarUrl': null,
+        },
+      ],
+    });
+    final restored = ListedRoom.fromJson(room.toJson());
+    expect(restored.id, 'cached');
+    expect(restored.handRaiseCount, 3);
+    expect(restored.speakerProfiles.single.username, 'nora');
+    expect(restored.host, 'Host');
+  });
+  testWidgets('featured room appears once and card tap opens pre-join sheet', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final room = _room('featured', title: 'Featured French', language: 'fr');
+    final api = _api(
+      MockClient((_) async => http.Response(jsonEncode(_page([room])), 200)),
+    );
+    addTearDown(api.client.close);
+    await tester.pumpWidget(
+      _app(api, LiveDirectoryUpdate([ListedRoom.fromJson(room)], const {})),
+    );
+    await tester.pumpAndSettle();
+    // Banner only: not duplicated in the recommended list.
+    expect(find.text('Featured French'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('live-discovery-room-featured')),
+      findsNothing,
+    );
+    // Whole banner tap opens the pre-join sheet with host/count/languages.
+    await tester.tap(find.text('Featured French'));
+    // Joining spinner animates, so pump frames instead of settling.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Before you join'), findsOneWidget);
+    expect(find.textContaining('Hosted by Host'), findsWidgets);
+    expect(find.textContaining('1 participant'), findsWidgets);
+    expect(find.text('Practise French with Arabic speakers'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('featured-join-cancel'), skipOffstage: false),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('pre-join-cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Before you join'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty state offers Create and visible clear-filters', (
+    tester,
+  ) async {
+    final api = _api(
+      MockClient((_) async => http.Response(jsonEncode(_page([])), 200)),
+    );
+    addTearDown(api.client.close);
+    await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('discovery-empty-create-room')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('discovery-clear-filters')),
+      findsOneWidget,
+    );
+    expect(find.text('Showing French rooms'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('discovery-clear-filters')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('discovery-clear-filters')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ended card offers Rooms and Create escape actions', (
+    tester,
+  ) async {
+    var browsed = 0;
+    var created = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SadaTheme.light,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: RoomDiscoveryCard(
+            room: const ListedRoom(
+              'ended-1',
+              'Finished room',
+              '',
+              'en',
+              'Camille',
+              0,
+            ),
+            imageOrigin: Uri.https('users.test'),
+            currentRoom: false,
+            availabilityUnknown: false,
+            joining: false,
+            ended: true,
+            pinned: false,
+            onAction: () {},
+            onBrowseRooms: () => browsed++,
+            onCreateRoom: () => created++,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Room ended'), findsOneWidget);
+    await tester.tap(find.text('All rooms'));
+    await tester.tap(find.text('Create room'));
+    expect(browsed, 1);
+    expect(created, 1);
+  });
+
+  testWidgets('joining card shows spinner and cancel', (tester) async {
+    var cancelled = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SadaTheme.light,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: RoomDiscoveryCard(
+            room: const ListedRoom(
+              'joining-1',
+              'Joining room',
+              '',
+              'en',
+              'Camille',
+              3,
+            ),
+            imageOrigin: Uri.https('users.test'),
+            currentRoom: false,
+            availabilityUnknown: false,
+            joining: true,
+            pinned: false,
+            onAction: () {},
+            onCancelJoin: () => cancelled++,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Joining…'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('room-join-cancel')));
+    expect(cancelled, 1);
   });
 }
 

@@ -150,7 +150,8 @@ void main() {
               }
               if (request.url.path.endsWith('/participants/audience')) {
                 pageAttempts++;
-                if (pageAttempts == 1) return http.Response('', 503);
+                // Exhaust bounded transient-read retries (initial + 4).
+                if (pageAttempts <= 5) return http.Response('', 503);
                 return http.Response(
                   jsonEncode({
                     'audiencePreview': [_speaker('listener-21', 'Listener 21')],
@@ -221,7 +222,7 @@ void main() {
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
 
-      expect(pageAttempts, 2);
+      expect(pageAttempts, 6);
       expect(find.text('Listener 21'), findsOneWidget);
       await voice.refresh();
       await tester.pumpAndSettle();
@@ -230,7 +231,7 @@ void main() {
         findsOneWidget,
         reason: 'routine snapshots preserve the loaded page chain',
       );
-      expect(pageAttempts, 2);
+      expect(pageAttempts, 6);
       expect(
         find.text("Couldn't load the listener list. Try again."),
         findsNothing,
