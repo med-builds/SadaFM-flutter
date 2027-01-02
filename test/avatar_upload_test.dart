@@ -187,10 +187,13 @@ void main() {
     );
 
     final image = tester.widget<Image>(find.byType(Image));
-    expect(
-      (image.image as NetworkImage).url,
-      'https://users.test/api/v1/users/member/avatar/123',
-    );
+    // cacheWidth wraps the network image in a ResizeImage for decode size.
+    final provider = image.image;
+    final network = provider is ResizeImage
+        ? provider.imageProvider as NetworkImage
+        : provider as NetworkImage;
+    expect(network.url, 'https://users.test/api/v1/users/member/avatar/123');
+    expect(image.width, 48);
 
     await tester.pumpWidget(
       MaterialApp(

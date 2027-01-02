@@ -272,13 +272,10 @@ void main() {
       tester.element(find.byKey(const ValueKey('people-filter-learning-en'))),
     ).colorScheme;
     expect(selectedLearning.selected, isTrue);
-    // Learning uses its own Lavender semantic role in both editor and
-    // applied chip; spoken retains Ocean. The API assertions below are unchanged.
-    expect(selectedLearning.selectedColor, filterColors.tertiaryContainer);
-    expect(
-      selectedLearning.labelStyle?.color,
-      filterColors.onTertiaryContainer,
-    );
+    // Ocean selection for both roles: learning and spoken both use
+    // primaryContainer in the editor and the applied chip.
+    expect(selectedLearning.selectedColor, filterColors.primaryContainer);
+    expect(selectedLearning.labelStyle?.color, filterColors.onPrimaryContainer);
     final selectedSpoken = tester.widget<ChoiceChip>(
       find.byKey(const ValueKey('people-filter-spoken-fr')),
     );
@@ -317,7 +314,7 @@ void main() {
     );
     expect(
       tester.widget<InputChip>(appliedLearning).backgroundColor,
-      Theme.of(tester.element(appliedLearning)).colorScheme.tertiaryContainer,
+      Theme.of(tester.element(appliedLearning)).colorScheme.primaryContainer,
     );
     final exploreSegment = find.byKey(const ValueKey('people-mode-1'));
     await tester.tap(exploreSegment);
@@ -424,29 +421,22 @@ void main() {
     expect(find.text('Message'), findsOneWidget);
   });
 
-  testWidgets('Explore sends the search and filters together on every page', (
+  testWidgets('typed search uses /users/search; Explore browse keeps filters', (
     tester,
   ) async {
     final exploreRequests = <Uri>[];
+    final searchRequests = <Uri>[];
     final userTransport = MockClient((request) async {
       final uri = request.url;
+      if (uri.path.endsWith('/search')) {
+        searchRequests.add(uri);
+        return http.Response(jsonEncode([_member]), 200);
+      }
       if (uri.path.endsWith('/explore')) exploreRequests.add(uri);
-      final firstFilteredPage =
-          uri.queryParameters['q'] == 'Hana' &&
-          uri.queryParameters['spokenLang'] == 'fr' &&
-          !uri.queryParameters.containsKey('afterId');
       return http.Response(
         jsonEncode({
-          'content': [
-            uri.queryParameters.containsKey('afterId')
-                ? {..._member, 'id': 'member-2', 'displayName': 'Hana 2'}
-                : _member,
-          ],
-          'hasNext': firstFilteredPage,
-          if (firstFilteredPage) ...{
-            'nextAfterId': 'member-1',
-            'nextAfterCreatedAt': '2026-12-01T10:00:00Z',
-          },
+          'content': [_member],
+          'hasNext': false,
         }),
         200,
       );
@@ -468,33 +458,24 @@ void main() {
     await tester.enterText(search, 'Hana');
     await tester.pump(const Duration(milliseconds: 301));
     await tester.pumpAndSettle();
-    expect(exploreRequests.last.queryParameters, containsPair('q', 'Hana'));
+    // Like web: typed search is /users/search?q=&size=30, unfiltered, and
+    // Explore is not queried with the term.
+    expect(searchRequests.last.queryParameters, {'q': 'Hana', 'size': '30'});
     expect(
-      exploreRequests.last.queryParameters,
-      containsPair('spokenLang', 'fr'),
+      exploreRequests.any((uri) => uri.queryParameters.containsKey('q')),
+      isFalse,
     );
-    final more = find.text('More partners');
-    await tester.ensureVisible(more);
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    expect(
-      exploreRequests.last.queryParameters,
-      containsPair('afterId', 'member-1'),
-    );
-    expect(exploreRequests.last.queryParameters, containsPair('q', 'Hana'));
-    expect(
-      exploreRequests.last.queryParameters,
-      containsPair('spokenLang', 'fr'),
-    );
+    expect(find.text('More partners'), findsNothing);
+    expect(find.byType(InputChip), findsNothing);
+    expect(find.text('Search all people'), findsNothing);
 
-    final all = find.text('Search all people');
-    await tester.ensureVisible(all);
-    await tester.tap(all);
+    // Clearing returns to Explore browse with the saved language filter.
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump(const Duration(milliseconds: 301));
     await tester.pumpAndSettle();
-    expect(exploreRequests.last.queryParameters, containsPair('q', 'Hana'));
-    expect(exploreRequests.last.queryParameters['spokenLang'], isNull);
-    expect(exploreRequests.last.queryParameters['afterId'], isNull);
-    expect(tester.widget<TextField>(search).controller!.text, 'Hana');
+    expect(exploreRequests.last.queryParameters['spokenLang'], 'fr');
+    expect(exploreRequests.last.queryParameters.containsKey('q'), isFalse);
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
   });
 
   testWidgets(
@@ -502,9 +483,10 @@ void main() {
     (tester) async {
       final queries = <String>[];
       final users = MockClient((request) async {
-        if (request.url.path.endsWith('/explore')) {
+        if (request.url.path.endsWith('/search')) {
           final query = request.url.queryParameters['q'];
           if (query != null) queries.add(query);
+          return http.Response(jsonEncode([]), 200);
         }
         return http.Response(
           jsonEncode({'content': [], 'hasNext': false}),
@@ -570,6 +552,9 @@ void main() {
     final requests = <http.Request>[];
     final userTransport = MockClient((request) async {
       requests.add(request);
+      if (request.url.path.endsWith('/search')) {
+        return http.Response(jsonEncode(members), 200);
+      }
       final response = {'content': members, 'hasNext': false};
       return http.Response(jsonEncode(response), 200);
     });
@@ -595,7 +580,7 @@ void main() {
     expect(
       requests.where(
         (request) =>
-            request.url.path == '/api/v1/users/explore' &&
+            request.url.path == '/api/v1/users/search' &&
             request.url.queryParameters['q'] == 'Hana',
       ),
       hasLength(1),
@@ -629,7 +614,7 @@ void main() {
     final searchesBeforeRestart = requests
         .where(
           (request) =>
-              request.url.path.endsWith('/explore') &&
+              request.url.path.endsWith('/search') &&
               request.url.queryParameters['q'] == 'Hana',
         )
         .length;
@@ -651,7 +636,7 @@ void main() {
     expect(
       requests.where(
         (request) =>
-            request.url.path == '/api/v1/users/explore' &&
+            request.url.path == '/api/v1/users/search' &&
             request.url.queryParameters['q'] == 'Hana',
       ),
       hasLength(searchesBeforeRestart + 1),
@@ -1039,6 +1024,9 @@ void main() {
           );
         }
         if (path == '/api/v1/users/member-1') return detail.future;
+        if (path == '/api/v1/users/search') {
+          return http.Response(jsonEncode([_member]), 200);
+        }
         return http.Response(
           jsonEncode({
             'content': [_member],
@@ -1545,6 +1533,11 @@ void main() {
       expect(find.text('Hana'), findsOneWidget);
       expect(find.text('Join live room'), findsNothing);
       expect(find.text('Try again'), findsNothing);
+      // The read-only presence batch retries the transient 503 with bounded
+      // backoff; drain it so no timer outlives the test.
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(find.text('Hana'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

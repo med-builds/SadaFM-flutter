@@ -53,6 +53,9 @@ void main() {
                   origin: Uri.https('example.test'),
                   client: client,
                   accessToken: () async => 'fixture',
+                  // Transient GET retries are instant here; the assertions
+                  // below cover the state after they are exhausted.
+                  retrySleeper: (_) async {},
                 ),
               ),
             ],

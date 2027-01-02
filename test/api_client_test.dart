@@ -360,13 +360,18 @@ void main() {
     expect(response.status, 200);
     expect(calls, 3);
     expect(proofs.toSet(), hasLength(3));
-    expect(delays, [const Duration(seconds: 1), const Duration(seconds: 2)]);
+    // Equal-jitter backoff: half fixed, half random.
+    expect(delays, hasLength(2));
+    expect(delays[0], greaterThanOrEqualTo(const Duration(milliseconds: 500)));
+    expect(delays[0], lessThanOrEqualTo(const Duration(seconds: 1)));
+    expect(delays[1], greaterThanOrEqualTo(const Duration(seconds: 1)));
+    expect(delays[1], lessThanOrEqualTo(const Duration(seconds: 2)));
   });
-  test('mutations and auth failures are not retried', () async {
+  test('GETs retry by default, opt out per request, POSTs opt in', () async {
     var calls = 0;
+    final statuses = [503, 200, 503, 503, 503, 200];
     final client = MockClient((r) async {
-      calls++;
-      return http.Response('{}', r.method == 'GET' ? 401 : 503);
+      return http.Response('{}', statuses[calls++]);
     });
     addTearDown(client.close);
     final retrying = ApiClient(
@@ -375,14 +380,231 @@ void main() {
       accessToken: () async => 'test-token',
       retrySleeper: (_) async {},
     );
+    // Default: GET retries without any flag.
+    expect((await retrying.request('GET', ['users', 'me'])).status, 200);
+    expect(calls, 2);
+    // Opt-out: a GET that must fail fast.
     await expectLater(
-      retrying.request('GET', ['users', 'me']),
+      retrying.request('GET', ['users', 'me'], retryTransient: false),
       throwsA(isA<ApiFailure>()),
     );
+    expect(calls, 3);
+    // Default: POST (mutation) never retries.
     await expectLater(
-      retrying.request('POST', ['voice-rooms'], body: {}, retryTransient: true),
+      retrying.request('POST', ['voice-rooms'], body: {}),
       throwsA(isA<ApiFailure>()),
+    );
+    expect(calls, 4);
+    // Opt-in: read-only batch POST retries like a GET.
+    expect(
+      (await retrying.request(
+        'POST',
+        ['users', 'batch'],
+        body: {
+          'ids': ['a'],
+        },
+        retryTransient: true,
+      )).status,
+      200,
+    );
+    expect(calls, 6);
+  });
+
+  test('401 renews credentials once and retries with a fresh proof', () async {
+    var calls = 0;
+    var renewals = 0;
+    var unauthorized = 0;
+    final proofs = <String?>[];
+    final client = MockClient((r) async {
+      calls++;
+      proofs.add(r.headers['dpop']);
+      return http.Response('{}', calls == 1 ? 401 : 200);
+    });
+    addTearDown(client.close);
+    final api = ApiClient(
+      origin: Uri.parse('https://example.test'),
+      client: client,
+      accessToken: () async => 'test-token',
+      requestHeaders: (uri, method) async => {
+        'authorization': 'DPoP test-token',
+        'DPoP': 'proof-$calls',
+      },
+      renewCredentials: () async => renewals++,
+      onUnauthorized: () => unauthorized++,
+      retrySleeper: (_) async {},
+    );
+    expect((await api.request('GET', ['users', 'me'])).status, 200);
+    expect(calls, 2);
+    expect(renewals, 1);
+    expect(unauthorized, 0);
+    expect(proofs.toSet(), hasLength(2));
+  });
+
+  test('second 401 after renewal notifies unauthorized and rethrows', () async {
+    var calls = 0;
+    var renewals = 0;
+    var unauthorized = 0;
+    final client = MockClient((r) async {
+      calls++;
+      return http.Response('{}', 401);
+    });
+    addTearDown(client.close);
+    final api = ApiClient(
+      origin: Uri.parse('https://example.test'),
+      client: client,
+      accessToken: () async => 'test-token',
+      renewCredentials: () async => renewals++,
+      onUnauthorized: () => unauthorized++,
+      retrySleeper: (_) async {},
+    );
+    await expectLater(
+      api.request('POST', ['voice-rooms'], body: {}),
+      throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 401)),
     );
     expect(calls, 2);
+    expect(renewals, 1);
+    expect(unauthorized, 1);
+  });
+
+  test('failed renewal notifies unauthorized without a retry', () async {
+    var calls = 0;
+    var unauthorized = 0;
+    final client = MockClient((r) async {
+      calls++;
+      return http.Response('{}', 401);
+    });
+    addTearDown(client.close);
+    final api = ApiClient(
+      origin: Uri.parse('https://example.test'),
+      client: client,
+      accessToken: () async => 'test-token',
+      renewCredentials: () async => throw StateError('refresh rejected'),
+      onUnauthorized: () => unauthorized++,
+      retrySleeper: (_) async {},
+    );
+    await expectLater(
+      api.request('GET', ['users', 'me']),
+      throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 401)),
+    );
+    expect(calls, 1);
+    expect(unauthorized, 1);
+  });
+
+  test('concurrent 401s share one credential renewal', () async {
+    var calls = 0;
+    var renewals = 0;
+    final client = MockClient((r) async {
+      calls++;
+      return http.Response('{}', calls <= 2 ? 401 : 200);
+    });
+    addTearDown(client.close);
+    final api = ApiClient(
+      origin: Uri.parse('https://example.test'),
+      client: client,
+      accessToken: () async => 'test-token',
+      renewCredentials: () async {
+        renewals++;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      },
+      retrySleeper: (_) async {},
+    );
+    final responses = await Future.wait([
+      api.request('GET', ['users', 'me']),
+      api.request('GET', ['voice-rooms']),
+    ]);
+    expect(responses.map((r) => r.status), [200, 200]);
+    expect(renewals, 1);
+  });
+
+  test('Retry-After floors the retry delay', () async {
+    var calls = 0;
+    final client = MockClient((r) async {
+      calls++;
+      return calls == 1
+          ? http.Response('{}', 429, headers: {'retry-after': '3'})
+          : http.Response('{}', 200);
+    });
+    addTearDown(client.close);
+    final delays = <Duration>[];
+    final api = ApiClient(
+      origin: Uri.parse('https://example.test'),
+      client: client,
+      accessToken: () async => 'test-token',
+      retrySleeper: (delay) async => delays.add(delay),
+    );
+    expect((await api.request('GET', ['users', 'me'])).status, 200);
+    expect(delays, [const Duration(seconds: 3)]);
+  });
+
+  test(
+    'elapsed budget stops scheduling retries past ~25s by default',
+    () async {
+      var calls = 0;
+      final client = MockClient((r) async {
+        calls++;
+        return http.Response('{}', 429, headers: {'retry-after': '60'});
+      });
+      addTearDown(client.close);
+      final delays = <Duration>[];
+      final api = ApiClient(
+        origin: Uri.parse('https://example.test'),
+        client: client,
+        accessToken: () async => 'test-token',
+        retrySleeper: (delay) async => delays.add(delay),
+      );
+      // Retry-After (capped at 30s) would end past the 25s budget: surface
+      // the 429 instead of sleeping through it.
+      await expectLater(
+        api.request('GET', ['users', 'me']),
+        throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 429)),
+      );
+      expect(calls, 1);
+      expect(delays, isEmpty);
+    },
+  );
+
+  test('configurable budget bounds total retry elapsed time', () async {
+    var calls = 0;
+    final client = MockClient((r) async {
+      calls++;
+      return http.Response('{}', 503, headers: {'retry-after': '2'});
+    });
+    addTearDown(client.close);
+    var now = DateTime.utc(2027);
+    final delays = <Duration>[];
+    final api = ApiClient(
+      origin: Uri.parse('https://example.test'),
+      client: client,
+      accessToken: () async => 'test-token',
+      retryClock: () => now,
+      retrySleeper: (delay) async {
+        delays.add(delay);
+        now = now.add(delay);
+      },
+    );
+    await expectLater(
+      api.request('GET', [
+        'users',
+        'me',
+      ], retryBudget: const Duration(seconds: 3)),
+      throwsA(isA<ApiFailure>().having((e) => e.status, 'status', 503)),
+    );
+    // First 2s wait fits the 3s budget; the second would end at 4s.
+    expect(calls, 2);
+    expect(delays, [const Duration(seconds: 2)]);
+  });
+
+  test('parseRetryAfter handles seconds, HTTP-date, and garbage', () {
+    expect(parseRetryAfter('5'), const Duration(seconds: 5));
+    expect(parseRetryAfter('0'), isNull);
+    expect(parseRetryAfter('-3'), isNull);
+    expect(parseRetryAfter('soon'), isNull);
+    expect(parseRetryAfter(null), isNull);
+    final now = DateTime.utc(2027, 1, 1, 12);
+    expect(
+      parseRetryAfter('Fri, 01 Jan 2027 12:00:30 GMT', now: now),
+      const Duration(seconds: 30),
+    );
+    expect(parseRetryAfter('Fri, 01 Jan 2027 11:59:00 GMT', now: now), isNull);
   });
 }

@@ -1325,7 +1325,15 @@ void main() {
     });
     addTearDown(client.close);
     final thread = DmThread(
-      DmApi(_api(client)),
+      DmApi(
+        ApiClient(
+          origin: Uri.https('service.test'),
+          client: client,
+          accessToken: () async => 'token',
+          // Transient retries are instant; counts below include them.
+          retrySleeper: (_) async {},
+        ),
+      ),
       'chat',
       onInboxChanged: () => inboxChanges++,
     );
@@ -1344,6 +1352,11 @@ void main() {
 
     // A transient gateway failure retains confirmed data and the retry cursor.
     await thread.older();
+    expect(
+      olderRequests,
+      5,
+      reason: 'Initial read plus four transient retries.',
+    );
     expect(thread.messages.single.id, 'first');
     expect(thread.nextCursor, 'older');
     expect(thread.sequence, 10);
@@ -1368,7 +1381,9 @@ void main() {
     await thread.markRead('first');
     expect(await thread.send(const DmDraft(text: 'Denied').freeze()), isFalse);
     thread.showTyping(DateTime.now().add(const Duration(seconds: 10)));
-    expect(olderRequests, 2);
+    // Five transient attempts plus the single 403 (never retried); the
+    // revoked thread issues no further older-message request.
+    expect(olderRequests, 6);
     expect(thread.typing, isFalse);
 
     // Explicit retry fetches authoritative history, not the revoked cache.

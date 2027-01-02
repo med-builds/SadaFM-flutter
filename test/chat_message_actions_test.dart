@@ -49,7 +49,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('dm-actions-correction')));
+    // No visible More button: long-press (or the semantics action) opens it.
+    await tester.longPress(find.text('I agree.'));
     await tester.pumpAndSettle();
     expect(find.text('Copy'), findsOneWidget);
     expect(find.text('Edit message'), findsOneWidget);
@@ -226,7 +227,6 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final more = find.byKey(const ValueKey('dm-actions-one'));
     await tester.longPress(find.text('Hello'));
     await tester.pumpAndSettle();
     final thumb = find.byKey(const ValueKey('message-reaction-👍'));
@@ -242,10 +242,12 @@ void main() {
     final labels = AppLocalizations.of(context)!;
     final colors = context.colors;
     expect(tester.widget<IconButton>(thumb).isSelected, isTrue);
+    // Selected state is a tonal fill with no outline.
     expect(
-      tester.widget<IconButton>(thumb).style!.side!.resolve({})!.color,
-      colors.primary.withValues(alpha: .55),
+      tester.widget<IconButton>(thumb).style!.backgroundColor!.resolve({}),
+      colors.primaryContainer,
     );
+    expect(tester.widget<IconButton>(thumb).style!.side, isNull);
     ButtonStyle styleFor(String label) => tester
         .widget<MenuItemButton>(find.widgetWithText(MenuItemButton, label))
         .style!;
@@ -268,7 +270,7 @@ void main() {
     expect(thumb, findsNothing);
     expect(actions, isEmpty);
 
-    await tester.tap(more);
+    await tester.longPress(find.text('Hello'));
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();

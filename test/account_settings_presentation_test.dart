@@ -88,7 +88,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(Card), findsNWidgets(2));
+    expect(find.byType(Card), findsNWidgets(3));
     expect(find.byType(SettingsSelection), findsNothing);
     expect(find.byType(SwitchListTile), findsNWidgets(7));
     final replies = find.widgetWithText(
@@ -297,8 +297,9 @@ void main() {
       final music = find.byKey(const ValueKey('activity-topic-music'));
       expect(tester.widget<FilterChip>(science).selected, isTrue);
       expect(tester.widget<FilterChip>(science).showCheckmark, isTrue);
-      expect(tester.widget<FilterChip>(science).shape, SadaShapes.pill);
-      expect(tester.widget<FilterChip>(music).shape, SadaShapes.small);
+      // Chip shape is theme-owned and stable across selected states.
+      expect(tester.widget<FilterChip>(science).shape, isNull);
+      expect(tester.widget<FilterChip>(music).shape, isNull);
       await tester.ensureVisible(music);
       await tester.tap(music);
       expect(requested.single, ['science', 'music']);
@@ -332,9 +333,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(RequestFeedback), findsOneWidget);
+      // Categories are always listed; unavailable ones frame their state.
       expect(
         find.byKey(const ValueKey('settings-category-voice')),
-        findsNothing,
+        findsOneWidget,
       );
       await tester.tap(find.byIcon(Icons.refresh));
       await tester.pumpAndSettle();
@@ -356,9 +358,11 @@ void main() {
         find.byKey(const ValueKey('settings-category-voice')),
         findsOneWidget,
       );
+      // Null server fields still list the category; it opens a framed
+      // unavailable state instead of vanishing.
       expect(
         find.byKey(const ValueKey('settings-category-activities')),
-        findsNothing,
+        findsOneWidget,
       );
     },
   );
@@ -403,7 +407,7 @@ void main() {
           ),
         ),
       );
-      expect(find.byType(SettingsSection), findsNWidgets(3));
+      expect(find.byType(SettingsSection), findsNWidgets(5));
       expect(find.text('Dark'), findsNothing);
 
       Future<void> open(Finder target) async {
@@ -429,7 +433,12 @@ void main() {
       await open(find.text('Private message alerts'));
       await open(find.text('Notifications'));
       await open(find.text('Privacy & safety'));
-      expect(find.text('Who can message you'), findsNothing);
+      // Null messaging policy is framed, not blank.
+      expect(find.text('Who can message you'), findsOneWidget);
+      expect(
+        find.text('Not available for your account right now.'),
+        findsWidgets,
+      );
       await open(find.text('Blocked people'));
       expect(updates, [
         ThemeMode.dark,

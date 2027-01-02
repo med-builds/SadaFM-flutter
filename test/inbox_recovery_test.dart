@@ -30,27 +30,39 @@ class _Viewer extends MemberProfileController {
       const MemberProfile('viewer', 'Viewer', 'viewer', 'en', ['fr'], '', null);
 }
 
-Map<String, dynamic> _notice(String id, String title) => {
+Map<String, dynamic> _notice(
+  String id,
+  String title, [
+  String createdAt = '2026-12-26T14:00:00Z',
+]) => {
   'id': id,
-  'createdAt': '2026-12-26T14:00:00Z',
+  'createdAt': createdAt,
   'type': 'ROOM_DIRECT_INVITE',
   'title': title,
   'referenceId': 'room-$id',
   'read': true,
 };
 
-http.Response _page(List<Map<String, dynamic>> notices, [InboxCursor? next]) =>
-    http.Response(
-      jsonEncode({
-        'content': notices,
-        'hasNext': next != null,
-        if (next != null) ...{
-          'nextAfterCreatedAt': next.time,
-          'nextAfterId': next.id,
+/// Real backend shape: Micronaut CursoredPage with one cursor per row,
+/// elements = [createdAt, id]; the next page starts after the last row, so
+/// a page whose last notice is [next] reports hasNext.
+http.Response _page(
+  List<Map<String, dynamic>> notices, {
+  bool hasNext = false,
+}) => http.Response(
+  jsonEncode({
+    'content': notices,
+    'pageable': {'size': 20},
+    'cursors': [
+      for (final notice in notices)
+        {
+          'elements': [notice['createdAt'], notice['id']],
         },
-      }),
-      200,
-    );
+    ],
+    'hasNext': hasNext,
+  }),
+  200,
+);
 
 ApiClient _api(MockClient client) => ApiClient(
   origin: Uri.https('service.test'),
@@ -73,7 +85,9 @@ void main() {
                 ? http.Response('', status)
                 : _page([_notice('old-tail', 'Older invitation')]);
           }
-          return _page([_notice('head', 'Latest invitation')], oldCursor);
+          return _page([
+            _notice('old', 'Latest invitation', oldCursor.time),
+          ], hasNext: true);
         });
         addTearDown(client.close);
         final api = _api(client);
@@ -142,8 +156,12 @@ void main() {
           'old' => _page([_notice('tail', 'Obsolete page')]),
           'new' => _page([_notice('tail', 'Fresh older page')]),
           _ => _page([
-            _notice('head', 'Latest invitation'),
-          ], changed ? newCursor : oldCursor),
+            _notice(
+              changed ? 'new' : 'old',
+              'Latest invitation',
+              changed ? newCursor.time : oldCursor.time,
+            ),
+          ], hasNext: true),
         };
       });
       addTearDown(client.close);
@@ -188,7 +206,8 @@ void main() {
 
   test('a non-advancing server cursor is rejected', () async {
     final client = MockClient(
-      (_) async => _page([_notice('x', 'Invite')], oldCursor),
+      (_) async =>
+          _page([_notice('old', 'Invite', oldCursor.time)], hasNext: true),
     );
     addTearDown(client.close);
     final container = ProviderContainer(
@@ -199,5 +218,52 @@ void main() {
       container.read(inboxPageProvider(oldCursor).future),
       throwsFormatException,
     );
+  });
+
+  test('more than 20 alerts paginate through the cursors array', () async {
+    // 25 notices newest-first; the first page holds 20 and its last row's
+    // cursor is the boundary for the remaining 5.
+    final all = [
+      for (var i = 0; i < 25; i++)
+        _notice(
+          'notice-$i',
+          'Invitation $i',
+          DateTime.utc(
+            2026,
+            12,
+            26,
+            14,
+          ).subtract(Duration(minutes: i)).toIso8601String(),
+        ),
+    ];
+    final requests = <Map<String, String>>[];
+    final client = MockClient((r) async {
+      requests.add(r.url.queryParameters);
+      final afterId = r.url.queryParameters['afterId'];
+      if (afterId == null) return _page(all.take(20).toList(), hasNext: true);
+      expect(afterId, 'notice-19');
+      expect(r.url.queryParameters['afterCreatedAt'], all[19]['createdAt']);
+      return _page(all.skip(20).toList());
+    });
+    addTearDown(client.close);
+    final container = ProviderContainer(
+      overrides: [userClientProvider.overrideWithValue(_api(client))],
+    );
+    addTearDown(container.dispose);
+
+    final first = await container.read(inboxPageProvider(null).future);
+    expect(first.items, hasLength(20));
+    expect(first.next, (time: all[19]['createdAt'] as String, id: 'notice-19'));
+
+    final second = await container.read(inboxPageProvider(first.next).future);
+    expect(second.items.map((item) => item.id), [
+      'notice-20',
+      'notice-21',
+      'notice-22',
+      'notice-23',
+      'notice-24',
+    ]);
+    expect(second.next, isNull);
+    expect(requests, hasLength(2));
   });
 }
