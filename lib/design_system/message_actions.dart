@@ -360,12 +360,7 @@ class _ReactionButton extends StatelessWidget {
       fixedSize: const Size.square(Space.xxxxl),
       padding: EdgeInsets.zero,
       animationDuration: SadaMotion.duration(context, SadaMotion.fast),
-      backgroundColor: selected
-          ? context.colors.primary.withValues(alpha: .18)
-          : null,
-      side: selected
-          ? BorderSide(color: context.colors.primary.withValues(alpha: .55))
-          : BorderSide.none,
+      backgroundColor: selected ? context.colors.primaryContainer : null,
     ).copyWith(shape: SadaShapes.press(context)),
     icon: Text(
       reaction.emoji,

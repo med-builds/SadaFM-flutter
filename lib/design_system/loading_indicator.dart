@@ -5,7 +5,8 @@ import 'package:sadafm_mobile/design_system/widgets.dart';
 
 /// Indeterminate work only. Known progress keeps its actual value and track.
 /// A busy indicator has a localized accessible name and a quiet static
-/// equivalent when the system requests reduced motion.
+/// equivalent when the system requests reduced motion. For a primary tab's
+/// first load, prefer the row/card placeholders in `skeletons.dart`.
 class SadaLoadingIndicator extends StatelessWidget {
   const SadaLoadingIndicator({
     this.color,

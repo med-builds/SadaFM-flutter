@@ -12,8 +12,10 @@ import 'package:sadafm_mobile/features/chats/presentation/screens/dm_message_con
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/live_in_room_banner.dart';
+import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
+import 'package:sadafm_mobile/design_system/resume_gate.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/room_live_activity_provider.dart';
 import 'package:sadafm_mobile/features/rooms/models/room_live_activity.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/leave_live_room.dart';
@@ -44,10 +46,41 @@ import 'package:sadafm_mobile/features/profile/presentation/screens/public_membe
 
 const _mainTabPaths = {'/rooms', '/people', '/chats', '/alerts', '/profile'};
 
+/// Defense in depth for push taps: pushLocation already builds only these
+/// shapes, but the app re-validates before navigating so a future payload
+/// change can never route to an arbitrary location.
+bool isValidPushLocation(String location) {
+  if (location == '/alerts') return true;
+  final chat = RegExp(
+    r'^/chat/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+  );
+  return chat.hasMatch(location);
+}
+
 final liveRouterProvider = Provider((ref) {
   final router = GoRouter(
     restorationScopeId: 'sadafm_router',
     initialLocation: '/rooms',
+    errorBuilder: (context, state) => Scaffold(
+      appBar: AppBar(title: Text(context.l.pageNotFound)),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(Space.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            spacing: Space.md,
+            children: [
+              const Icon(Icons.explore_off_outlined, size: 48),
+              Text(context.l.pageNotFoundBody, textAlign: TextAlign.center),
+              FilledButton(
+                onPressed: () => context.go('/rooms'),
+                child: Text(context.l.backToRooms),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
     routes: [
       ShellRoute(
         restorationScopeId: 'live_account_shell',
@@ -275,6 +308,10 @@ class _LiveFrame extends ConsumerStatefulWidget {
 class _FrameState extends ConsumerState<_LiveFrame> {
   late final AppLifecycleListener lifecycle;
   Timer? _alertsRefreshTimer, _profileRefreshTimer;
+  // Resume invalidations are elapsed-gated (30s): brief backgroundings
+  // (notification shade, app-switcher peek) do not refetch everything.
+  // Voice/bluetooth refresh on resume stays ungated.
+  final _resumeGate = SadaResumeGate();
 
   void _queueProfileRefresh() {
     if (widget.path != '/profile') return;
@@ -307,9 +344,24 @@ class _FrameState extends ConsumerState<_LiveFrame> {
   @override
   void initState() {
     super.initState();
+    // The shell mounts on freshly loaded data; a resume right after
+    // mount is gated like one right after a refresh.
+    _resumeGate.markRefreshed();
     lifecycle = AppLifecycleListener(
       onPause: () => unawaited(ref.read(liveVoiceProvider).suspendMicrophone()),
       onResume: () {
+        final voice = ref.read(liveVoiceProvider);
+        unawaited(voice.refreshBluetoothPermission());
+        unawaited(
+          voice.refresh().then((_) {
+            if (!mounted || !identical(ref.read(liveVoiceProvider), voice)) {
+              return;
+            }
+            ref.read(roomLiveActivityProvider).resume(voice);
+          }),
+        );
+        if (!_resumeGate.shouldRefresh()) return;
+        _resumeGate.markRefreshed();
         ref.invalidate(liveDirectoryProvider);
         ref.invalidate(inboxEventsProvider);
         ref.read(memberRelationshipChangesProvider.notifier).clear();
@@ -322,16 +374,6 @@ class _FrameState extends ConsumerState<_LiveFrame> {
         ref.invalidate(accountPreferencesProvider);
         ref.invalidate(earnedProgressProvider);
         _refreshVisibleProfileContent();
-        final voice = ref.read(liveVoiceProvider);
-        unawaited(voice.refreshBluetoothPermission());
-        unawaited(
-          voice.refresh().then((_) {
-            if (!mounted || !identical(ref.read(liveVoiceProvider), voice)) {
-              return;
-            }
-            ref.read(roomLiveActivityProvider).resume(voice);
-          }),
-        );
       },
     );
   }
@@ -445,6 +487,11 @@ class _LiveTabs extends ConsumerStatefulWidget {
 class _LiveTabsState extends ConsumerState<_LiveTabs> {
   bool _creating = false;
   bool _voiceBusy = false;
+  // Last known badge counts: while a count is unknown (loading/error
+  // with no value yet) destinations keep showing these instead of
+  // flashing to zero; SadaTabScaffold does the same for the native bar.
+  int _lastUnread = 0;
+  int _lastUnreadChats = 0;
   LiveVoice? _observedVoice;
 
   void _observeVoice(LiveVoice voice) {
@@ -493,12 +540,20 @@ class _LiveTabsState extends ConsumerState<_LiveTabs> {
 
   @override
   Widget build(BuildContext c) {
-    final unread = ref.watch(
-      unreadCountProvider.select((value) => value.asData?.value ?? 0),
+    final unreadState = ref.watch(
+      unreadCountProvider.select(
+        (value) => (known: value.hasValue, count: value.value ?? 0),
+      ),
     );
-    final unreadChats = ref.watch(
-      dmUnreadProvider.select((value) => value.asData?.value ?? 0),
+    final unreadChatsState = ref.watch(
+      dmUnreadProvider.select(
+        (value) => (known: value.hasValue, count: value.value ?? 0),
+      ),
     );
+    if (unreadState.known) _lastUnread = unreadState.count;
+    if (unreadChatsState.known) _lastUnreadChats = unreadChatsState.count;
+    final unread = _lastUnread;
+    final unreadChats = _lastUnreadChats;
     final voice = ref.watch(liveVoiceProvider);
     _observeVoice(voice);
     final profile = ref.watch(memberProfileProvider).asData?.value;
@@ -570,6 +625,8 @@ class _LiveTabsState extends ConsumerState<_LiveTabs> {
       onSelect: select,
       chatBadge: unreadChats,
       alertBadge: unread,
+      chatBadgeKnown: unreadChatsState.known,
+      alertBadgeKnown: unreadState.known,
       createLabel: c.l.createRoom,
       onCreate: _creating || _voiceBusy ? null : () => _startRoom(c, voice),
       roomBar: (compact, includeBottomInset) => LiveInRoomBanner(

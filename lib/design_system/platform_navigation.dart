@@ -82,9 +82,8 @@ class SadaPlatformNavigation extends StatelessWidget {
       labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       animationDuration: SadaMotion.duration(context, SadaMotion.standard),
       selectedIndex: selectedIndex,
-      onDestinationSelected: (index) {
-        if (index != selectedIndex) onSelect(index);
-      },
+      // Same-tab re-taps reach the shell (pop-to-root/scroll-top).
+      onDestinationSelected: onSelect,
       destinations: [
         for (final (index, item) in destinations.indexed)
           NavigationDestination(
@@ -242,9 +241,7 @@ class _AppleTabsState extends State<_AppleTabs> {
     unawaited(_sync());
   }
 
-  void _select(int index) {
-    if (index != widget.selectedIndex) widget.onSelect(index);
-  }
+  void _select(int index) => widget.onSelect(index);
 
   @override
   void dispose() {

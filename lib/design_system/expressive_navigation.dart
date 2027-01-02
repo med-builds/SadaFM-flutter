@@ -231,7 +231,12 @@ class _SadaExpressiveNavigationState extends State<SadaExpressiveNavigation>
   }
 
   void _commitSelection(int index) {
-    if (index == selectedIndex || _releasedIndex == index) return;
+    if (_releasedIndex == index) return;
+    if (index == selectedIndex) {
+      // Re-tap: the shell pops to root / scrolls to top; no glide.
+      widget.onSelect(index);
+      return;
+    }
     _releasedIndex = index;
     HapticFeedback.selectionClick();
     widget.onSelect(index);
