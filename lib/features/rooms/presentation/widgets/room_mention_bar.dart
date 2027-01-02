@@ -104,6 +104,7 @@ class _RoomMentionBarState extends State<RoomMentionBar> {
   String? _nextCursor;
   bool _searching = false;
   bool _searchUnsupported = false;
+  bool _serverSearchApplied = false;
   final _found = <RoomSpeaker>[];
   int _generation = 0;
 
@@ -189,10 +190,12 @@ class _RoomMentionBarState extends State<RoomMentionBar> {
         // Older services ignore the query. Never treat their browse cursor
         // or unfiltered rows as search results.
         if (!page.searchApplied) {
+          // Backend has no audience query parameter; results are loaded-only.
           _searchUnsupported = true;
           _nextCursor = null;
           return;
         }
+        _serverSearchApplied = true;
         _found.addAll(page.audiencePreview);
         _nextCursor = page.hasMoreAudience && page.nextCursor != cursor
             ? page.nextCursor
@@ -241,7 +244,9 @@ class _RoomMentionBarState extends State<RoomMentionBar> {
     final canBrowse = widget.onBrowseListeners != null;
     if (matches.isEmpty && !canBrowse && !_searching) {
       return Text(
-        context.l.roomMentionNoMatches,
+        _serverSearchApplied
+            ? context.l.roomMentionNoMatches
+            : context.l.roomMentionNoLoadedMatches,
         style: context.text.bodySmall,
       );
     }
@@ -253,71 +258,92 @@ class _RoomMentionBarState extends State<RoomMentionBar> {
           child: Semantics(
             container: true,
             label: context.l.roomMentionParticipant,
-            child: SingleChildScrollView(
-              key: ValueKey(('room-mention-suggestions', active.query)),
-              scrollDirection: Axis.horizontal,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-              child: Row(
-                spacing: Space.xs,
-                children: [
-                  for (final person in matches)
-                    TextButton(
-                      key: ValueKey('room-mention-choice-${person.id}'),
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size.square(Space.xxxxl),
-                        backgroundColor: context.colors.primaryContainer,
-                        foregroundColor: context.colors.onPrimaryContainer,
-                      ).copyWith(shape: SadaShapes.press(context)),
-                      onPressed: () {
-                        if (widget.controller.selectMention(person)) {
-                          widget.focusNode.requestFocus();
-                        }
-                      },
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: Space.xs,
-                        children: [
-                          ExcludeSemantics(
-                            child: PersonAvatar(
-                              _label(person),
-                              radius: 11,
-                              imageUrl: person.avatarUrl,
-                              imageOrigin: widget.imageOrigin,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (active.query.isNotEmpty && !_serverSearchApplied)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Space.xxs),
+                    child: Text(
+                      context.l.roomMentionLoadedOnly,
+                      style: context.text.bodySmall?.copyWith(
+                        color: context.colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                SingleChildScrollView(
+                  key: ValueKey(('room-mention-suggestions', active.query)),
+                  scrollDirection: Axis.horizontal,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.manual,
+                  child: Row(
+                    spacing: Space.xs,
+                    children: [
+                      for (final person in matches)
+                        TextButton(
+                          key: ValueKey('room-mention-choice-${person.id}'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size.square(Space.xxxxl),
+                            backgroundColor: context.colors.primaryContainer,
+                            foregroundColor: context.colors.onPrimaryContainer,
+                          ).copyWith(shape: SadaShapes.press(context)),
+                          onPressed: () {
+                            if (widget.controller.selectMention(person)) {
+                              widget.focusNode.requestFocus();
+                            }
+                          },
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: Space.xs,
+                            children: [
+                              ExcludeSemantics(
+                                child: PersonAvatar(
+                                  _label(person),
+                                  radius: 11,
+                                  imageUrl: person.avatarUrl,
+                                  imageOrigin: widget.imageOrigin,
+                                ),
+                              ),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 152,
+                                ),
+                                child: _choiceLabel(context, person, labels),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_searching)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Space.sm,
+                          ),
+                          child: SizedBox.square(
+                            dimension: 18,
+                            child: SadaLoadingIndicator(
+                              strokeWidth: 2,
+                              semanticsLabel: context.l.roomMentionSearching,
                             ),
                           ),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 152),
-                            child: _choiceLabel(context, person, labels),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (_searching)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-                      child: SizedBox.square(
-                        dimension: 18,
-                        child: SadaLoadingIndicator(
-                          strokeWidth: 2,
-                          semanticsLabel: context.l.roomMentionSearching,
+                        )
+                      else if (_nextCursor case final cursor?)
+                        TextButton(
+                          onPressed: () => _loadMatches(cursor),
+                          child: Text(context.l.roomMentionMoreMatches),
                         ),
-                      ),
-                    )
-                  else if (_nextCursor case final cursor?)
-                    TextButton(
-                      onPressed: () => _loadMatches(cursor),
-                      child: Text(context.l.roomMentionMoreMatches),
-                    ),
-                  if (canBrowse)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size.square(Space.xxxxl),
-                      ),
-                      onPressed: widget.onBrowseListeners,
-                      child: Text(context.l.roomMentionMoreListeners),
-                    ),
-                ],
-              ),
+                      if (canBrowse)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size.square(Space.xxxxl),
+                          ),
+                          onPressed: widget.onBrowseListeners,
+                          child: Text(context.l.roomMentionMoreListeners),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),

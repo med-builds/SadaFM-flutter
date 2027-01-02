@@ -198,6 +198,7 @@ class AccountPreferenceController extends AsyncNotifier<AccountPreferences> {
   PreferencesApi? _api;
   PreferencesApi get api => _api!;
   Completer<void>? _write;
+  AccountPreferences? _cached;
   int _roomLanguageRevision = 0;
   int _writeRevision = 0;
   @override
@@ -206,6 +207,7 @@ class AccountPreferenceController extends AsyncNotifier<AccountPreferences> {
     if (!identical(_api?.http, client)) {
       _api = PreferencesApi(client);
       _write = null;
+      _cached = null;
       _roomLanguageRevision++;
     }
     final target = api;
@@ -220,10 +222,19 @@ class AccountPreferenceController extends AsyncNotifier<AccountPreferences> {
       _requireCurrent(target);
       final revision = _writeRevision;
       try {
-        final result = await target.preferences();
+        // Revalidate with the stored ETag (If-None-Match); the backend
+        // returns 304 with no body when nothing changed.
+        final cached = _cached;
+        final result = await target.preferences(etag: cached?.etag);
         _requireCurrent(target);
         if (revision != _writeRevision) continue;
-        return AccountPreferences.fromJson(
+        if (result.status == 304) {
+          if (cached == null) {
+            throw const FormatException('Preferences revalidation failed');
+          }
+          return cached;
+        }
+        return _cached = AccountPreferences.fromJson(
           result.data as Map<String, dynamic>,
           result.etag,
         );
@@ -356,7 +367,7 @@ class AccountPreferenceController extends AsyncNotifier<AccountPreferences> {
         final result = await request(target);
         _requireCurrent(target);
         state = AsyncData(
-          AccountPreferences.fromJson(
+          _cached = AccountPreferences.fromJson(
             result.data as Map<String, dynamic>,
             result.etag,
           ),

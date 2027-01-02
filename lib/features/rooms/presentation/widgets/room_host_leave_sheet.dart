@@ -16,18 +16,12 @@ class RoomHostLeaveSheet extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
     shrinkWrap: true,
     children: [
-      ListTile(
-        title: Text(
-          successors.isEmpty ? context.l.leaveConfirm : context.l.chooseHost,
-        ),
-      ),
+      ListTile(title: Text(context.l.chooseHost)),
       for (final successor in successors)
         ListTile(
           title: Text(successor.name ?? context.l.participant),
           onTap: () => onSelect(successor.id),
         ),
-      if (successors.isEmpty)
-        ListTile(title: Text(context.l.leave), onTap: () => onSelect('')),
     ],
   );
 }

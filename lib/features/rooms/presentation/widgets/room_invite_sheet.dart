@@ -162,7 +162,8 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
 
   MemberQuery get _memberQuery => (
     term: _query,
-    list: 'search',
+    // Empty query suggests people the user follows; a typed query searches.
+    list: _query.isEmpty ? 'following' : 'search',
     spokenLanguage: null,
     learningLanguage: null,
     afterTime: null,
@@ -171,12 +172,7 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
   );
 
   Widget _searchResults(BuildContext context) {
-    if (_query.isEmpty) {
-      return EmptyContent(
-        icon: Icons.person_search_outlined,
-        text: context.l.roomInviteSearchPrompt,
-      );
-    }
+    final suggestions = _query.isEmpty;
     final input = (
       roomId: widget.roomId,
       myId: widget.myId,
@@ -190,10 +186,17 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
           loading: () => const Center(
             child: SadaLoadingIndicator(showLabel: true, expressive: true),
           ),
-          error: (error, _) => RequestFeedback(error, () {
-            ref.invalidate(memberPageProvider(input.query));
-            ref.invalidate(_inviteCandidatesProvider(input));
-          }),
+          error: (error, _) => suggestions
+              // Suggestions are a convenience; search stays usable if the
+              // following list cannot load.
+              ? EmptyContent(
+                  icon: Icons.person_search_outlined,
+                  text: context.l.roomInviteSearchPrompt,
+                )
+              : RequestFeedback(error, () {
+                  ref.invalidate(memberPageProvider(input.query));
+                  ref.invalidate(_inviteCandidatesProvider(input));
+                }),
           data: (page) {
             final people = page.people
                 .where(
@@ -206,15 +209,26 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
             if (people.isEmpty) {
               return EmptyContent(
                 icon: Icons.person_search_outlined,
-                text: context.l.roomInviteNoCandidates,
+                text: suggestions
+                    ? context.l.roomInviteNoFollowing
+                    : context.l.roomInviteNoCandidates,
               );
             }
             final imageOrigin = Uri.parse(
               ref.watch(configurationProvider).userOrigin,
             );
             return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: Space.xxs,
               children: [
+                if (suggestions)
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      context.l.roomInviteFollowingSuggestions,
+                      style: context.text.titleSmall,
+                    ),
+                  ),
                 for (final person in people)
                   _personTile(context, person, imageOrigin),
               ],
@@ -380,7 +394,7 @@ class _RoomInviteSheetState extends ConsumerState<RoomInviteSheet> {
             ),
             const SizedBox(height: Space.sm),
             if (_query.isEmpty && _search.text.trim().isNotEmpty)
-              const LinearProgressIndicator()
+              const Center(child: SadaLoadingIndicator())
             else ...[
               if (widget.canInvite &&
                   _inviteError != null &&

@@ -6,7 +6,6 @@ import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_comment_input.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_adaptive_layout.dart';
-import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_cupertino_dock_button.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_invitation_prompt.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_participation_button.dart';
 
@@ -123,16 +122,18 @@ class StageActions extends StatelessWidget {
     bool isListener,
     VoidCallback showInvitation,
   ) {
-    final managerAtCapacity = isListener && room.canManage && !room.hasSeat;
     final invited = isListener && _invitePending;
     final canUseMicrophone =
         microphoneOn ||
         (!isListener && canPublish && !room.hostMuted(currentUserId));
     final raised = isListener && room.raised(currentUserId);
-    final micAtRight = !isListener || microphoneOn;
     final canReturnToAudience = !isListener && room.role == 'SPEAKER';
+    // The primary action is always labeled, so reserve its labeled width
+    // (not the old icon-only extent) when deciding what fits beside it.
+    const primaryLabelWidth = 140.0;
     final floatingWidthWithReturn =
-        SadaExpressiveToolbar.primaryExtent * 2 +
+        primaryLabelWidth +
+        SadaExpressiveToolbar.primaryExtent +
         SadaExpressiveToolbar.actionExtent * (activityAction == null ? 3 : 4) +
         Space.sm +
         2 * Space.xs;
@@ -269,8 +270,7 @@ class StageActions extends StatelessWidget {
       icon: const Icon(Icons.call_end_outlined),
     );
     final status = <Widget>[
-      if (managerAtCapacity && !invited && !microphoneOn)
-        Text(context.l.stageAtCapacity, style: context.text.bodySmall),
+      // No separate "stage is full" line: the labeled primary says it.
       if (isMicroMicSeat && !isListener)
         MicroMicTurnStatus(
           seconds: microMicSecondsRemaining,
@@ -279,13 +279,15 @@ class StageActions extends StatelessWidget {
           onExtend: onExtendMicroMic,
         ),
     ];
-    Widget participation({bool showLabel = false}) => RoomParticipationButton(
+    // Primary is always labeled: icon-only primaries (mic / hand / join)
+    // were indistinguishable and their position flipped with role.
+    Widget participation() => RoomParticipationButton(
       label: label,
       icon: icon,
       onPressed: press,
       attention: invited && !canUseMicrophone,
       prominent: isListener && room.canManage && room.hasSeat && !invited,
-      showLabel: showLabel,
+      showLabel: true,
       onAccentSurface: composer != null,
       toggled: canUseMicrophone
           ? microphoneOn
@@ -314,8 +316,11 @@ class StageActions extends StatelessWidget {
                       : 0) +
                   (!foldKeyboard && keyboardAction != null ? 1 : 0) +
                   (onLeaveRoom != null ? 1 : 0);
+              final primaryWidth = bounds.maxWidth < 360
+                  ? 116.0
+                  : primaryLabelWidth;
               final phoneInlineMinimum =
-                  SadaExpressiveToolbar.primaryExtent +
+                  primaryWidth +
                   actionCount * SadaExpressiveToolbar.actionExtent +
                   2 * Space.xs +
                   2 * (compact ? Space.xxs : Space.xs) +
@@ -325,26 +330,16 @@ class StageActions extends StatelessWidget {
                         (!compact || inlineWhileCompact) &&
                         bounds.maxWidth >= phoneInlineMinimum
                   : compact
-                  ? inlineWhileCompact && bounds.maxWidth >= 480
-                  : standardText && bounds.maxWidth >= 500;
-              final showLabel =
-                  !compact &&
-                  !usesCupertinoRoomControls(context) &&
-                  !phoneDock &&
-                  isListener &&
-                  !invited &&
-                  !room.canManage &&
-                  (!inline || bounds.maxWidth >= 620) &&
-                  MediaQuery.textScalerOf(context).scale(16) <= 19 &&
-                  bounds.maxWidth >= 344;
+                  ? inlineWhileCompact && bounds.maxWidth >= phoneInlineMinimum
+                  : standardText && bounds.maxWidth >= phoneInlineMinimum;
               Widget control(Widget child) => SizedBox.square(
                 dimension: SadaExpressiveToolbar.actionExtent,
                 child: child,
               );
               final primary = SizedBox(
                 height: SadaExpressiveToolbar.primaryExtent,
-                width: showLabel ? 140 : SadaExpressiveToolbar.primaryExtent,
-                child: participation(showLabel: showLabel),
+                width: primaryWidth,
+                child: participation(),
               );
               final actions = [
                 if (returnShortcut) control(returnToAudience),
@@ -366,43 +361,37 @@ class StageActions extends StatelessWidget {
                 ),
                 child: Padding(
                   padding: EdgeInsets.all(compact ? Space.xxs : Space.xs),
+                  // Stable, RTL-correct placement: secondary actions at
+                  // the directional start, the labeled primary always at
+                  // the directional end, whatever the role. No forced
+                  // LTR — in Arabic the primary mirrors with the layout.
                   child: inline
                       ? Row(
-                          textDirection: micAtRight ? TextDirection.ltr : null,
                           children: [
-                            if (micAtRight) ...actions else primary,
+                            ...actions,
                             const SizedBox(width: Space.xs),
                             Expanded(child: entry),
                             const SizedBox(width: Space.xs),
-                            if (micAtRight) primary else ...actions,
+                            primary,
                           ],
                         )
                       : Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             entry,
-                            if (micAtRight)
-                              Row(
-                                textDirection: TextDirection.ltr,
-                                spacing: Space.sm,
-                                children: [
-                                  Expanded(
-                                    child: Wrap(
-                                      textDirection: TextDirection.ltr,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: actions,
-                                    ),
+                            Row(
+                              spacing: Space.sm,
+                              children: [
+                                Expanded(
+                                  child: Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: actions,
                                   ),
-                                  primary,
-                                ],
-                              )
-                            else
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [primary, ...actions],
-                              ),
+                                ),
+                                primary,
+                              ],
+                            ),
                           ],
                         ),
                 ),
@@ -410,18 +399,65 @@ class StageActions extends StatelessWidget {
             },
           )
         else
-          SadaExpressiveToolbar(
-            key: const ValueKey('room-floating-toolbar'),
-            compact: compact,
-            pinPrimaryRight: micAtRight,
-            primary: participation(),
-            actions: [
-              if (returnShortcut) returnToAudience,
-              if (!compact) reactionAction,
-              if (!compact && !foldActivity) ?activityAction,
-              more,
-            ],
-            trailingAction: leave,
+          // Same stable order as the composer dock: secondaries at the
+          // directional start, labeled primary, then Leave at the end.
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Material(
+                key: const ValueKey('room-floating-toolbar'),
+                color: context.colors.surfaceContainer,
+                shape: SadaShapes.pill,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: Space.xs,
+                    vertical: compact ? 0 : Space.xs,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: Space.xs,
+                    children: [
+                      Flexible(
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (returnShortcut)
+                              SizedBox.square(
+                                dimension: SadaExpressiveToolbar.actionExtent,
+                                child: returnToAudience,
+                              ),
+                            if (!compact)
+                              SizedBox.square(
+                                dimension: SadaExpressiveToolbar.actionExtent,
+                                child: reactionAction,
+                              ),
+                            if (!compact && !foldActivity)
+                              if (activityAction case final activity?)
+                                SizedBox.square(
+                                  dimension: SadaExpressiveToolbar.actionExtent,
+                                  child: activity,
+                                ),
+                            SizedBox.square(
+                              dimension: SadaExpressiveToolbar.actionExtent,
+                              child: more,
+                            ),
+                          ],
+                        ),
+                      ),
+                      SizedBox(
+                        height: SadaExpressiveToolbar.primaryExtent,
+                        width: primaryLabelWidth,
+                        child: participation(),
+                      ),
+                      SizedBox.square(
+                        dimension: SadaExpressiveToolbar.primaryExtent,
+                        child: leave,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
       ],
     );

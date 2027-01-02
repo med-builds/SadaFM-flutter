@@ -123,7 +123,7 @@ class _RoomParticipationButtonState extends State<RoomParticipationButton>
         ),
         builder: (context, icon) {
           final progress = _shape.value.clamp(0.0, 1.0);
-          final shape = switch ((widget.showLabel, progress)) {
+          final baseShape = switch ((widget.showLabel, progress)) {
             (true, final amount) => OutlinedBorder.lerp(
               SadaShapes.pill,
               SadaShapes.large,
@@ -137,6 +137,18 @@ class _RoomParticipationButtonState extends State<RoomParticipationButton>
               progress,
             )!,
           };
+          // Selection is visible beyond color/shape morph: a 2dp outline
+          // while toggled on (mic live, hand raised).
+          final shape = _active
+              ? baseShape.copyWith(
+                  side: BorderSide(
+                    color: emphasized
+                        ? context.colors.onPrimary
+                        : context.colors.primary,
+                    width: 2,
+                  ),
+                )
+              : baseShape;
           return Material(
             key: const ValueKey('room-primary-shape'),
             // Spatial motion is owned by the spring, not a second implicit tween.
@@ -152,7 +164,6 @@ class _RoomParticipationButtonState extends State<RoomParticipationButton>
             child: widget.showLabel
                 ? Tooltip(
                     message: widget.label,
-                    excludeFromSemantics: true,
                     child: TextButton.icon(
                       key: const ValueKey('room-participation'),
                       onPressed: widget.onPressed,

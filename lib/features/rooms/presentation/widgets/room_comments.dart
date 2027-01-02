@@ -8,6 +8,7 @@ import 'package:sadafm_mobile/design_system/reaction_feedback.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
+import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
 import 'package:sadafm_mobile/design_system/language_correction_card.dart';
@@ -60,6 +61,8 @@ class _RoomCommentsState extends State<RoomComments> {
   final Set<String> _deferredLatest = {};
   String? _selectedMessageId;
   final Map<String, String> _translations = {};
+  final Set<String> _translating = {};
+  final Set<String> _showingOriginal = {};
 
   JoinedRoom get room => widget.room;
   LiveVoice get voice => widget.voice;
@@ -71,6 +74,8 @@ class _RoomCommentsState extends State<RoomComments> {
         !identical(oldWidget.voice, voice)) {
       _deferredLatest.clear();
       _translations.clear();
+      _translating.clear();
+      _showingOriginal.clear();
       _selectedMessageId = null;
       _commentJump.dispose();
       _nearLatest = true;
@@ -78,6 +83,7 @@ class _RoomCommentsState extends State<RoomComments> {
     }
     if (oldWidget.nativeLanguage != widget.nativeLanguage) {
       _translations.clear();
+      _showingOriginal.clear();
     }
     // Speaking, mic and ephemeral reaction notifications reuse the same
     // authoritative snapshot. Do not reconcile the feed on those updates.
@@ -200,7 +206,7 @@ class _RoomCommentsState extends State<RoomComments> {
         await Clipboard.setData(ClipboardData(text: current.content));
         if (mounted) {
           ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(context.l.copyMessage)));
+              .showSnackBar(SnackBar(content: Text(context.l.messageCopied)));
         }
       case RoomCommentAction.reply:
         widget.onReplySelected?.call(current);
@@ -307,10 +313,13 @@ class _RoomCommentsState extends State<RoomComments> {
               ? RoomCommentAction.unmute
               : RoomCommentAction.mute,
       ],
+      // Backend delete is host/moderator-only (a moderator cannot delete
+      // the host's comment); there is no own-message delete endpoint.
       if (voice.connected &&
           voice.fresh &&
           !voice.busy &&
-          current.role == 'HOST')
+          current.canManage &&
+          (current.role == 'HOST' || message.author != current.hostId))
         RoomCommentAction.delete,
     ];
   }
@@ -349,6 +358,7 @@ class _RoomCommentsState extends State<RoomComments> {
           );
     }
 
+    final clientMessageId = newRoomClientId();
     await showRoomSessionSheet<void>(
       context: context,
       voice: voice,
@@ -361,16 +371,45 @@ class _RoomCommentsState extends State<RoomComments> {
           canSubmit: canSubmit(),
           onSubmit: (draft) async {
             if (!canSubmit()) return false;
-            return voice.perform(
-              (id) => voice.api.comment(
-                id,
-                type: 'CORRECTION',
-                content: original.content,
+            voice.beginPendingComment(
+              PendingRoomComment(
+                clientMessageId: clientMessageId,
+                roomId: roomId,
                 correctedContent: draft.corrected,
                 tip: draft.explanation,
-                replyTo: original.id,
+                message: RoomMessage(
+                  id: clientMessageId,
+                  author: widget.myId,
+                  content: original.content,
+                  type: 'CORRECTION',
+                  pinned: false,
+                  correctedContent: draft.corrected,
+                  tip: draft.explanation,
+                  replyTo: original.id,
+                ),
               ),
             );
+            final sent = await voice.perform((id) async {
+              try {
+                await voice.api.comment(
+                  id,
+                  type: 'CORRECTION',
+                  content: original.content,
+                  correctedContent: draft.corrected,
+                  tip: draft.explanation,
+                  replyTo: original.id,
+                  clientMessageId: clientMessageId,
+                );
+              } catch (_) {
+                voice.settlePendingComment(clientMessageId, sent: false);
+                rethrow;
+              }
+              voice.settlePendingComment(clientMessageId, sent: true);
+            });
+            if (!sent) {
+              voice.settlePendingComment(clientMessageId, sent: false);
+            }
+            return sent;
           },
         ),
       ),
@@ -378,12 +417,24 @@ class _RoomCommentsState extends State<RoomComments> {
   }
 
   Future<void> _translate(RoomMessage message) async {
-    if (widget.nativeLanguage.isEmpty ||
+    // Already translated: the action toggles original/translation
+    // instead of refetching.
+    if (_translations.containsKey(message.id)) {
+      setState(() {
+        if (!_showingOriginal.remove(message.id)) {
+          _showingOriginal.add(message.id);
+        }
+      });
+      return;
+    }
+    if (_translating.contains(message.id) ||
+        widget.nativeLanguage.isEmpty ||
         !voice.connected ||
         !voice.fresh ||
         voice.busy) {
       return;
     }
+    setState(() => _translating.add(message.id));
     final session = voice;
     final roomId = room.room.id;
     final language = widget.nativeLanguage;
@@ -405,13 +456,24 @@ class _RoomCommentsState extends State<RoomComments> {
       if (!current()) return;
       setState(() {
         _translations[message.id] = text ?? context.l.translationUnavailable;
+        _showingOriginal.remove(message.id);
       });
     } catch (error) {
       if (!mounted || !current()) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
+    } finally {
+      if (mounted && _translating.remove(message.id)) setState(() {});
     }
+  }
+
+  void _toggleTranslation(String messageId) {
+    setState(() {
+      if (!_showingOriginal.remove(messageId)) {
+        _showingOriginal.add(messageId);
+      }
+    });
   }
 
   Future<void> _resolveCorrection(RoomMessage message, String status) async {
@@ -463,7 +525,15 @@ class _RoomCommentsState extends State<RoomComments> {
 
   @override
   Widget build(BuildContext context) {
-    final snapshot = room.messages;
+    // Own outgoing comments render in place with per-message sending
+    // state until the server snapshot carries them.
+    final pending = voice.pendingComments
+        .where((entry) => entry.roomId == room.room.id)
+        .toList();
+    final snapshot = [
+      ...room.messages,
+      for (final entry in pending) entry.message,
+    ];
     final byId = {for (final message in snapshot) message.id: message};
     // Decode participant identities and index reaction counts once for the
     // entire feed, rather than reparsing the roster for each visible row.
@@ -617,6 +687,13 @@ class _RoomCommentsState extends State<RoomComments> {
     int index,
   ) {
     final message = messages[index];
+    final pending = voice.pendingComments
+        .where(
+          (entry) =>
+              entry.roomId == room.room.id &&
+              entry.clientMessageId == message.id,
+        )
+        .firstOrNull;
     final participant = participants[message.author];
     final original = byId[message.replyTo];
     return _CommentItem(
@@ -651,7 +728,19 @@ class _RoomCommentsState extends State<RoomComments> {
       reaction: reactions[message.id],
       viewerId: widget.myId,
       translatedText: _translations[message.id],
-      onOpenActions: (anchor) => _openActions(anchor, message),
+      translating: _translating.contains(message.id),
+      showingOriginal: _showingOriginal.contains(message.id),
+      onToggleTranslation: () => _toggleTranslation(message.id),
+      pending: pending,
+      onRetryPending: pending == null
+          ? null
+          : () => voice.retryPendingComment(pending.clientMessageId),
+      onDismissPending: pending == null
+          ? null
+          : () => voice.dismissPendingComment(pending.clientMessageId),
+      onOpenActions: pending != null
+          ? (_) {}
+          : (anchor) => _openActions(anchor, message),
       onResolve: (status) => _resolveCorrection(message, status),
       canResolve: voice.connected && voice.fresh && !voice.busy,
       onReaction: (reaction) => _react(message, reaction),
@@ -668,7 +757,8 @@ class _RoomCommentsState extends State<RoomComments> {
               currentUserId: widget.myId,
               imageOrigin: widget.imageOrigin,
             ),
-      onReplySelected: widget.onReplySelected == null || room.chatMuted
+      onReplySelected:
+          widget.onReplySelected == null || room.chatMuted || pending != null
           ? null
           : () {
               if (!mounted) return;
@@ -724,6 +814,12 @@ class _CommentItem extends StatelessWidget {
     required this.reaction,
     required this.viewerId,
     required this.translatedText,
+    required this.translating,
+    required this.showingOriginal,
+    required this.onToggleTranslation,
+    required this.pending,
+    required this.onRetryPending,
+    required this.onDismissPending,
     required this.onOpenActions,
     required this.onResolve,
     required this.canResolve,
@@ -749,6 +845,12 @@ class _CommentItem extends StatelessWidget {
   final Map<String, dynamic>? reaction;
   final String viewerId;
   final String? translatedText;
+  final bool translating;
+  final bool showingOriginal;
+  final VoidCallback onToggleTranslation;
+  final PendingRoomComment? pending;
+  final VoidCallback? onRetryPending;
+  final VoidCallback? onDismissPending;
   final ValueChanged<BuildContext> onOpenActions;
   final ValueChanged<String> onResolve;
   final bool canResolve;
@@ -986,15 +1088,103 @@ class _CommentItem extends StatelessWidget {
                         ),
                       ],
                     ),
-                  if (translatedText != null)
-                    Container(
-                      margin: const EdgeInsets.only(top: Space.xs),
-                      padding: const EdgeInsets.all(Space.sm),
-                      decoration: BoxDecoration(
-                        color: context.colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(SadaRadii.medium),
+                  if (translating)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Space.xs),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: Space.xs,
+                        children: [
+                          const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              context.l.translating,
+                              style: context.text.bodySmall,
+                            ),
+                          ),
+                        ],
                       ),
-                      child: Text(translatedText!),
+                    )
+                  else if (translatedText != null) ...[
+                    if (!showingOriginal)
+                      Container(
+                        margin: const EdgeInsets.only(top: Space.xs),
+                        padding: const EdgeInsets.all(Space.sm),
+                        decoration: BoxDecoration(
+                          color: context.colors.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(SadaRadii.medium),
+                        ),
+                        child: Text(translatedText!),
+                      ),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        key: ValueKey('room-translation-toggle-${message.id}'),
+                        onPressed: onToggleTranslation,
+                        icon: const Icon(Icons.translate, size: 18),
+                        label: Text(
+                          showingOriginal
+                              ? context.l.showTranslation
+                              : context.l.showOriginal,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (pending != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Space.xxs),
+                      child: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: Space.xs,
+                        children: [
+                          if (!pending!.failed) ...[
+                            const SizedBox.square(
+                              dimension: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                context.l.messageSending,
+                                style: context.text.labelSmall?.copyWith(
+                                  color: context.colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ] else ...[
+                            Icon(
+                              Icons.error_outline,
+                              size: 16,
+                              color: context.colors.error,
+                            ),
+                            Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                context.l.messageSendFailed,
+                                style: context.text.labelSmall?.copyWith(
+                                  color: context.colors.error,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              key: ValueKey('room-pending-retry-${message.id}'),
+                              onPressed: onRetryPending,
+                              child: Text(context.l.tryAgain),
+                            ),
+                            TextButton(
+                              key: ValueKey(
+                                'room-pending-dismiss-${message.id}',
+                              ),
+                              onPressed: onDismissPending,
+                              child: Text(context.l.dismiss),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   SadaReactionFeedback(
                     selected: mine,
@@ -1024,6 +1214,19 @@ class _CommentItem extends StatelessWidget {
                 ],
               ),
             ),
+            // Message actions are not gesture-only: a visible More button
+            // (in addition to tap/long-press/swipe and semantics actions).
+            if (pending == null)
+              IconButton(
+                key: ValueKey('room-comment-more-${message.id}'),
+                tooltip: context.l.commentActions,
+                constraints: const BoxConstraints.tightFor(
+                  width: Space.xxxxl,
+                  height: Space.xxxxl,
+                ),
+                onPressed: () => onOpenActions(context),
+                icon: const Icon(Icons.more_horiz, size: 20),
+              ),
           ],
         ),
       ),

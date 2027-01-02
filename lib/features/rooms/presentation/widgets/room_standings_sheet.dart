@@ -306,94 +306,27 @@ class _StandingRows extends StatelessWidget {
       );
     }
 
-    Widget podium(RoomStanding entry) {
-      final name = _name(context, entry);
-      final isMe = entry.userId == currentUserId;
-      return Card.filled(
-        key: ValueKey(entry.userId),
-        margin: EdgeInsets.zero,
-        color: entry.rank == 1 || isMe
-            ? tone.container
-            : context.colors.surfaceContainer,
-        shape: SadaShapes.expressiveSurface,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: Space.md,
-            horizontal: Space.xs,
+    // Plain ranked rows for everyone — no podium presentation.
+    return ListView(
+      padding: const EdgeInsets.all(Space.md),
+      children: [
+        if (stale)
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.md),
+            child: Text(context.l.roomStandingsStale),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: Space.xs,
-            children: [
-              Icon(
-                entry.rank == 1
-                    ? Icons.emoji_events_rounded
-                    : Icons.military_tech_outlined,
-                size: 20,
-                color: tone.onContainer,
-              ),
-              PersonAvatar(
-                name,
-                radius: entry.rank == 1 ? 25 : 20,
-                imageUrl: people[entry.userId]?.avatarUrl,
-              ),
-              Text(
-                name,
-                style: context.text.labelLarge,
-                overflow: TextOverflow.ellipsis,
-                maxLines: 1,
-              ),
-              Text(
-                context.l.roomStandingPoints(entry.points),
-                style: context.text.titleSmall,
-              ),
-              Text(
-                context.l.roomStandingRank(entry.rank),
-                style: context.text.labelSmall,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return LayoutBuilder(
-      builder: (context, bounds) {
-        final grid =
-            bounds.maxWidth >= 300 && !SadaLayout.stacksForLargeText(context);
-        final slots = top.length == 3 ? [top[1], top[0], top[2]] : top;
-        return ListView(
-          padding: const EdgeInsets.all(Space.md),
-          children: [
-            if (stale)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Space.md),
-                child: Text(context.l.roomStandingsStale),
-              ),
-            if (standings.isEmpty)
-              EmptyContent(
-                icon: Icons.emoji_events_outlined,
-                text: context.l.roomStandingsEmpty,
-              )
-            else ...[
-              if (showPersonal) tile(personal),
-              if (grid)
-                Row(
-                  key: const ValueKey('room-standings-podium'),
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  spacing: Space.xs,
-                  children: [
-                    for (final entry in slots) Expanded(child: podium(entry)),
-                  ],
-                )
-              else
-                for (final entry in top) tile(entry),
-              const SizedBox(height: Space.sm),
-              for (final entry in remaining) tile(entry),
-            ],
-          ],
-        );
-      },
+        if (standings.isEmpty)
+          EmptyContent(
+            icon: Icons.emoji_events_outlined,
+            text: context.l.roomStandingsEmpty,
+          )
+        else ...[
+          if (showPersonal) tile(personal),
+          for (final entry in top) tile(entry),
+          const SizedBox(height: Space.sm),
+          for (final entry in remaining) tile(entry),
+        ],
+      ],
     );
   }
 }
