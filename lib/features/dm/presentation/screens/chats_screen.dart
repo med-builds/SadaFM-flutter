@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/http/api_error.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../people/data/users_api.dart';
 import '../../data/dm_api.dart';
 import '../../models/dm_models.dart';
 import '../providers/dm_inbox_controller.dart';
@@ -467,7 +469,7 @@ final class _ChatSegmentTab extends StatelessWidget {
   }
 }
 
-final class _ConversationTile extends StatelessWidget {
+final class _ConversationTile extends ConsumerWidget {
   const _ConversationTile({
     required this.conversation,
     required this.timestamp,
@@ -481,9 +483,17 @@ final class _ConversationTile extends StatelessWidget {
   final VoidCallback onLongPress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final peer = ref.watch(peerProfileProvider(conversation.peerId)).value;
+    final peerName = (peer?.label.trim().isNotEmpty == true)
+        ? peer!.label.trim()
+        : 'Member';
+    final avatarUrl = peer?.avatarUrl;
+    final hasAvatar = avatarUrl != null && avatarUrl.startsWith('https://');
+    final initial =
+        peerName.isNotEmpty ? peerName.substring(0, 1).toUpperCase() : '?';
     final preview = switch (conversation.lastMessageKind) {
       DmKind.voiceNote => 'Voice note',
       DmKind.gif => 'GIF',
@@ -494,10 +504,11 @@ final class _ConversationTile extends StatelessWidget {
     return Semantics(
       button: true,
       label:
-          'Conversation with ${conversation.peerId}, $preview, ${conversation.unreadCount} unread',
+          'Conversation with $peerName, $preview, ${conversation.unreadCount} unread',
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(8, 10, 4, 10),
           child: Row(
@@ -506,10 +517,11 @@ final class _ConversationTile extends StatelessWidget {
                 radius: 24,
                 backgroundColor: scheme.secondaryContainer,
                 foregroundColor: scheme.onSecondaryContainer,
+                foregroundImage:
+                    hasAvatar ? CachedNetworkImageProvider(avatarUrl) : null,
+                onForegroundImageError: hasAvatar ? (_, __) {} : null,
                 child: Text(
-                  conversation.peerId.isNotEmpty
-                      ? conversation.peerId.substring(0, 1).toUpperCase()
-                      : '?',
+                  initial,
                   style: text.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
@@ -525,7 +537,7 @@ final class _ConversationTile extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            conversation.peerId,
+                            peerName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: text.titleSmall?.copyWith(

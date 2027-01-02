@@ -89,10 +89,23 @@ final class AppShellScreen extends ConsumerWidget {
     return Scaffold(
       extendBody: true,
       body: navigationShell,
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        child: Column(
+      bottomNavigationBar: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              scheme.surface.withValues(alpha: 0.0),
+              scheme.surface.withValues(alpha: 0.90),
+              scheme.surface,
+            ],
+            stops: const [0.0, 0.42, 1.0],
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (activeRoomId != null) ...[
@@ -119,59 +132,48 @@ final class AppShellScreen extends ConsumerWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           for (var i = 0; i < items.length; i++)
-                            i == currentIndex
-                                ? Flexible(
-                                    child: _FloatingNavItem(
-                                      data: items[i],
-                                      selected: true,
-                                      onTap: () {
-                                        HapticFeedback.selectionClick();
-                                        navigationShell.goBranch(
-                                          i,
-                                          initialLocation: true,
-                                        );
-                                      },
-                                    ),
-                                  )
-                                : _FloatingNavItem(
-                                    data: items[i],
-                                    selected: false,
-                                    onTap: () {
-                                      HapticFeedback.selectionClick();
-                                      navigationShell.goBranch(
-                                        i,
-                                        initialLocation: false,
-                                      );
-                                    },
-                                  ),
+                            _FloatingNavItem(
+                              data: items[i],
+                              selected: i == currentIndex,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                navigationShell.goBranch(
+                                  i,
+                                  initialLocation: i == currentIndex,
+                                );
+                              },
+                            ),
                         ],
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Material(
-                  color: scheme.primary,
-                  elevation: 6,
-                  shadowColor: scheme.shadow.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(18),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => _openStartRoom(context),
-                    child: SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: Icon(
-                        Icons.add,
-                        color: scheme.onPrimary,
-                        size: 28,
+                if (currentIndex == 0) ...[
+                  const SizedBox(width: 10),
+                  Material(
+                    color: scheme.primary,
+                    elevation: 6,
+                    shadowColor: scheme.shadow.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(18),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => _openStartRoom(context),
+                      child: SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: Icon(
+                          Icons.add,
+                          color: scheme.onPrimary,
+                          size: 28,
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ],
+        ),
         ),
       ),
     );
@@ -272,10 +274,10 @@ final class _FloatingNavItem extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(999),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 40, minHeight: 48),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             child: Padding(
               padding: EdgeInsetsDirectional.symmetric(
-                horizontal: selected ? 12 : 8,
+                horizontal: selected ? 14 : 10,
                 vertical: 8,
               ),
               child: Row(

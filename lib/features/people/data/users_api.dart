@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -512,4 +513,24 @@ final needsOnboardingProvider = Provider<bool>((ref) {
   if (!isAuthenticated) return false;
   final profileAsync = ref.watch(myProfileProvider);
   return profileAsync.hasError && isMissingProfileError(profileAsync.error);
+});
+
+/// Cached per-peer profile lookup so DM lists and thread headers show real
+/// display names and avatars instead of raw user UUIDs.
+final peerProfileProvider =
+    FutureProvider.family<UserProfile?, String>((ref, peerId) async {
+  if (peerId.isEmpty) return null;
+  final isAuthenticated =
+      ref.watch(authSessionProvider.select((s) => s.isAuthenticated));
+  if (!isAuthenticated) return null;
+  final cancelToken = CancelToken();
+  ref.onDispose(() => cancelToken.cancel('peer_profile_disposed'));
+  try {
+    return await ref
+        .watch(usersApiProvider)
+        .getUser(peerId, expandSocialStats: false, cancelToken: cancelToken);
+  } catch (e) {
+    debugPrint('peerProfileProvider($peerId) failed: $e');
+    return null;
+  }
 });

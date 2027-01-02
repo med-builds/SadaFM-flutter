@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../people/data/users_api.dart';
 import '../../data/dm_api.dart';
 import '../../models/dm_models.dart';
+import '../providers/dm_inbox_controller.dart';
 import '../providers/dm_sync_controller.dart';
 import '../providers/dm_voice_player_controller.dart';
 import '../providers/dm_voice_recorder_controller.dart';
@@ -592,26 +594,66 @@ final class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         backgroundColor: Theme.of(context).colorScheme.surface,
         scrolledUnderElevation: 0,
         titleSpacing: 0,
-        title: Row(
-          children: [
-            CircleAvatar(
-              radius: 18,
-              backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-              foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
-              child: const Icon(Icons.person_outline, size: 18),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                l10n.chatTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
-            ),
-          ],
+        title: Consumer(
+          builder: (context, ref, _) {
+            final inbox = ref.watch(dmInboxProvider).value;
+            String? peerId;
+            if (inbox != null) {
+              for (final c in inbox) {
+                if (c.id == widget.conversationId) {
+                  peerId = c.peerId;
+                  break;
+                }
+              }
+            }
+            final peer = peerId != null
+                ? ref.watch(peerProfileProvider(peerId)).value
+                : null;
+            final peerName = (peer?.label.trim().isNotEmpty == true)
+                ? peer!.label.trim()
+                : l10n.chatTitle;
+            final avatarUrl = peer?.avatarUrl;
+            final hasAvatar =
+                avatarUrl != null && avatarUrl.startsWith('https://');
+            final initial = peerName.isNotEmpty
+                ? peerName.substring(0, 1).toUpperCase()
+                : '?';
+            return Row(
+              children: [
+                CircleAvatar(
+                  radius: 18,
+                  backgroundColor:
+                      Theme.of(context).colorScheme.secondaryContainer,
+                  foregroundColor:
+                      Theme.of(context).colorScheme.onSecondaryContainer,
+                  foregroundImage: hasAvatar
+                      ? CachedNetworkImageProvider(avatarUrl)
+                      : null,
+                  onForegroundImageError: hasAvatar ? (_, __) {} : null,
+                  child: peer != null
+                      ? Text(
+                          initial,
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelLarge
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        )
+                      : const Icon(Icons.person_outline, size: 18),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    peerName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
         actions: [
           IconButton(
