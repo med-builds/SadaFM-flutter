@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/app/local_store.dart';
@@ -36,6 +37,7 @@ final _memory = <String, Uint8List>{};
 class _CachedAvatarState extends State<CachedAvatar> {
   Uint8List? _bytes;
   Uri? _uri;
+  var _decodeFailed = false;
 
   @override
   void initState() {
@@ -49,6 +51,7 @@ class _CachedAvatarState extends State<CachedAvatar> {
     if (oldWidget.imageUrl != widget.imageUrl ||
         oldWidget.imageOrigin != widget.imageOrigin) {
       _bytes = null;
+      _decodeFailed = false;
       _load();
     }
   }
@@ -140,13 +143,40 @@ class _CachedAvatarState extends State<CachedAvatar> {
   @override
   Widget build(BuildContext context) {
     final bytes = _bytes;
-    if (bytes == null) {
-      return PersonAvatar(widget.name, radius: widget.radius);
+    final uri = _uri;
+    if (bytes == null || uri == null || _decodeFailed) {
+      return PersonAvatar(
+        widget.name,
+        radius: widget.radius,
+        imageUrl: _decodeFailed ? null : widget.imageUrl,
+        imageOrigin: widget.imageOrigin,
+      );
+    }
+    // Preset avatars are SVG; MemoryImage cannot decode them and would
+    // leave a blank circle with no initial.
+    if (SadaAvatarCachePolicy.isSvg(uri)) {
+      return ExcludeSemantics(
+        child: ClipOval(
+          child: SvgPicture.memory(
+            bytes,
+            width: widget.radius * 2,
+            height: widget.radius * 2,
+            fit: BoxFit.cover,
+            placeholderBuilder: (context) =>
+                PersonAvatar(widget.name, radius: widget.radius),
+            errorBuilder: (context, error, stackTrace) =>
+                PersonAvatar(widget.name, radius: widget.radius),
+          ),
+        ),
+      );
     }
     return ExcludeSemantics(
       child: CircleAvatar(
         radius: widget.radius,
         backgroundImage: MemoryImage(bytes),
+        onBackgroundImageError: (error, stackTrace) {
+          if (mounted) setState(() => _decodeFailed = true);
+        },
       ),
     );
   }

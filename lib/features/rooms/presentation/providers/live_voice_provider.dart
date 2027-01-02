@@ -1311,7 +1311,15 @@ class LiveVoice extends ChangeNotifier {
       if (_closed || roomId != id || (_media != null && !isCurrent())) {
         return;
       }
-      if (e is ApiFailure && [401, 403, 404].contains(e.status)) {
+      if (_isPresencePending(e) && _snapshotFailures < 6) {
+        // Create/join never registers presence server-side; only the
+        // LiveKit participant_joined webhook does. The first snapshot
+        // after media connects can race that webhook and read 403
+        // not-in-room for a room the user just created. Keep the media
+        // session and retry until presence lands instead of declaring
+        // the room unavailable and tearing the session down.
+        _scheduleRefresh(Duration(seconds: 1 << _snapshotFailures++));
+      } else if (e is ApiFailure && [401, 403, 404].contains(e.status)) {
         try {
           await _releaseMedia();
         } catch (_) {
@@ -2345,6 +2353,11 @@ class LiveVoice extends ChangeNotifier {
       error.status == 404 &&
       error.problemType ==
           'urn:SadaFM:live-communication:problem:voice-room-not-found';
+
+  bool _isPresencePending(Object error) =>
+      error is ApiFailure &&
+      error.status == 403 &&
+      error.problemType == 'urn:SadaFM:live-communication:problem:not-in-room';
 
   Future<void> _releaseMedia() {
     if (_mediaReleaseFailure case final failure?) return Future.error(failure);

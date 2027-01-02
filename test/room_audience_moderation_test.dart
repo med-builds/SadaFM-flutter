@@ -829,4 +829,43 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'not-in-room snapshot after create retries until presence lands',
+    (tester) async {
+      var snapshotReads = 0;
+      final voice = _ConnectedVoice(
+        RoomApi(
+          ApiClient(
+            origin: Uri.https('rooms.test'),
+            client: MockClient((request) async {
+              snapshotReads++;
+              if (snapshotReads == 1) {
+                return http.Response(
+                  jsonEncode({
+                    'type': 'urn:SadaFM:live-communication:problem:not-in-room',
+                  }),
+                  403,
+                  headers: {'content-type': 'application/problem+json'},
+                );
+              }
+              return http.Response(jsonEncode(_snapshot()), 200);
+            }),
+            accessToken: () async => 'token',
+          ),
+        ),
+      )..roomId = 'room-1';
+      addTearDown(voice.dispose);
+      await voice.refresh();
+      // Presence webhook has not landed yet: room must not be declared
+      // unavailable or torn down.
+      expect(voice.roomId, 'room-1');
+      expect(voice.unavailableRoom, isNull);
+      await tester.pump(const Duration(seconds: 2));
+      expect(snapshotReads, 2);
+      expect(voice.joined?.room.id, 'room-1');
+      expect(voice.unavailableRoom, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

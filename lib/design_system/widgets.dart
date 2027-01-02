@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoDialogAction;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/l10n/app_localizations.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
@@ -323,6 +324,10 @@ abstract final class SadaAvatarCachePolicy {
     return resolved.scheme == 'https' ? resolved : null;
   }
 
+  /// Preset avatars are SVG (`/avatars/preset-N.svg`); raster decoders
+  /// cannot render them, so they need the SVG renderer.
+  static bool isSvg(Uri uri) => uri.path.toLowerCase().endsWith('.svg');
+
   /// Stable file/memory key for a resolved avatar URL (FNV-1a).
   static String cacheKey(Uri uri) {
     var hash = 0x811c9dc5;
@@ -385,6 +390,18 @@ class PersonAvatar extends StatelessWidget {
         foregroundColor: fg,
         child: uri == null
             ? initials
+            : SadaAvatarCachePolicy.isSvg(uri)
+            ? ClipOval(
+                child: SvgPicture.network(
+                  uri.toString(),
+                  width: radius * 2,
+                  height: radius * 2,
+                  fit: BoxFit.cover,
+                  placeholderBuilder: (context) => Center(child: initials),
+                  errorBuilder: (context, error, stackTrace) =>
+                      Center(child: initials),
+                ),
+              )
             : ClipOval(
                 child: Image.network(
                   uri.toString(),
