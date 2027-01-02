@@ -2,7 +2,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
-import 'package:sadafm_mobile/design_system/expressive_toolbar.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_actions.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/stage_invitation_prompt.dart';
@@ -708,7 +707,8 @@ void main() {
     expect(actions, isEmpty);
 
     await tester.pumpWidget(_dock(_room(manager: true), onAction: actions.add));
-    expect(find.text('Join the stage'), findsNothing);
+    // The primary is always a labeled pill, never icon-only.
+    expect(find.text('Join the stage'), findsOneWidget);
     final join = find.byTooltip('Join the stage');
     expect(
       find.descendant(
@@ -804,7 +804,7 @@ void main() {
     (650.0, false, 'en'),
   ]) {
     testWidgets(
-      'speaker mic is pinned right at $width ($language, compact $compact)',
+      'speaker mic is pinned at the directional end at $width ($language, compact $compact)',
       (tester) async {
         tester.view.physicalSize = Size(width, 800);
         tester.view.devicePixelRatio = 1;
@@ -827,18 +827,19 @@ void main() {
         final mic = find.byKey(const ValueKey('room-participation'));
         final back = find.byKey(const ValueKey('room-return-to-audience'));
         expect(mic.hitTestable(), findsOneWidget);
-        expect(
-          tester.getRect(dock).right - tester.getRect(mic).right,
-          lessThanOrEqualTo(10),
-        );
+        // Directional end: right in LTR, mirrored to the left in RTL.
+        final endGap = language == 'ar'
+            ? tester.getRect(mic).left - tester.getRect(dock).left
+            : tester.getRect(dock).right - tester.getRect(mic).right;
+        expect(endGap, lessThanOrEqualTo(10));
         if (compact) {
           expect(back, findsNothing);
         } else {
           expect(back.hitTestable(), findsOneWidget);
-          expect(
-            tester.getCenter(mic).dx - tester.getCenter(back).dx,
-            greaterThan(120),
-          );
+          // Back-to-audience sits at the directional start, opposite end.
+          final separation =
+              tester.getCenter(mic).dx - tester.getCenter(back).dx;
+          expect(language == 'ar' ? -separation : separation, greaterThan(120));
         }
         await tester.tap(mic);
         expect(actions, ['microphone']);
@@ -882,7 +883,11 @@ void main() {
     final more = find.byKey(const ValueKey('room-toolbar-more'));
     expect(Directionality.of(tester.element(dock)), TextDirection.rtl);
     expect(tester.getSize(primary).height, greaterThanOrEqualTo(48));
-    expect(find.byType(SadaExpressiveToolbar), findsOneWidget);
+    // Floating dock is a labeled-primary pill, not the old toolbar.
+    final floating = find.byKey(const ValueKey('room-floating-toolbar'));
+    expect(floating, findsOneWidget);
+    expect(tester.widget<Material>(floating).shape, SadaShapes.pill);
+    expect(find.text(locale.unmute), findsOneWidget);
     expect(tester.getCenter(leave).dy, tester.getCenter(primary).dy);
     expect(tester.getSize(leave), const Size(56, 56));
     expect(tester.getSize(more), const Size(48, 48));
@@ -896,9 +901,22 @@ void main() {
     final primary = find.byKey(const ValueKey('room-participation'));
     final surface = find.byKey(const ValueKey('room-primary-shape'));
     final rect = tester.getRect(primary);
-    expect(tester.widget<Material>(surface).shape, isA<CircleBorder>());
+    // Labeled primary rests as a pill and morphs to large while live,
+    // with a 2dp outline so selection is visible beyond color.
+    expect(
+      tester.widget<Material>(surface).shape,
+      OutlinedBorder.lerp(SadaShapes.pill, SadaShapes.large, 0),
+    );
     await tester.pumpWidget(_dock(_room(seated: true), microphoneOn: true));
-    expect(tester.widget<Material>(surface).shape, SadaShapes.large);
+    expect(
+      tester.widget<Material>(surface).shape,
+      OutlinedBorder.lerp(SadaShapes.pill, SadaShapes.large, 1)!.copyWith(
+        side: BorderSide(
+          color: SadaTheme.highContrastDark.colorScheme.onPrimary,
+          width: 2,
+        ),
+      ),
+    );
     expect(tester.widget<Material>(surface).animationDuration, Duration.zero);
     expect(tester.getRect(primary), rect);
   });
@@ -914,10 +932,28 @@ void main() {
         _dock(_room(seated: true), microphoneOn: true, reduceMotion: false),
       );
       await tester.pump(const Duration(milliseconds: 24));
-      expect(tester.widget<Material>(surface).shape, isNot(SadaShapes.large));
+      expect(
+        tester.widget<Material>(surface).shape,
+        isNot(
+          OutlinedBorder.lerp(SadaShapes.pill, SadaShapes.large, 1)!.copyWith(
+            side: BorderSide(
+              color: SadaTheme.highContrastDark.colorScheme.onPrimary,
+              width: 2,
+            ),
+          ),
+        ),
+      );
       expect(tester.getRect(primary), rect);
       await tester.pumpAndSettle();
-      expect(tester.widget<Material>(surface).shape, SadaShapes.large);
+      expect(
+        tester.widget<Material>(surface).shape,
+        OutlinedBorder.lerp(SadaShapes.pill, SadaShapes.large, 1)!.copyWith(
+          side: BorderSide(
+            color: SadaTheme.highContrastDark.colorScheme.onPrimary,
+            width: 2,
+          ),
+        ),
+      );
       expect(tester.getRect(primary), rect);
     },
   );

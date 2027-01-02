@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/features/settings/presentation/providers/account_preferences.dart';
 import 'package:sadafm_mobile/app/app.dart';
+import 'package:sadafm_mobile/app/local_store.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/design_system/platform_navigation.dart';
 import 'package:sadafm_mobile/features/auth/data/native_auth.dart';
@@ -32,9 +33,16 @@ class TestLogin implements NativeAuth {
   @override
   Future<String?> restore() async => null;
   @override
-  Future<String> signIn({bool createAccount = false}) async => 'account';
+  Future<String> signIn({bool createAccount = false, String? uiLocale}) async =>
+      'account';
+  @override
+  String? get displayName => null;
   @override
   Future<void> signOut() async {}
+  @override
+  Future<void> renew(String subject) async {}
+  @override
+  Future<void> clearLocalSession() async {}
   @override
   Future<String> token(String subject) async => 'test-access';
   @override
@@ -67,7 +75,7 @@ Future<void> accountJourney(WidgetTester tester) async {
   var accountDeletes = 0;
   var preferenceResetCount = 0;
   var profilePatchResponseLost = false;
-  var failUsernameAvailabilityOnce = true;
+  var failUsernameAvailability = true;
   var followingLiveNotificationsMuted = false;
   var loseLiveNotificationPatchResponse = true;
   final usernameChecks = <String>[];
@@ -105,8 +113,7 @@ Future<void> accountJourney(WidgetTester tester) async {
           200,
         );
       }
-      if (failUsernameAvailabilityOnce) {
-        failUsernameAvailabilityOnce = false;
+      if (failUsernameAvailability) {
         return http.Response('{"type":"temporary-error"}', 503);
       }
       return http.Response(
@@ -329,6 +336,7 @@ Future<void> accountJourney(WidgetTester tester) async {
       overrides: [
         configurationProvider.overrideWithValue(login.config),
         nativeAuthProvider.overrideWithValue(login),
+        localStoreProvider.overrideWithValue(MemoryLocalStore()),
         userClientProvider.overrideWithValue(api),
         roomClientProvider.overrideWithValue(api),
         inboxEventsProvider.overrideWith((_) => const Stream.empty()),
@@ -441,8 +449,8 @@ Future<void> accountJourney(WidgetTester tester) async {
   await tester.tap(find.text('Mark as read'));
   await tester.pumpAndSettle();
   expect(notices.first['read'], true);
-  Future<void> waitFor(Finder target) async {
-    for (var frame = 0; frame < 60 && target.evaluate().isEmpty; frame++) {
+  Future<void> waitFor(Finder target, {int frames = 60}) async {
+    for (var frame = 0; frame < frames && target.evaluate().isEmpty; frame++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(
@@ -584,15 +592,19 @@ Future<void> accountJourney(WidgetTester tester) async {
     isNull,
   );
   await tester.enterText(usernameField, 'salma.languages');
+  // The client retries the transient 503 with backoff before the manual
+  // retry affordance appears, so allow for the full retry budget.
   await waitFor(
     find.text('Couldn’t check availability. Try again when you’re connected.'),
+    frames: 200,
   );
+  failUsernameAvailability = false;
   await tester.tap(find.byTooltip('Try again').last);
   await waitFor(find.text('This username is available.'));
   expect(usernameChecks, [
     'already.used',
-    'salma.languages',
-    'salma.languages',
+    // Initial check plus its four transient retries, then the manual retry.
+    ...List.filled(6, 'salma.languages'),
   ]);
   final saveProfile = find.widgetWithText(FilledButton, 'Save');
   await tester.ensureVisible(saveProfile);

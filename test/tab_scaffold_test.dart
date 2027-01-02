@@ -64,7 +64,8 @@ void main() {
 
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
-      expect(find.byType(NavigationBar), findsNothing);
+      // Keyboard hides Create only; the tab bar stays.
+      expect(find.byType(NavigationBar), findsOneWidget);
       expect(find.text('Keyboard visible'), findsOneWidget);
       expect(find.text('Compact player'), findsOneWidget);
 
@@ -82,4 +83,76 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('same-tab re-tap pops to root, then scrolls to top', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var selected = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SadaTheme.light.copyWith(platform: TargetPlatform.android),
+        home: StatefulBuilder(
+          builder: (context, setState) => SadaTabScaffold(
+            selectedIndex: selected,
+            destinations: [
+              for (final label in ['Rooms', 'People', 'Chats'])
+                (
+                  label: label,
+                  hint: null,
+                  icon: const Icon(Icons.circle_outlined),
+                  selectedIcon: const Icon(Icons.circle),
+                ),
+            ],
+            onSelect: (index) => setState(() => selected = index),
+            createLabel: 'Create room',
+            onCreate: () {},
+            chatBadge: 0,
+            alertBadge: 0,
+            roomBar: (_, _) => const SizedBox.shrink(),
+            body: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (context) => ListView(
+                  controller: controller,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const Text('Detail'),
+                        ),
+                      ),
+                      child: const Text('Open detail'),
+                    ),
+                    for (var i = 0; i < 40; i++)
+                      SizedBox(height: 60, child: Text('Row $i')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open detail'));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail'), findsOneWidget);
+
+    // Re-tap selected tab: pop branch to root.
+    await tester.tap(find.text('Rooms'));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail'), findsNothing);
+    expect(find.text('Open detail'), findsOneWidget);
+
+    // At root: re-tap scrolls to top.
+    controller.jumpTo(600);
+    await tester.pump();
+    await tester.tap(find.text('Rooms'));
+    await tester.pumpAndSettle();
+    expect(controller.offset, 0);
+    expect(tester.takeException(), isNull);
+  });
 }
