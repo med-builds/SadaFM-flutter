@@ -1,8 +1,8 @@
 import 'package:sadafm_mobile/design_system/content_sheet.dart';
-import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
+import 'package:sadafm_mobile/design_system/skeletons.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/achievements/models/engagement_progress.dart';
@@ -41,8 +41,17 @@ class _EarnedBadgesScreenState extends ConsumerState<EarnedBadgesScreen>
       appBar: AppBar(title: Text(context.l.profileYourProgress)),
       body: SafeArea(
         child: progress.when(
-          loading: () =>
-              const Center(child: SadaLoadingIndicator(showLabel: true)),
+          loading: () => PageBody(
+            children: [
+              // Reserve the summary + tile grid shape instead of a spinner
+              // that collapses the page on arrival.
+              SadaCardSkeleton(semanticsLabel: context.l.loading),
+              const SizedBox(height: Space.lg),
+              const SadaCardSkeleton(),
+              const SizedBox(height: Space.sm),
+              const SadaCardSkeleton(),
+            ],
+          ),
           error: (error, stackTrace) => RequestFeedback(
             error,
             () => ref.invalidate(earnedProgressProvider),
@@ -124,16 +133,16 @@ class EarnedBadgesView extends StatelessWidget {
                 key: ValueKey('achievement-filter-$value'),
                 label: Text(label),
                 selected: value == filter,
-                selectedColor: context.colors.tertiaryContainer,
-                checkmarkColor: context.colors.onTertiaryContainer,
+                selectedColor: context.colors.primaryContainer,
+                checkmarkColor: context.colors.onPrimaryContainer,
                 labelStyle: context.text.labelLarge?.copyWith(
                   color: value == filter
-                      ? context.colors.onTertiaryContainer
+                      ? context.colors.onPrimaryContainer
                       : context.colors.onSurfaceVariant,
                 ),
                 showCheckmark: true,
-                shape: value == filter ? SadaShapes.pill : SadaShapes.small,
                 materialTapTargetSize: MaterialTapTargetSize.padded,
+                visualDensity: VisualDensity.standard,
                 chipAnimationStyle: SadaMotion.shouldReduceMotion(context)
                     ? ChipAnimationStyle(
                         enableAnimation: AnimationStyle.noAnimation,
@@ -248,6 +257,13 @@ class _ProgressSummary extends StatelessWidget {
                     ),
                     Text(context.l.totalPoints, style: context.text.bodyMedium),
                   ],
+                ),
+                const SizedBox(height: Space.sm),
+                Text(
+                  _nextStepText(context, progress),
+                  style: context.text.bodyMedium?.copyWith(
+                    color: context.colors.onSurfaceVariant,
+                  ),
                 ),
               ],
             );
@@ -376,6 +392,10 @@ class _AchievementTile extends StatelessWidget {
                     header: true,
                     child: Text(badge.title, style: context.text.titleLarge),
                   ),
+                  Text(
+                    context.l.achievementHowToEarn,
+                    style: context.text.labelLarge,
+                  ),
                   Text(badge.description),
                   _AchievementStatus(badge: badge),
                 ],
@@ -454,4 +474,19 @@ class _AchievementStatus extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Closest locked badge as the next step (fewest remaining, then highest
+/// progress); all-earned copy when nothing is left.
+String _nextStepText(BuildContext context, EngagementProgress progress) {
+  final locked = progress.badges.where((badge) => !badge.unlocked).toList()
+    ..sort((a, b) {
+      final remaining = (a.target - a.current).compareTo(b.target - b.current);
+      return remaining != 0
+          ? remaining
+          : b.progressPercent.compareTo(a.progressPercent);
+    });
+  if (locked.isEmpty) return context.l.achievementAllEarned;
+  final next = locked.first;
+  return context.l.achievementNextStep(next.title, next.target - next.current);
 }

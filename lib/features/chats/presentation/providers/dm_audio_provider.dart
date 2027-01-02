@@ -67,7 +67,30 @@ class DmAudioController extends ChangeNotifier {
   late final AppLifecycleListener _life;
   bool recording = false, changingRecording = false, loadingPlayback = false;
   String? playingId;
+  String? pausedId;
+  int? playingDurationMs;
+  int _pausedPositionMs = 0;
+  int _basePositionMs = 0;
+  DateTime? _playingSince;
+  Uint8List? _cachedBytes;
+  bool _nativePaused = false;
+  Timer? _progressTimer;
   Object? error;
+
+  /// Elapsed playback position, from the native-paused offset or the
+  /// wall clock since playback (re)started.
+  int get positionMs {
+    final since = _playingSince;
+    if (playingId != null && since != null) {
+      final elapsed =
+          _basePositionMs + DateTime.now().difference(since).inMilliseconds;
+      final total = playingDurationMs;
+      return total == null ? elapsed : elapsed.clamp(0, total);
+    }
+    return _pausedPositionMs;
+  }
+
+  bool get paused => pausedId != null;
   int _generation = 0;
   bool _disposed = false, _askingPermission = false;
 
@@ -149,31 +172,132 @@ class DmAudioController extends ChangeNotifier {
     }
   }
 
-  Future<void> play(String id, Future<Uint8List> Function() load) async {
+  Future<void> play(
+    String id,
+    Future<Uint8List> Function() load, {
+    int? durationMs,
+  }) async {
     if (!available || recording || changingRecording) return;
     if (playingId == id) {
-      cancelPlayback();
+      await pause();
+      return;
+    }
+    if (pausedId == id) {
+      await resume(load);
       return;
     }
     cancelPlayback();
     final generation = ++_generation;
     playingId = id;
+    playingDurationMs = durationMs;
+    _basePositionMs = 0;
+    _pausedPositionMs = 0;
     loadingPlayback = true;
     error = null;
     _notify();
     try {
       final bytes = await load();
       if (_disposed || generation != _generation || !available) return;
+      _cachedBytes = bytes;
       loadingPlayback = false;
+      _playingSince = DateTime.now();
+      _startProgressTimer();
       _notify();
       await _channel.invokeMethod<void>('play', bytes);
+      if (!_disposed && generation == _generation) _clearPlayback();
     } catch (e) {
-      if (!_disposed && generation == _generation) error = e;
-    } finally {
       if (!_disposed && generation == _generation) {
-        playingId = null;
-        loadingPlayback = false;
-        _notify();
+        error = e;
+        _clearPlayback();
+      }
+    }
+  }
+
+  void _startProgressTimer() {
+    _progressTimer?.cancel();
+    _progressTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (playingId != null) _notify();
+    });
+  }
+
+  void _clearPlayback() {
+    _progressTimer?.cancel();
+    playingId = null;
+    pausedId = null;
+    playingDurationMs = null;
+    _playingSince = null;
+    _basePositionMs = 0;
+    _pausedPositionMs = 0;
+    _cachedBytes = null;
+    _nativePaused = false;
+    loadingPlayback = false;
+    _notify();
+  }
+
+  /// Pauses playback, keeping the position. Native pause is used when the
+  /// platform provides it; otherwise playback stops and [resume] replays
+  /// the cached note from the start (position resets on resume).
+  Future<void> pause() async {
+    final id = playingId;
+    if (id == null || loadingPlayback) return;
+    _pausedPositionMs = positionMs;
+    pausedId = id;
+    playingId = null;
+    _playingSince = null;
+    _progressTimer?.cancel();
+    ++_generation;
+    _notify();
+    try {
+      await _channel.invokeMethod<void>('pausePlayback');
+      _nativePaused = true;
+    } catch (_) {
+      _nativePaused = false;
+      await _native('stopPlayback');
+    }
+  }
+
+  Future<void> resume(Future<Uint8List> Function() load) async {
+    final id = pausedId;
+    if (id == null || !available || recording || changingRecording) return;
+    final generation = ++_generation;
+    pausedId = null;
+    playingId = id;
+    error = null;
+    if (_nativePaused) {
+      _basePositionMs = _pausedPositionMs;
+      _playingSince = DateTime.now();
+      _startProgressTimer();
+      _notify();
+      try {
+        await _channel.invokeMethod<void>('resumePlayback');
+        if (!_disposed && generation == _generation) _clearPlayback();
+      } catch (e) {
+        if (!_disposed && generation == _generation) {
+          error = e;
+          _clearPlayback();
+        }
+      }
+      return;
+    }
+    // No native pause: replay the cached bytes from the beginning.
+    _basePositionMs = 0;
+    _pausedPositionMs = 0;
+    loadingPlayback = _cachedBytes == null;
+    _notify();
+    try {
+      final bytes = _cachedBytes ?? await load();
+      if (_disposed || generation != _generation || !available) return;
+      _cachedBytes = bytes;
+      loadingPlayback = false;
+      _playingSince = DateTime.now();
+      _startProgressTimer();
+      _notify();
+      await _channel.invokeMethod<void>('play', bytes);
+      if (!_disposed && generation == _generation) _clearPlayback();
+    } catch (e) {
+      if (!_disposed && generation == _generation) {
+        error = e;
+        _clearPlayback();
       }
     }
   }
@@ -187,13 +311,11 @@ class DmAudioController extends ChangeNotifier {
   }
 
   void cancelPlayback({String? id}) {
-    if (id != null && id != playingId) return;
-    if (playingId == null) return;
+    if (id != null && id != playingId && id != pausedId) return;
+    if (playingId == null && pausedId == null) return;
     ++_generation;
-    playingId = null;
-    loadingPlayback = false;
+    _clearPlayback();
     unawaited(_native('stopPlayback'));
-    _notify();
   }
 
   void cancel() {

@@ -45,10 +45,12 @@ class DmApi {
   Future<Map<String, DmPeer>> peers(Iterable<String> ids) async {
     final unique = ids.toSet();
     if (unique.isEmpty) return {};
+    // Read-only batch lookup: safe to retry transient gateway failures.
     final response = await http.request(
       'POST',
       ['users', 'batch'],
       body: {'ids': unique.toList()},
+      retryTransient: true,
     );
     return {
       for (final data in (response.data as List).cast<Map<String, dynamic>>())

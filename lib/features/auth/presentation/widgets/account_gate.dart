@@ -8,35 +8,72 @@ import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/design_system/public_resource_link.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
+import 'package:sadafm_mobile/app/appearance_seed.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
 import 'package:sadafm_mobile/features/profile/presentation/widgets/onboarding_form.dart';
 
-class AccountGate extends ConsumerWidget {
+/// Shared sign-out confirmation for every surface that offers sign-out.
+/// Returns true only when the member confirmed and sign-out ran.
+Future<bool> confirmAndSignOut(BuildContext context, WidgetRef ref) async {
+  final confirmed = await confirmAction(
+    context,
+    context.l.signOutConfirmTitle,
+    description: context.l.signOutConfirmBody,
+    action: context.l.signOut,
+    icon: Icons.logout,
+  );
+  if (!confirmed) return false;
+  return ref.read(sessionProvider.notifier).signOut();
+}
+
+class AccountGate extends ConsumerStatefulWidget {
   const AccountGate({required this.child, super.key});
   final Widget child;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AccountGate> createState() => _AccountGateState();
+}
+
+class _AccountGateState extends ConsumerState<AccountGate> {
+  /// False until the stored session has resolved once. Cold start shows a
+  /// neutral splash meanwhile instead of flashing the welcome page at a
+  /// member who is about to be signed straight in.
+  bool _sessionResolved = false;
+
+  @override
+  Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     final config = ref.watch(configurationProvider);
+    if (session.hasValue || session.hasError) _sessionResolved = true;
+    if (config.configured && session.isLoading && !_sessionResolved) {
+      return const _SplashPage();
+    }
     if (!config.configured ||
         session.hasError ||
         session.asData?.value == null) {
+      final locale = Localizations.localeOf(context).languageCode;
       return _SignedOutPage(
         configured: config.configured,
         loading: config.configured && session.isLoading,
         error: session.error,
-        onSignIn: ref.read(sessionProvider.notifier).signIn,
-        onCreateAccount: () =>
-            ref.read(sessionProvider.notifier).signIn(createAccount: true),
+        sessionExpired: ref.read(sessionProvider.notifier).sessionExpiredNotice,
+        onSignIn: () =>
+            ref.read(sessionProvider.notifier).signIn(uiLocale: locale),
+        onCreateAccount: () => ref
+            .read(sessionProvider.notifier)
+            .signIn(createAccount: true, uiLocale: locale),
+        onLocaleSelected: (selected) =>
+            ref.read(appearanceSeedProvider.notifier).setLocale(selected),
       );
     }
     final profile = ref.watch(memberProfileProvider);
     return profile.when(
-      skipLoadingOnRefresh: false,
+      // A profile refresh (resume, stats) must not tear down the shell.
+      skipLoadingOnRefresh: true,
       data: (member) => member == null
           ? OnboardingForm(key: ValueKey(session.asData!.value))
-          : KeyedSubtree(key: ValueKey(member.id), child: child),
+          : KeyedSubtree(key: ValueKey(member.id), child: widget.child),
       loading: () => const Scaffold(
         body: Center(child: SadaLoadingIndicator(showLabel: true)),
       ),
@@ -46,7 +83,7 @@ class AccountGate extends ConsumerWidget {
           titleTextStyle: context.text.brandTitle,
           actions: [
             IconButton(
-              onPressed: ref.read(sessionProvider.notifier).signOut,
+              onPressed: () => confirmAndSignOut(context, ref),
               tooltip: context.l.signOut,
               icon: const Icon(Icons.logout),
             ),
@@ -63,20 +100,53 @@ class AccountGate extends ConsumerWidget {
   }
 }
 
+/// Neutral cold-start splash while the stored session resolves: brand and
+/// progress only, no welcome copy or account actions to flash past.
+class _SplashPage extends StatelessWidget {
+  const _SplashPage();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    key: const ValueKey('account-splash'),
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: Space.lg,
+        children: [
+          Image.asset(
+            Theme.of(context).brightness == Brightness.dark
+                ? 'assets/brand/mark_dark.png'
+                : 'assets/brand/mark.png',
+            width: 56,
+            height: 48,
+            cacheWidth: (56 * MediaQuery.devicePixelRatioOf(context)).round(),
+            excludeFromSemantics: true,
+          ),
+          const SadaLoadingIndicator(showLabel: true),
+        ],
+      ),
+    ),
+  );
+}
+
 /// Keep both starting points above the fold, on the same native auth flow.
 class _SignedOutPage extends StatefulWidget {
   const _SignedOutPage({
     required this.configured,
     required this.loading,
     required this.error,
+    required this.sessionExpired,
     required this.onSignIn,
     required this.onCreateAccount,
+    required this.onLocaleSelected,
   });
 
   final bool configured;
   final bool loading;
   final Object? error;
+  final bool sessionExpired;
   final VoidCallback onSignIn, onCreateAccount;
+  final ValueChanged<Locale> onLocaleSelected;
 
   @override
   State<_SignedOutPage> createState() => _SignedOutPageState();
@@ -258,26 +328,41 @@ class _SignedOutPageState extends State<_SignedOutPage> {
           : 58,
     );
     final brand = Row(
-      spacing: Space.xs,
       children: [
-        Image.asset(
-          'assets/brand/mark_dark.png',
-          width: 34,
-          height: 32,
-          excludeFromSemantics: true,
+        Expanded(
+          child: Row(
+            spacing: Space.xs,
+            children: [
+              Image.asset(
+                'assets/brand/mark_dark.png',
+                width: 34,
+                height: 32,
+                excludeFromSemantics: true,
+              ),
+              Flexible(child: Text('SadaFM', style: context.text.brandTitle)),
+            ],
+          ),
         ),
-        Flexible(child: Text('SadaFM', style: context.text.brandTitle)),
+        _PreAuthLanguageSwitcher(onSelected: widget.onLocaleSelected),
       ],
     );
-    final error = widget.error == null
-        ? null
-        : Semantics(
+    final error = widget.error != null
+        ? Semantics(
             liveRegion: true,
             child: Text(
               requestMessage(context, widget.error!),
               style: TextStyle(color: colors.error),
             ),
-          );
+          )
+        : widget.sessionExpired
+        ? Semantics(
+            liveRegion: true,
+            child: SadaStatusCue(
+              icon: Icons.info_outline,
+              label: context.l.sessionExpired,
+            ),
+          )
+        : null;
     const links = Wrap(
       alignment: WrapAlignment.center,
       children: [
@@ -412,6 +497,62 @@ class _SignedOutPageState extends State<_SignedOutPage> {
   }
 }
 
+/// Language choice before sign-in, so the welcome page and the Auth0 page
+/// (ui_locales) open in a language the member reads. Persisted as the
+/// appearance seed; the account preference wins after sign-in.
+class _PreAuthLanguageSwitcher extends StatelessWidget {
+  const _PreAuthLanguageSwitcher({required this.onSelected});
+  final ValueChanged<Locale> onSelected;
+
+  static const _languages = {
+    'en': 'English',
+    'fr': 'Français',
+    'ar': 'العربية',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final current = Localizations.localeOf(context).languageCode;
+    return PopupMenuButton<String>(
+      key: const ValueKey('pre-auth-language'),
+      tooltip: context.l.language,
+      initialValue: current,
+      onSelected: (code) => onSelected(Locale(code)),
+      itemBuilder: (context) => [
+        for (final entry in _languages.entries)
+          PopupMenuItem<String>(
+            value: entry.key,
+            child: Row(
+              spacing: Space.sm,
+              children: [
+                Icon(
+                  entry.key == current ? Icons.check : Icons.language_outlined,
+                  size: 20,
+                ),
+                Text(entry.value),
+              ],
+            ),
+          ),
+      ],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: Space.xxs,
+          children: [
+            const Icon(Icons.translate, size: 20),
+            Text(
+              (_languages[current] ?? current).toUpperCase().substring(0, 2),
+              style: context.text.labelLarge,
+            ),
+            const Icon(Icons.expand_more, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EntryProgress extends StatelessWidget {
   const _EntryProgress({required this.reduced});
   final bool reduced;
@@ -469,6 +610,13 @@ class _WelcomeArtwork extends StatelessWidget {
           child: stageHeight > 58
               ? const _PortraitCollage()
               : const _CompactPortraits(),
+        ),
+      ),
+      // The portraits are illustrative stock, not members or a live room.
+      Text(
+        context.l.welcomeExamplePhotos,
+        style: context.text.labelSmall?.copyWith(
+          color: context.colors.onSurfaceVariant,
         ),
       ),
     ],

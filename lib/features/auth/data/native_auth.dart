@@ -69,6 +69,31 @@ class NativeAuth {
   final MobileConfiguration config;
   final Auth0 _auth;
 
+  String? _displayName;
+
+  /// Name from the Auth0 profile (requires the `profile` scope), used only
+  /// to prefill onboarding. Null when Auth0 has no usable name — database
+  /// connections often report the email address as the name, and that must
+  /// never become a public display name by default.
+  String? get displayName => _displayName;
+
+  void _rememberName(Credentials credentials) {
+    final user = credentials.user;
+    final givenFamily = [user.givenName, user.familyName]
+        .whereType<String>()
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .join(' ');
+    for (final candidate in [user.name, givenFamily, user.nickname]) {
+      final name = candidate?.trim() ?? '';
+      if (name.isNotEmpty && !name.contains('@')) {
+        _displayName = name;
+        return;
+      }
+    }
+    _displayName = null;
+  }
+
   static const _dpopChannel = MethodChannel('auth0.com/auth0_flutter/dpop');
 
   Map<String, dynamic> _androidDpopMetadata() => {
@@ -127,24 +152,30 @@ class NativeAuth {
       await _clearDpopKey();
       return null;
     }
+    _rememberName(credentials);
     return credentials.user.sub;
   }
 
-  Future<String> signIn({bool createAccount = false}) async {
+  Future<String> signIn({bool createAccount = false, String? uiLocale}) async {
+    final locale = uiLocale?.trim().toLowerCase();
     final credentials = await _auth
         .webAuthentication(scheme: MobileConfiguration.scheme)
         .login(
           audience: config.audience,
-          scopes: {'openid', 'offline_access'},
-          parameters: createAccount
-              ? const {'screen_hint': 'signup', 'prompt': 'login'}
-              : const {},
+          // `profile` matches the web app and supplies the name used to
+          // prefill onboarding; no email scope is requested.
+          scopes: {'openid', 'profile', 'offline_access'},
+          parameters: {
+            if (createAccount) ...{'screen_hint': 'signup', 'prompt': 'login'},
+            if (locale != null && locale.isNotEmpty) 'ui_locales': locale,
+          },
         );
     if (!_isDpopToken(credentials)) {
       await _auth.credentialsManager.clearCredentials();
       await _clearDpopKey();
       throw StateError('Auth0 did not issue a DPoP-bound access token');
     }
+    _rememberName(credentials);
     return credentials.user.sub;
   }
 
@@ -175,7 +206,33 @@ class NativeAuth {
     );
   }
 
+  /// Forced credential renewal via the refresh-token grant, for the one
+  /// bounded retry after a 401. Unlike [token]/[requestHeaders], which
+  /// reuse stored credentials until near expiry, this always asks Auth0 for
+  /// fresh credentials, so a revoked or server-rejected access token is
+  /// replaced instead of replayed.
+  Future<void> renew(String subject) async {
+    final credentials = await _auth.credentialsManager.renewCredentials();
+    if (credentials.user.sub != subject) throw StateError('Account changed');
+    if (!_isDpopToken(credentials)) {
+      throw StateError('A DPoP-bound account session is required');
+    }
+  }
+
+  /// Drops the local session without the browser logout round-trip, for a
+  /// session the service has already rejected (terminal 401). The account
+  /// gate then shows the signed-out page; the next sign-in is a fresh login.
+  Future<void> clearLocalSession() async {
+    _displayName = null;
+    try {
+      await _auth.credentialsManager.clearCredentials();
+    } finally {
+      await _clearDpopKey();
+    }
+  }
+
   Future<void> signOut() async {
+    _displayName = null;
     try {
       await _auth
           .webAuthentication(scheme: MobileConfiguration.scheme)

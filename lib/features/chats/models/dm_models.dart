@@ -41,6 +41,13 @@ class DmPeer {
       avatar = json['avatarUrl'] as String?;
   final String id, name;
   final String? username, avatar;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'displayName': name,
+    'username': username,
+    'avatarUrl': avatar,
+  };
 }
 
 class DmConversation {
@@ -61,6 +68,27 @@ class DmConversation {
   final DateTime lastMessageAt;
   final bool incomingRequest, muted, archived;
   final int unreadCount;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'peerId': peerId,
+    'state': state,
+    'incomingRequest': incomingRequest,
+    'lastMessagePreview': preview,
+    'lastMessageKind': lastMessageKind,
+    'lastMessageAt': lastMessageAt.toUtc().toIso8601String(),
+    'muted': muted,
+    'archived': archived,
+    'unreadCount': unreadCount,
+    'lastReadMessageId': lastReadMessageId,
+  };
+
+  DmConversation copyWith({bool? muted, bool? archived}) =>
+      DmConversation.fromJson({
+        ...toJson(),
+        'muted': muted ?? this.muted,
+        'archived': archived ?? this.archived,
+      });
 
   bool get active => state == 'ACTIVE';
   bool get pending => state == 'PENDING_REQUEST';
@@ -220,6 +248,44 @@ class DmDraft {
   bool get _validGifUri {
     final uri = Uri.tryParse(text.trim());
     return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty;
+  }
+
+  /// Persistable form for an unsent composer draft. A frozen retry
+  /// (clientMsgId set) and voice-note bytes stay in memory only: restoring
+  /// them after process death could resend a payload the server may already
+  /// have accepted, or lose the exact uploaded object key.
+  Map<String, dynamic>? toStoredJson() {
+    if (needsRetry || voiceNote != null || mediaObjectKey != null) return null;
+    if (!hasContent && replyTo == null) return null;
+    return {
+      'text': text,
+      'kind': kind,
+      'replyTo': replyTo,
+      'replyPreview': replyPreview,
+      'inviteRoomId': inviteRoomId,
+    };
+  }
+
+  static DmDraft? fromStoredJson(Object? json) {
+    if (json is! Map<String, dynamic>) return null;
+    final text = json['text'];
+    final kind = json['kind'];
+    if (text is! String || kind is! String) return null;
+    if (!const {'TEXT', 'CORRECTION', 'GIF', 'ROOM_INVITE'}.contains(kind)) {
+      return null;
+    }
+    String? optional(String key) =>
+        json[key] is String && (json[key] as String).isNotEmpty
+        ? json[key] as String
+        : null;
+    final draft = DmDraft(
+      text: text,
+      kind: kind,
+      replyTo: optional('replyTo'),
+      replyPreview: optional('replyPreview'),
+      inviteRoomId: optional('inviteRoomId'),
+    );
+    return draft.hasContent || draft.replyTo != null ? draft : null;
   }
 
   DmDraft withUploadedVoice(String key) => DmDraft(

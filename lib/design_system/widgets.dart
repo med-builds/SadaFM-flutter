@@ -292,6 +292,47 @@ class _EnergySweepPainter extends CustomPainter {
       strokeWidth != oldDelegate.strokeWidth;
 }
 
+/// The one avatar cache policy, owned by the design system.
+///
+/// - URLs are versioned by the server; a changed avatar is a new URL, so
+///   entries are keyed by the full resolved URL ([cacheKey]) and never
+///   revalidated in place.
+/// - Only https images load ([resolve]); relative paths resolve against
+///   the configured image origin and must still land on https.
+/// - Decode at display size; initials show while loading and on error.
+/// - Implementations that cache bytes (memory or disk) stay within the
+///   bounds below and refresh entries older than [maxAge].
+///
+/// PersonAvatar is the reference implementation. CachedAvatar
+/// (features/notifications, used by chats/alerts) still carries its own
+/// copy of these bounds/resolution; migrate it to this policy and delete
+/// its constants — values already match.
+abstract final class SadaAvatarCachePolicy {
+  static const maxAge = Duration(days: 7);
+  static const maxEntryBytes = 512 * 1024;
+  static const maxEntries = 100;
+  static const maxTotalBytes = 10 * 1024 * 1024;
+
+  static Uri? resolve(String? imageUrl, Uri? imageOrigin) {
+    if (imageUrl == null || imageUrl.isEmpty) return null;
+    final uri = Uri.tryParse(imageUrl);
+    if (uri == null) return null;
+    if (uri.hasScheme) return uri.scheme == 'https' ? uri : null;
+    if (uri.hasAuthority || imageOrigin == null) return null;
+    final resolved = imageOrigin.resolveUri(uri);
+    return resolved.scheme == 'https' ? resolved : null;
+  }
+
+  /// Stable file/memory key for a resolved avatar URL (FNV-1a).
+  static String cacheKey(Uri uri) {
+    var hash = 0x811c9dc5;
+    for (final unit in uri.toString().codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return 'avatar_${hash.toRadixString(16)}';
+  }
+}
+
 class PersonAvatar extends StatelessWidget {
   const PersonAvatar(
     this.name, {
@@ -305,17 +346,8 @@ class PersonAvatar extends StatelessWidget {
   final String? imageUrl;
   final Uri? imageOrigin;
 
-  Uri? get resolvedImage {
-    final value = imageUrl;
-    if (value == null || value.isEmpty) {
-      return null;
-    }
-    final uri = Uri.tryParse(value);
-    if (uri == null) return null;
-    if (uri.hasScheme) return uri.scheme == 'https' ? uri : null;
-    if (uri.hasAuthority || imageOrigin == null) return null;
-    return imageOrigin!.resolveUri(uri);
-  }
+  Uri? get resolvedImage =>
+      SadaAvatarCachePolicy.resolve(imageUrl, imageOrigin);
 
   @override
   Widget build(BuildContext context) {
@@ -327,10 +359,25 @@ class PersonAvatar extends StatelessWidget {
     ];
     final (bg, fg) =
         tones[name.codeUnits.fold<int>(0, (sum, n) => sum + n) % tones.length];
-    final initials = Text(
-      name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+    // The initial follows the system text scaler, fitted inside the circle
+    // so enlarged text never clips or pushes the avatar wider.
+    final initials = SizedBox.square(
+      dimension: radius * 2,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Padding(
+          padding: EdgeInsets.all(radius * 0.18),
+          child: Text(
+            name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+            style: TextStyle(fontSize: radius, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
     );
     final uri = resolvedImage;
+    // Decode at display size instead of the uploaded original.
+    final cacheSize = (radius * 2 * MediaQuery.devicePixelRatioOf(context))
+        .round();
     return ExcludeSemantics(
       child: CircleAvatar(
         radius: radius,
@@ -343,7 +390,12 @@ class PersonAvatar extends StatelessWidget {
                   uri.toString(),
                   width: radius * 2,
                   height: radius * 2,
+                  cacheWidth: cacheSize,
+                  cacheHeight: cacheSize,
                   fit: BoxFit.cover,
+                  // Keep the previous picture while a changed avatar loads
+                  // instead of flashing initials.
+                  gaplessPlayback: true,
                   loadingBuilder: (context, child, progress) =>
                       progress == null ? child : Center(child: initials),
                   errorBuilder: (context, error, stackTrace) =>
@@ -510,6 +562,7 @@ Future<bool> confirmAction(
   required String action,
   bool isDestructive = false,
   IconData? icon,
+  String? cancelLabel,
 }) async =>
     await showAdaptiveDialog<bool>(
       context: context,
@@ -520,6 +573,7 @@ Future<bool> confirmAction(
         action: action,
         isDestructive: isDestructive,
         icon: icon,
+        cancelLabel: cancelLabel,
       ),
     ) ??
     false;
@@ -531,6 +585,7 @@ Widget actionConfirmationDialog(
   required String action,
   bool isDestructive = false,
   IconData? icon,
+  String? cancelLabel,
 }) {
   final platform = Theme.of(c).platform;
   final isCupertino =
@@ -538,11 +593,11 @@ Widget actionConfirmationDialog(
   final cancel = isCupertino
       ? CupertinoDialogAction(
           onPressed: () => Navigator.pop(c, false),
-          child: Text(c.l.cancel),
+          child: Text(cancelLabel ?? c.l.cancel),
         )
       : TextButton(
           onPressed: () => Navigator.pop(c, false),
-          child: Text(c.l.cancel),
+          child: Text(cancelLabel ?? c.l.cancel),
         );
   final confirm = isCupertino
       ? CupertinoDialogAction(

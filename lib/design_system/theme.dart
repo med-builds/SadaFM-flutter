@@ -248,6 +248,14 @@ TextTheme _iosTextGeometry(TextTheme source) {
   );
 }
 
+double _contrastRatio(Color a, Color b) {
+  final first = a.computeLuminance();
+  final second = b.computeLuminance();
+  final lighter = first > second ? first : second;
+  final darker = first > second ? second : first;
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
 /// Semantic accent colors shared by live state, event badges and activities.
 /// Selection always uses Material primaryContainer, never a decorative accent.
 enum SadaAccent {
@@ -262,6 +270,38 @@ enum SadaAccent {
   featuredRoom;
 
   ({Color ink, Color container, Color onContainer}) colors(ColorScheme scheme) {
+    final dark = scheme.brightness == Brightness.dark;
+    // Elevated-contrast schemes (medium/high) carry a much stronger neutral
+    // pair than the standard palette (about 18-20:1 vs about 15:1). Brand
+    // accents already inherit that strength from the scheme; the fixed
+    // activity accents below strengthen their ink and put the scheme's
+    // on-surface ink on their containers so they do not stay at standard
+    // contrast while everything around them gets stronger.
+    final elevated = _contrastRatio(scheme.onSurface, scheme.surface) >= 17;
+    if (elevated) {
+      final strengthened = switch (this) {
+        dailyBlue => Color(dark ? 0xffa8dcff : 0xff0b4a73),
+        positive => Color(dark ? 0xff9be8bb : 0xff0b4d2e),
+        rose => Color(dark ? 0xffffc2da : 0xff6e2440),
+        periwinkle => Color(dark ? 0xffcdd6ff : 0xff2c3d7d),
+        amber => Color(dark ? 0xffffd88a : 0xff5c3d00),
+        _ => null,
+      };
+      if (strengthened != null) {
+        final standard = _standardColors(scheme);
+        return (
+          ink: strengthened,
+          container: standard.container,
+          onContainer: scheme.onSurface,
+        );
+      }
+    }
+    return _standardColors(scheme);
+  }
+
+  ({Color ink, Color container, Color onContainer}) _standardColors(
+    ColorScheme scheme,
+  ) {
     final dark = scheme.brightness == Brightness.dark;
     return switch (this) {
       ocean => (
@@ -635,11 +675,26 @@ abstract final class SadaTheme {
         variant: StyleVariant.material3Expressive,
         style: accessibleButton,
       ),
+      // No outlines anywhere: the outlined variant renders as a tonal
+      // Ocean action (primary container), never a bordered transparent one.
       outlinedButtonTheme: OutlinedButtonThemeData(
         variant: StyleVariant.material3Expressive,
         style: accessibleButton.copyWith(
-          side: WidgetStatePropertyAll(
-            BorderSide(color: effectiveScheme.outline),
+          side: const WidgetStatePropertyAll(BorderSide.none),
+          backgroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? effectiveScheme.surfaceContainerHigh
+                : effectiveScheme.primaryContainer,
+          ),
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? effectiveScheme.onSurfaceVariant
+                : effectiveScheme.onPrimaryContainer,
+          ),
+          iconColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? effectiveScheme.onSurfaceVariant
+                : effectiveScheme.onPrimaryContainer,
           ),
         ),
       ),
@@ -651,28 +706,60 @@ abstract final class SadaTheme {
         variant: StyleVariant.material3Expressive,
         style: accessibleButton,
       ),
+      // Unselected chips are quiet tonal surfaces; selected chips use the
+      // Ocean primary container. Neither state draws an outline. Vertical
+      // padding makes the painted chip itself 48dp tall at ordinary text
+      // size (20dp label line + 28dp padding), not only its tap target.
       chipTheme: base.chipTheme.copyWith(
         shape: SadaShapes.pill,
         side: BorderSide.none,
+        color: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return effectiveScheme.surfaceContainer;
+          }
+          return states.contains(WidgetState.selected)
+              ? effectiveScheme.primaryContainer
+              : effectiveScheme.surfaceContainerHigh;
+        }),
         backgroundColor: effectiveScheme.surfaceContainerHigh,
+        disabledColor: effectiveScheme.surfaceContainer,
         selectedColor: effectiveScheme.primaryContainer,
+        secondarySelectedColor: effectiveScheme.primaryContainer,
+        showCheckmark: true,
         checkmarkColor: effectiveScheme.onPrimaryContainer,
+        deleteIconColor: effectiveScheme.onSurfaceVariant,
+        elevation: 0,
+        pressElevation: 0,
         labelStyle: text.labelLarge?.copyWith(color: effectiveScheme.onSurface),
         secondaryLabelStyle: text.labelLarge?.copyWith(
           color: effectiveScheme.onPrimaryContainer,
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        labelPadding: const EdgeInsets.symmetric(horizontal: Space.xs),
+        padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: 14),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
+          side: const WidgetStatePropertyAll(BorderSide.none),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) return null;
+            if (states.contains(WidgetState.disabled)) {
+              return effectiveScheme.surfaceContainer;
+            }
             return states.contains(WidgetState.selected)
                 ? effectiveScheme.primaryContainer
-                : effectiveScheme.surfaceContainer;
+                : effectiveScheme.surfaceContainerHigh;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) return null;
+            if (states.contains(WidgetState.disabled)) {
+              return effectiveScheme.onSurfaceVariant;
+            }
+            return states.contains(WidgetState.selected)
+                ? effectiveScheme.onPrimaryContainer
+                : effectiveScheme.onSurface;
+          }),
+          iconColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return effectiveScheme.onSurfaceVariant;
+            }
             return states.contains(WidgetState.selected)
                 ? effectiveScheme.onPrimaryContainer
                 : effectiveScheme.onSurface;
@@ -680,11 +767,46 @@ abstract final class SadaTheme {
           minimumSize: const WidgetStatePropertyAll(Size(48, 48)),
         ),
       ),
+      // Selection defaults are Ocean everywhere, so feature code never needs
+      // to restate a selected color (and must not substitute Iris/Coral).
+      checkboxTheme: CheckboxThemeData(
+        side: BorderSide.none,
+        shape: SadaShapes.small,
+        checkColor: WidgetStatePropertyAll(effectiveScheme.onPrimary),
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? effectiveScheme.primary
+              : effectiveScheme.surfaceContainerHigh,
+        ),
+      ),
+      radioTheme: RadioThemeData(
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? effectiveScheme.primary
+              : effectiveScheme.onSurfaceVariant,
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        trackColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? effectiveScheme.primary
+              : effectiveScheme.surfaceContainerHighest,
+        ),
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? effectiveScheme.onPrimary
+              : effectiveScheme.onSurfaceVariant,
+        ),
+      ),
       listTileTheme: ListTileThemeData(
         minTileHeight: Space.xxxxl + Space.sm,
         contentPadding: const EdgeInsets.symmetric(horizontal: Space.md),
         horizontalTitleGap: Space.md,
         minLeadingWidth: Space.xxl,
+        selectedColor: effectiveScheme.onPrimaryContainer,
+        selectedTileColor: effectiveScheme.primaryContainer,
+        iconColor: effectiveScheme.onSurfaceVariant,
         titleTextStyle: text.bodyMedium,
         subtitleTextStyle: text.bodySmall,
         shape: SadaShapes.surface,
