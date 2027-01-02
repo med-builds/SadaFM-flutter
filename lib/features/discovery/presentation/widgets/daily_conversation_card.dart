@@ -109,11 +109,9 @@ class DailyConversationCard extends StatelessWidget {
                             Bidi.detectRtlDirectionality(prompt.topic)
                             ? TextDirection.rtl
                             : TextDirection.ltr,
-                        style: context.text.titleLarge?.copyWith(
+                        style: context.text.titleMedium?.copyWith(
                           color: ink,
-                          fontSize: 18,
                           fontWeight: FontWeight.w600,
-                          height: 1.25,
                         ),
                       ),
                     ),

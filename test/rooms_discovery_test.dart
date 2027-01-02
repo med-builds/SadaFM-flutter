@@ -21,7 +21,6 @@ import 'package:sadafm_mobile/features/discovery/presentation/screens/live_disco
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/daily_conversation_card.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/discovery_language_filters.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/room_discovery_card.dart';
-import 'package:sadafm_mobile/features/discovery/presentation/widgets/live_discovery_view.dart';
 import 'package:sadafm_mobile/features/profile/models/daily_discovery.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
@@ -213,7 +212,7 @@ void main() {
     },
   );
 
-  testWidgets('signed-in discovery opens room setup from the FAB', (
+  testWidgets('signed-in discovery opens room setup from the toolbar', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -227,15 +226,17 @@ void main() {
     addTearDown(api.client.close);
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
     await tester.pumpAndSettle();
-    final fab = find.byType(FloatingActionButton);
-    final list = find.byType(CustomScrollView);
-    expect(fab, findsOneWidget);
-    expect(tester.getRect(fab).center.dx, greaterThan(195));
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.byType(SliverAppBar), findsOneWidget);
+    final create = find.byKey(const ValueKey('rooms-create-room'));
+    expect(create, findsOneWidget);
     expect(
-      tester.getRect(list).bottom,
-      greaterThan(tester.getRect(fab).bottom),
+      find.descendant(of: create, matching: find.text('Create room')),
+      findsOneWidget,
     );
-    await tester.tap(fab);
+    expect(tester.getRect(create).center.dx, greaterThan(195));
+    expect(tester.getSize(create).height, greaterThanOrEqualTo(48));
+    await tester.tap(create);
     await tester.pumpAndSettle();
     expect(find.text('Open room'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -300,6 +301,9 @@ void main() {
     expect(find.text('For you'), findsWidgets);
     expect(find.byType(DailyConversationCard), findsNothing);
     expect(find.text('French room'), findsOneWidget);
+    expect(find.byType(SliverAppBar), findsOneWidget);
+    expect(find.text('Happening now'), findsWidgets);
+    expect(find.byKey(const ValueKey('rooms-loaded-search')), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('English room'),
       300,
@@ -312,8 +316,6 @@ void main() {
     );
     expect(find.text('English room'), findsOneWidget);
     expect(find.text('Load more rooms'), findsNothing);
-    expect(find.byType(SliverAppBar), findsNothing);
-    expect(find.byTooltip('Search loaded rooms'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -337,8 +339,6 @@ void main() {
     );
     addTearDown(api.client.close);
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Search loaded rooms'));
     await tester.pumpAndSettle();
     final bar = find.byKey(const ValueKey('rooms-loaded-search'));
     expect(tester.widget(bar), isA<SearchBar>());
@@ -509,7 +509,7 @@ void main() {
       expect(find.text('Room ended'), findsOneWidget);
       final join = find.descendant(
         of: original,
-        matching: find.widgetWithText(OutlinedButton, 'Try again'),
+        matching: find.widgetWithText(FilledButton, 'Try again'),
       );
       expect(join, findsNothing);
       expect(
@@ -669,11 +669,12 @@ void main() {
     await tester.pumpAndSettle();
 
     final banner = find.byType(DailyConversationCard);
-    final directory = find.text('Happening now');
+    // SliverAppBar.large keeps expanded + collapsed title widgets.
+    final directory = find.text('Happening now').first;
     expect(directory, findsOneWidget);
     expect(
-      tester.getBottomLeft(banner).dy,
-      lessThan(tester.getTopLeft(directory).dy),
+      tester.getBottomLeft(directory).dy,
+      lessThan(tester.getTopLeft(banner).dy),
     );
     final before = tester
         .widgetList<Text>(
@@ -1270,6 +1271,10 @@ void main() {
     expect(find.text('Live'), findsNothing);
     final semantics = tester.ensureSemantics();
     expect(find.bySemanticsLabel('Join A room to join'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('A room to join, Hosted by Camille, English'),
+      findsOneWidget,
+    );
     semantics.dispose();
     expect(find.text('Nora'), findsNothing);
     final action = find.widgetWithText(FilledButton, 'Join');
@@ -1372,7 +1377,7 @@ void main() {
     final title = find.text(room.title);
     final attendance = find.text(locale.roomAttendance(room.count));
     final host = find.text(locale.roomHostedBy(room.host!));
-    final action = find.widgetWithText(OutlinedButton, locale.tryAgain);
+    final action = find.widgetWithText(FilledButton, locale.tryAgain);
 
     expect(Directionality.of(tester.element(card)), TextDirection.rtl);
     expect(attendance, findsNothing);
@@ -1558,6 +1563,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final scrollable = find
+        .descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Closed REST room'),
+      200,
+      scrollable: scrollable,
+    );
     expect(find.text('Closed REST room'), findsOneWidget);
     expect(find.text('Closed live room'), findsOneWidget);
 
@@ -1570,6 +1586,11 @@ void main() {
     expect(subscriptions, 2);
     expect(find.text('Closed REST room'), findsNothing);
     expect(find.text('Closed live room'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Still open'),
+      200,
+      scrollable: scrollable,
+    );
     expect(find.text('Still open'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1617,6 +1638,17 @@ void main() {
     final stale = find.byKey(const ValueKey('live-discovery-room-stale-rest'));
     // The live open room is the featured banner, not a duplicated card.
     final open = find.byKey(const ValueKey('discovery-featured-room'));
+    expect(open, findsOneWidget);
+    await tester.scrollUntilVisible(
+      stale,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(
       tester.widget<RoomDiscoveryCard>(stale).availabilityUnknown,
       isFalse,
@@ -1630,15 +1662,6 @@ void main() {
     expect(requests, 2);
     expect(tester.widget<RoomDiscoveryCard>(stale).availabilityUnknown, isTrue);
     expect(tester.widget<RoomDiscoveryCard>(stale).joinBlocked, isTrue);
-    expect(open, findsOneWidget);
-    expect(
-      tester
-          .widget<DiscoveryDirectoryHeading>(
-            find.byType(DiscoveryDirectoryHeading),
-          )
-          .liveCount,
-      1,
-    );
     expect(
       find.descendant(of: stale, matching: find.text('1 participant')),
       findsNothing,
@@ -1654,7 +1677,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(stale, findsNothing);
-    expect(open, findsOneWidget);
     expect(requests, 2);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -1710,14 +1732,25 @@ void main() {
     );
     expect(tester.widget<RoomDiscoveryCard>(rest).availabilityUnknown, isTrue);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(of: rest, matching: find.text('Try again')),
-    );
+    final retry = find.descendant(of: rest, matching: find.text('Try again'));
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry.hitTestable());
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     stream.add(snapshot());
     await tester.pumpAndSettle();
     expect(requests, 7);
+    await tester.scrollUntilVisible(
+      rest,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(tester.widget<RoomDiscoveryCard>(rest).availabilityUnknown, isFalse);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

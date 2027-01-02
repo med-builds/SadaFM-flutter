@@ -73,7 +73,7 @@ void main() {
     ]);
     expect(items[2]['badge'], '2');
     expect(items[0]['icon'], 'waveform');
-    expect(find.byKey(const ValueKey('sada-nav-create')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rooms-create-room')), findsOneWidget);
 
     Future<void> select(String id) async {
       await messenger.handlePlatformMessage(
@@ -92,7 +92,7 @@ void main() {
       1,
     );
     expect(updates.last['selectedId'], 'people');
-    expect(find.byKey(const ValueKey('sada-nav-create')), findsNothing);
+    expect(find.byKey(const ValueKey('rooms-create-room')), findsNothing);
     final scope = ProviderScope.containerOf(
       tester.element(find.byType(SadaApp)),
     );

@@ -196,9 +196,11 @@ class RoomDiscoveryCard extends StatelessWidget {
     final hostLine = room.host == null
         ? availabilityUnknown || ended
               ? const SizedBox.shrink()
-              : Text(
-                  attendance,
-                  style: context.text.bodySmall?.copyWith(color: foreground),
+              : ExcludeSemantics(
+                  child: Text(
+                    attendance,
+                    style: context.text.bodySmall?.copyWith(color: foreground),
+                  ),
                 )
         : Row(
             children: [
@@ -213,30 +215,32 @@ class RoomDiscoveryCard extends StatelessWidget {
                 const SizedBox(width: Space.sm),
               ],
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      availabilityUnknown ? context.l.roomHostedBy(host) : host,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.text.titleSmall?.copyWith(
-                        color: titleColor,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (!availabilityUnknown && !ended)
+                // Host/attendance are in the card summary semantics below;
+                // the avatar button keeps its own profile action label.
+                child: ExcludeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        room.count == 1
-                            ? context.l.host
-                            : '${context.l.host} · $attendance',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.text.bodySmall?.copyWith(
-                          color: foreground,
+                        availabilityUnknown
+                            ? context.l.roomHostedBy(host)
+                            : host,
+                        style: context.text.titleSmall?.copyWith(
+                          color: titleColor,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                  ],
+                      if (!availabilityUnknown && !ended)
+                        Text(
+                          room.count == 1
+                              ? context.l.host
+                              : '${context.l.host} · $attendance',
+                          style: context.text.bodySmall?.copyWith(
+                            color: foreground,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               if (hostProfile == null &&
@@ -264,6 +268,7 @@ class RoomDiscoveryCard extends StatelessWidget {
             ? context.l.roomJoiningStatus(room.title)
             : actionName,
         textAlign: TextAlign.center,
+        softWrap: true,
       ),
     );
     final action = joining
@@ -293,7 +298,8 @@ class RoomDiscoveryCard extends StatelessWidget {
             label: actionText,
           )
         : availabilityUnknown
-        ? OutlinedButton.icon(
+        ? FilledButton.tonalIcon(
+            style: context.tonalActionStyle,
             onPressed: canTapCard ? onAction : null,
             icon: const Icon(Icons.refresh, size: 20),
             label: actionText,
@@ -307,19 +313,40 @@ class RoomDiscoveryCard extends StatelessWidget {
     final cardColor = currentRoom
         ? colors.surfaceContainerLowest
         : colors.surfaceContainerLow;
+    // Inset-grouped card: 20dp concentric radius inside the 16-20dp page
+    // margins. Current-room membership also has its text cue below, so
+    // the outline is never the only signal.
+    const cardRadius = BorderRadius.all(Radius.circular(20));
     final cardShape = currentRoom
-        ? SadaShapes.surface.copyWith(
+        ? RoundedRectangleBorder(
+            borderRadius: cardRadius,
             side: BorderSide(color: colors.primary, width: 1.5),
           )
-        : SadaShapes.surface;
+        : const RoundedRectangleBorder(borderRadius: cardRadius);
 
     // Language and attendance describe the room; they aren't filter buttons.
     final languageMetadata = Text(
       languageLabel(context, room.language),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
       style: context.text.labelLarge?.copyWith(color: foreground),
     );
+
+    // VoiceOver/TalkBack: the descriptive card content is one element
+    // (title/host/language as label, live state/attendance/activity as
+    // value). Join, menu and profile buttons remain separate actions;
+    // avatars are decorative here and already excluded by PersonAvatar.
+    final summaryLabel = [
+      room.title,
+      if (room.host != null) context.l.roomHostedBy(host),
+      languageLabel(context, room.language),
+      if (showTopicText || showPresetTopic) roomTopicLabel(context.l, topic),
+    ].join(', ');
+    final summaryValue = [
+      status ?? context.l.live,
+      if (!ended && !availabilityUnknown) attendance,
+      if (activity != null) activity.$1,
+      if (poll != null) poll.$1,
+      if (pinned) context.l.pinRoom,
+    ].join(', ');
 
     final card = currentRoom ? Card.outlined : Card.filled;
     return card(
@@ -329,8 +356,14 @@ class RoomDiscoveryCard extends StatelessWidget {
       color: cardColor,
       shape: cardShape,
       child: InkWell(
-        // Whole card joins; inner buttons (host, menu, participants, the
-        // explicit Join button) keep winning their own gestures.
+        // Whole card joins with a visible press/focus state; inner
+        // buttons (host, menu, participants, the explicit Join button)
+        // keep winning their own gestures.
+        customBorder: cardShape,
+        splashColor: colors.primary.withValues(alpha: 0.08),
+        highlightColor: colors.primary.withValues(alpha: 0.04),
+        focusColor: colors.primary.withValues(alpha: 0.08),
+        hoverColor: colors.primary.withValues(alpha: 0.04),
         onTap: canTapCard ? onAction : null,
         child: Padding(
           padding: const EdgeInsets.all(Space.md),
@@ -341,86 +374,82 @@ class RoomDiscoveryCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Semantics(
-                          header: true,
-                          child: Text(
+                    child: Semantics(
+                      container: true,
+                      header: true,
+                      label: summaryLabel,
+                      value: summaryValue,
+                      excludeSemantics: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
                             room.title,
-                            maxLines: largeText ? null : 2,
-                            overflow: largeText ? null : TextOverflow.ellipsis,
-                            style: context.text.titleLarge?.copyWith(
+                            style: context.text.titleMedium?.copyWith(
                               color: titleColor,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w500,
-                              height: 1.35,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: Space.xs),
-                        Wrap(
-                          spacing: Space.xs,
-                          runSpacing: Space.xs,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            languageMetadata,
-                            if (showPresetTopic) _TopicMetadata(topic: topic),
-                            if (!ended && !availabilityUnknown)
-                              _ParticipantCountMetadata(
-                                count: room.count,
-                                semanticsLabel: attendance,
-                              ),
-                            if (!ended &&
-                                !availabilityUnknown &&
-                                room.handRaiseCount > 0)
-                              Semantics(
-                                label: context.l.roomHandRaiseCount(
-                                  room.handRaiseCount,
+                          const SizedBox(height: Space.xs),
+                          Wrap(
+                            spacing: Space.xs,
+                            runSpacing: Space.xs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              languageMetadata,
+                              if (showPresetTopic) _TopicMetadata(topic: topic),
+                              if (!ended && !availabilityUnknown)
+                                _ParticipantCountMetadata(
+                                  count: room.count,
+                                  semanticsLabel: attendance,
                                 ),
-                                excludeSemantics: true,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  spacing: Space.xs,
-                                  children: [
-                                    Icon(
-                                      Icons.back_hand_outlined,
-                                      size: 14,
-                                      color: foreground,
-                                    ),
-                                    Text(
-                                      '${room.handRaiseCount}',
-                                      style: context.text.labelMedium?.copyWith(
+                              if (!ended &&
+                                  !availabilityUnknown &&
+                                  room.handRaiseCount > 0)
+                                Semantics(
+                                  label: context.l.roomHandRaiseCount(
+                                    room.handRaiseCount,
+                                  ),
+                                  excludeSemantics: true,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    spacing: Space.xs,
+                                    children: [
+                                      Icon(
+                                        Icons.back_hand_outlined,
+                                        size: 14,
                                         color: foreground,
                                       ),
-                                    ),
-                                  ],
+                                      Text(
+                                        '${room.handRaiseCount}',
+                                        style: context.text.labelMedium
+                                            ?.copyWith(color: foreground),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            if (!availabilityUnknown &&
-                                !ended &&
-                                !currentRoom &&
-                                (followedHost || recommended))
-                              _ReasonPill(
-                                label: followedHost
-                                    ? context.l.roomRecommendationFollowedHost
-                                    : context
-                                          .l
-                                          .roomRecommendationLearningLanguage,
-                                followedHost: followedHost,
-                              ),
-                            if (pinned)
-                              Tooltip(
-                                message: context.l.unpinRoom,
-                                child: Icon(
+                              if (!availabilityUnknown &&
+                                  !ended &&
+                                  !currentRoom &&
+                                  (followedHost || recommended))
+                                _ReasonPill(
+                                  label: followedHost
+                                      ? context.l.roomRecommendationFollowedHost
+                                      : context
+                                            .l
+                                            .roomRecommendationLearningLanguage,
+                                  followedHost: followedHost,
+                                ),
+                              if (pinned)
+                                Icon(
                                   Icons.push_pin_outlined,
                                   color: colors.primary,
                                   size: 24,
                                 ),
-                              ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   if (onTogglePin != null || onHide != null || canShowPeople)
@@ -487,11 +516,11 @@ class RoomDiscoveryCard extends StatelessWidget {
               ],
               if (showTopicText) ...[
                 const SizedBox(height: Space.xs),
-                Text(
-                  topic,
-                  maxLines: largeText ? null : 2,
-                  overflow: largeText ? null : TextOverflow.ellipsis,
-                  style: context.text.bodyMedium?.copyWith(color: foreground),
+                ExcludeSemantics(
+                  child: Text(
+                    topic,
+                    style: context.text.bodyMedium?.copyWith(color: foreground),
+                  ),
                 ),
               ],
               const SizedBox(height: Space.sm),
@@ -583,23 +612,25 @@ class RoomDiscoveryCard extends StatelessWidget {
                         ),
                       ),
                     if (moreCount > 0)
-                      Container(
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: Space.xs,
-                        ),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          '+$moreCount',
-                          style: context.text.labelMedium?.copyWith(
-                            color: foreground,
+                      ExcludeSemantics(
+                        child: Container(
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: Space.xs,
+                          ),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '+$moreCount',
+                            style: context.text.labelMedium?.copyWith(
+                              color: foreground,
+                            ),
                           ),
                         ),
                       ),
@@ -746,15 +777,33 @@ class _ActivityBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, icon, background, foreground) = presentation;
-    return Chip(
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: EdgeInsets.zero,
-      side: BorderSide.none,
-      backgroundColor: background,
-      labelStyle: context.text.labelMedium?.copyWith(color: foreground),
-      avatar: Icon(icon, color: foreground, size: 16),
-      label: Text(label),
+    // Informational only: a labeled pill, not a chip-shaped button.
+    return Semantics(
+      label: label,
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.sm,
+          vertical: Space.xxs,
+        ),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: Space.xs,
+          children: [
+            Icon(icon, color: foreground, size: 16),
+            Flexible(
+              child: Text(
+                label,
+                style: context.text.labelMedium?.copyWith(color: foreground),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

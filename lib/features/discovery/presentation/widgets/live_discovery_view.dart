@@ -6,7 +6,6 @@ import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/discovery/models/daily_conversation_prompt.dart';
 import 'package:sadafm_mobile/features/discovery/models/listed_room.dart';
 import 'package:sadafm_mobile/features/rooms/data/room_topic_options.dart';
-import 'package:sadafm_mobile/features/discovery/presentation/widgets/create_room_fab.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/daily_conversation_card.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/discovery_language_filters.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/room_discovery_card.dart';
@@ -20,9 +19,7 @@ class LiveDiscoveryView extends StatelessWidget {
     required this.onBrowsingScroll,
     required this.forYouOnly,
     required this.onDiscoveryModeChanged,
-    required this.searchOpen,
     required this.searchController,
-    required this.onToggleSearch,
     required this.onSearchChanged,
     required this.hasQuery,
     required this.endedRoomIds,
@@ -74,9 +71,7 @@ class LiveDiscoveryView extends StatelessWidget {
   final ValueChanged<UserScrollNotification> onBrowsingScroll;
   final bool forYouOnly;
   final ValueChanged<bool> onDiscoveryModeChanged;
-  final bool searchOpen;
   final TextEditingController searchController;
-  final VoidCallback onToggleSearch;
   final VoidCallback onSearchChanged;
   final bool hasQuery;
   final Set<String> endedRoomIds;
@@ -123,20 +118,22 @@ class LiveDiscoveryView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-    floatingActionButton: CreateRoomFab.visible(context)
-        ? CreateRoomFab(onPressed: onCreateRoom)
-        : null,
+    // Apple HIG (Rooms only): Create is a toolbar action, not a tab or a
+    // floating action button. The same labeled toolbar action is used on
+    // Android for this screen so the primary task does not move between
+    // platforms; other tabs and the wide navigation rail keep their
+    // existing Create affordances.
     body: Semantics(
       label: context.l.rooms,
       namesRoute: true,
       explicitChildNodes: true,
       child: SafeArea(
+        top: false,
         child: LayoutBuilder(
           builder: (context, bounds) {
-            final horizontalPadding = bounds.maxWidth < 360
-                ? Space.md
-                : bounds.maxWidth < SadaBreakpoints.medium
+            // HIG inset-grouped margins: 16dp on phones, wider only to
+            // center the capped content column on large windows.
+            final horizontalPadding = bounds.maxWidth < SadaBreakpoints.medium
                 ? Space.lg
                 : SadaLayout.pageInset(bounds.maxWidth);
             final contentWidth = bounds.maxWidth - 2 * horizontalPadding;
@@ -150,6 +147,23 @@ class LiveDiscoveryView extends StatelessWidget {
                 !isLoading &&
                 liveDirectoryError == null &&
                 loadError == null;
+            final liveCount = availabilityUnknown || isLoading
+                ? 0
+                : recommendedRooms
+                      .followedBy(otherRooms)
+                      .followedBy([?featuredRoom])
+                      .where(
+                        (room) =>
+                            !unlistedRoomIds.contains(room.id) &&
+                            !unconfirmedRoomIds.contains(room.id) &&
+                            !endedRoomIds.contains(room.id),
+                      )
+                      .length;
+            final titleScale = MediaQuery.textScalerOf(context).scale(34) / 34;
+            final largeText = SadaLayout.stacksForLargeText(context, at: 14);
+            final showToolbarCreate =
+                bounds.maxWidth < SadaBreakpoints.navigationRail;
+            final labelToolbarCreate = bounds.maxWidth >= 360 && !largeText;
 
             return NotificationListener<UserScrollNotification>(
               onNotification: (notice) {
@@ -163,6 +177,39 @@ class LiveDiscoveryView extends StatelessWidget {
                   restorationId: 'live_discovery_scroll',
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
+                    SliverAppBar.large(
+                      key: const ValueKey('rooms-large-title-bar'),
+                      pinned: true,
+                      automaticallyImplyLeading: false,
+                      centerTitle: false,
+                      backgroundColor: context.colors.surface,
+                      foregroundColor: context.colors.onSurface,
+                      surfaceTintColor: Colors.transparent,
+                      elevation: 0,
+                      scrolledUnderElevation: 0,
+                      titleSpacing: horizontalPadding,
+                      actionsPadding: EdgeInsetsDirectional.only(
+                        end: horizontalPadding,
+                      ),
+                      collapsedHeight: Space.xxxxl + Space.lg,
+                      expandedHeight:
+                          128 + (titleScale - 1).clamp(0.0, 1.0) * 64,
+                      titleTextStyle: context.text.headlineLarge?.copyWith(
+                        color: context.colors.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      title: Semantics(
+                        header: true,
+                        child: Text(context.l.discoveryHappeningNow),
+                      ),
+                      actions: [
+                        if (showToolbarCreate)
+                          _CreateRoomToolbarAction(
+                            labeled: labelToolbarCreate,
+                            onPressed: onCreateRoom,
+                          ),
+                      ],
+                    ),
                     if (loading && hasRooms)
                       const SliverToBoxAdapter(
                         child: Padding(
@@ -173,12 +220,90 @@ class LiveDiscoveryView extends StatelessWidget {
                     SliverPadding(
                       padding: EdgeInsetsDirectional.fromSTEB(
                         horizontalPadding,
-                        Space.lg,
+                        Space.sm,
                         horizontalPadding,
                         Space.md,
                       ),
                       sliver: SliverList.list(
                         children: [
+                          // HIG search pattern: a real search field directly
+                          // under the large title, with All rooms / For you
+                          // as its scope control. It still filters loaded
+                          // rooms only, as the hint states.
+                          InputDecorationTheme(
+                            filled: false,
+                            constraints: const BoxConstraints(),
+                            child: SearchBar(
+                              key: const ValueKey('rooms-loaded-search'),
+                              controller: searchController,
+                              textInputAction: TextInputAction.search,
+                              hintText: context.l.searchLoadedRooms,
+                              leading: const Icon(Icons.search),
+                              trailing: hasQuery
+                                  ? [
+                                      IconButton(
+                                        tooltip: context.l.clearSearch,
+                                        onPressed: () {
+                                          searchController.clear();
+                                          onSearchChanged();
+                                        },
+                                        icon: const Icon(Icons.clear),
+                                      ),
+                                    ]
+                                  : null,
+                              onChanged: (_) => onSearchChanged(),
+                            ),
+                          ),
+                          if (preferredLanguages.isNotEmpty) ...[
+                            const SizedBox(height: Space.sm),
+                            LayoutBuilder(
+                              builder: (context, bounds) {
+                                final vertical =
+                                    bounds.maxWidth < 240 ||
+                                    SadaLayout.stacksForLargeText(
+                                      context,
+                                      at: 14,
+                                    );
+                                return SegmentedButton<bool>(
+                                  key: ValueKey(vertical),
+                                  showSelectedIcon: true,
+                                  segments: [
+                                    ButtonSegment(
+                                      value: false,
+                                      label: Text(context.l.discoveryAllRooms),
+                                    ),
+                                    ButtonSegment(
+                                      value: true,
+                                      label: Text(context.l.forYou),
+                                    ),
+                                  ],
+                                  selected: {forYouOnly},
+                                  direction: vertical
+                                      ? Axis.vertical
+                                      : Axis.horizontal,
+                                  expandedInsets: vertical
+                                      ? null
+                                      : EdgeInsets.zero,
+                                  onSelectionChanged: (selection) =>
+                                      onDiscoveryModeChanged(selection.single),
+                                );
+                              },
+                            ),
+                          ],
+                          if (liveCount > 0) ...[
+                            const SizedBox(height: Space.sm),
+                            Semantics(
+                              label: context.l.discoveryLiveCount(liveCount),
+                              excludeSemantics: true,
+                              child: Text(
+                                context.l.discoveryLiveCount(liveCount),
+                                style: context.text.bodyMedium?.copyWith(
+                                  color: context.colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: Space.md),
                           if (featuredRoom case final room?) ...[
                             _FeaturedRoomBanner(
                               room: room,
@@ -226,101 +351,6 @@ class LiveDiscoveryView extends StatelessWidget {
                             const SizedBox(height: Space.sm),
                           ],
                           if (!hasQuery) const LastRoomSummaryCard(),
-                          DiscoveryDirectoryHeading(
-                            liveCount: availabilityUnknown || isLoading
-                                ? 0
-                                : recommendedRooms
-                                      .followedBy(otherRooms)
-                                      .followedBy([?featuredRoom])
-                                      .where(
-                                        (room) =>
-                                            !unlistedRoomIds.contains(
-                                              room.id,
-                                            ) &&
-                                            !unconfirmedRoomIds.contains(
-                                              room.id,
-                                            ) &&
-                                            !endedRoomIds.contains(room.id),
-                                      )
-                                      .length,
-                            trailing: IconButton(
-                              tooltip: searchOpen
-                                  ? MaterialLocalizations.of(context)
-                                        .closeButtonTooltip
-                                  : context.l.searchLoadedRooms,
-                              icon: Icon(
-                                searchOpen ? Icons.close : Icons.search,
-                              ),
-                              onPressed: onToggleSearch,
-                            ),
-                          ),
-                          if (searchOpen) ...[
-                            const SizedBox(height: Space.sm),
-                            InputDecorationTheme(
-                              filled: false,
-                              constraints: const BoxConstraints(),
-                              child: SearchBar(
-                                key: const ValueKey('rooms-loaded-search'),
-                                controller: searchController,
-                                autoFocus: true,
-                                textInputAction: TextInputAction.search,
-                                hintText: context.l.searchLoadedRooms,
-                                leading: const Icon(Icons.search),
-                                trailing: hasQuery
-                                    ? [
-                                        IconButton(
-                                          tooltip: context.l.clearSearch,
-                                          onPressed: () {
-                                            searchController.clear();
-                                            onSearchChanged();
-                                          },
-                                          icon: const Icon(Icons.clear),
-                                        ),
-                                      ]
-                                    : null,
-                                onChanged: (_) => onSearchChanged(),
-                              ),
-                            ),
-                          ],
-                          if (preferredLanguages.isNotEmpty) ...[
-                            const SizedBox(height: Space.sm),
-                            LayoutBuilder(
-                              builder: (context, bounds) {
-                                final vertical =
-                                    bounds.maxWidth < 240 ||
-                                    SadaLayout.stacksForLargeText(
-                                      context,
-                                      at: 14,
-                                    );
-                                return SegmentedButton<bool>(
-                                  // The locked widget retains its original expanded flag.
-                                  key: ValueKey(vertical),
-                                  segments: [
-                                    ButtonSegment(
-                                      value: false,
-                                      label: Text(context.l.discoveryAllRooms),
-                                    ),
-                                    ButtonSegment(
-                                      value: true,
-                                      label: Text(context.l.forYou),
-                                    ),
-                                  ],
-                                  selected: {forYouOnly},
-                                  direction: vertical
-                                      ? Axis.vertical
-                                      : Axis.horizontal,
-                                  // An expanded vertical segment requires a
-                                  // finite height; slivers intentionally don't
-                                  // constrain their children's height.
-                                  expandedInsets: vertical
-                                      ? null
-                                      : EdgeInsets.zero,
-                                  onSelectionChanged: (selection) =>
-                                      onDiscoveryModeChanged(selection.single),
-                                );
-                              },
-                            ),
-                          ],
                         ],
                       ),
                     ),
@@ -459,12 +489,7 @@ class LiveDiscoveryView extends StatelessWidget {
                               : RequestFeedback(loadMoreError!, onLoadMore),
                         ),
                       ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height:
-                            Space.lg + CreateRoomFab.scrollClearance(context),
-                      ),
-                    ),
+                    SliverToBoxAdapter(child: SizedBox(height: Space.lg)),
                   ],
                 ),
               ),
@@ -575,7 +600,9 @@ class LiveDiscoveryView extends StatelessWidget {
     return Card.filled(
       margin: EdgeInsets.zero,
       color: context.colors.surfaceContainerLow,
-      shape: SadaShapes.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(20)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(Space.lg),
         child: Column(
@@ -706,51 +733,46 @@ class LiveDiscoveryView extends StatelessWidget {
   );
 }
 
-/// Shared directory heading for the signed-in app and its offline preview.
-class DiscoveryDirectoryHeading extends StatelessWidget {
-  const DiscoveryDirectoryHeading({
-    required this.liveCount,
-    this.trailing,
-    super.key,
+/// Labeled Rooms Create action for the collapsing toolbar. At very
+/// narrow widths or enlarged text it becomes an icon action with the same
+/// tooltip/semantic label so the large title is never squeezed out.
+class _CreateRoomToolbarAction extends StatelessWidget {
+  const _CreateRoomToolbarAction({
+    required this.labeled,
+    required this.onPressed,
   });
 
-  final int liveCount;
-  final Widget? trailing;
+  final bool labeled;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final title = Wrap(
-      spacing: Space.sm,
-      runSpacing: Space.xs,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            context.l.discoveryHappeningNow,
-            style: context.text.titleLarge?.copyWith(
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
-              height: 1.3,
-            ),
-          ),
+    if (!labeled) {
+      return IconButton.filledTonal(
+        key: const ValueKey('rooms-create-room'),
+        tooltip: context.l.createRoom,
+        onPressed: onPressed,
+        style: IconButton.styleFrom(
+          backgroundColor: context.colors.primaryContainer,
+          foregroundColor: context.colors.onPrimaryContainer,
+          minimumSize: const Size(Space.xxxxl, Space.xxxxl),
         ),
-        if (liveCount > 0)
-          Text(
-            context.l.discoveryLiveCount(liveCount),
-            style: context.text.labelLarge?.copyWith(
-              color: context.colors.onSurfaceVariant,
-            ),
-          ),
-      ],
-    );
-    final action = trailing;
-    if (action == null) return title;
-    return Row(
-      children: [
-        Expanded(child: title),
-        action,
-      ],
+        icon: const Icon(Icons.add),
+      );
+    }
+    return FilledButton.tonalIcon(
+      key: const ValueKey('rooms-create-room'),
+      onPressed: onPressed,
+      style: context.tonalActionStyle.copyWith(
+        minimumSize: const WidgetStatePropertyAll(
+          Size(Space.xxxxl, Space.xxxxl),
+        ),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: Space.md),
+        ),
+      ),
+      icon: const Icon(Icons.add),
+      label: Text(context.l.createRoom),
     );
   }
 }
@@ -785,6 +807,13 @@ class _FeaturedRoomBanner extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
+        customBorder: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+        ),
+        splashColor: context.colors.primary.withValues(alpha: 0.08),
+        highlightColor: context.colors.primary.withValues(alpha: 0.04),
+        focusColor: context.colors.primary.withValues(alpha: 0.08),
+        hoverColor: context.colors.primary.withValues(alpha: 0.04),
         onTap: joining ? null : onJoin,
         child: AnimatedContainer(
           duration: SadaMotion.duration(context, SadaMotion.standard),
@@ -824,11 +853,9 @@ class _FeaturedRoomBanner extends StatelessWidget {
               const SizedBox(height: Space.xs),
               Text(
                 room.title,
-                style: context.text.titleLarge?.copyWith(
+                style: context.text.titleMedium?.copyWith(
                   color: foreground,
-                  fontSize: 18,
                   fontWeight: FontWeight.w600,
-                  height: 1.25,
                 ),
               ),
               const SizedBox(height: Space.xs),
@@ -925,7 +952,9 @@ class _RoomsLoadingState extends StatelessWidget {
           key: const ValueKey('rooms-loading-skeleton'),
           margin: EdgeInsets.zero,
           color: context.colors.surfaceContainer,
-          shape: SadaShapes.surface,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(20)),
+          ),
           child: Padding(
             padding: const EdgeInsets.all(Space.md),
             child: Column(

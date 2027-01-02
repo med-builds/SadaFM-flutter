@@ -42,7 +42,6 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       ? _promptRotation.value
       : 0;
   final RestorableBool _forYouOnly = RestorableBool(false);
-  final RestorableBool _searchOpen = RestorableBool(false);
   final RestorableTextEditingController _search =
       RestorableTextEditingController();
   // First-page directory cache (JSON + saved-at timestamp) surviving
@@ -89,7 +88,6 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     registerForRestoration(_promptRotation, 'prompt_rotation');
     registerForRestoration(_promptDate, 'prompt_date');
     registerForRestoration(_forYouOnly, 'for_you_only');
-    registerForRestoration(_searchOpen, 'search_open');
     registerForRestoration(_search, 'room_search');
     registerForRestoration(_cachedFirstPage, 'cached_first_page');
     _restoreScrollAfterLoad = _scrollOffset.value > 0;
@@ -113,7 +111,6 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     _promptRotation.dispose();
     _promptDate.dispose();
     _forYouOnly.dispose();
-    _searchOpen.dispose();
     _search.dispose();
     _cachedFirstPage.dispose();
     _pollExpiryTimer?.cancel();
@@ -242,20 +239,10 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     });
   }
 
-  String get _query =>
-      _searchOpen.value ? _search.value.text.trim().toLowerCase() : '';
-
-  void _toggleSearch() {
-    setState(() {
-      _searchOpen.value = !_searchOpen.value;
-      _scrollingRooms = null;
-      if (!_searchOpen.value) _search.value.clear();
-    });
-    if (_searchOpen.value && _scrollController.hasClients) {
-      _scrollController.jumpTo(0);
-    }
-    if (!_searchOpen.value) _loadNextPageIfNeeded();
-  }
+  // HIG: search is always visible under the Rooms large title, so the
+  // query is simply the field's current text (restored across process
+  // death with the controller).
+  String get _query => _search.value.text.trim().toLowerCase();
 
   void _searchChanged() {
     setState(() => _scrollingRooms = null);
@@ -888,9 +875,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           onBrowsingScroll: _onBrowsingScroll,
           forYouOnly: forYou,
           onDiscoveryModeChanged: _setDiscoveryMode,
-          searchOpen: _searchOpen.value,
           searchController: _search.value,
-          onToggleSearch: _toggleSearch,
           onSearchChanged: _searchChanged,
           hasQuery: query.isNotEmpty,
           endedRoomIds: endedRoomIds,
