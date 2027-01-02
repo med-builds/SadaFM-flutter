@@ -36,6 +36,17 @@ class LiveInRoomBanner extends ConsumerStatefulWidget {
 class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
   Timer? _ticker;
 
+  /// Urgent-strip priority (lower wins; 5 = none) and the shared-axis
+  /// direction of the last swap, so a mid-transition rebuild cannot flip
+  /// the in-flight slide.
+  int _urgentRank = 5;
+  int _urgentDirection = 1;
+
+  /// Keepalive screen-reader bucket (30/10/0s), mirroring the in-room
+  /// banner: the visual countdown ticks each second without announcing
+  /// every tick.
+  int? _announcedBucket;
+
   LiveVoice get voice => widget.voice;
   String? get path => widget.path;
   bool get compact => widget.compact;
@@ -69,7 +80,13 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
       builder: (context, _) {
         final roomId = voice.roomId;
         if (roomId == null || path == '/room/$roomId') {
-          return const SizedBox.shrink();
+          _syncTicker(false);
+          _urgentRank = 5;
+          _announcedBucket = null;
+          return _presence(
+            context,
+            const SizedBox.shrink(key: ValueKey('banner-empty')),
+          );
         }
         final joined = voice.joined?.room.id == roomId ? voice.joined : null;
         final localMicOn = voice.micOn;
@@ -192,51 +209,103 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
                   .ceil()
                   .clamp(0, 60);
         Widget? urgentStrip;
+        var urgentRank = 5;
         if (keepaliveUrgent) {
+          urgentRank = 0;
           final minutes = warning!.extensionMinutes;
           final tone = SadaAccent.amber.colors(context.colors);
+          // Final 10s shift amber -> error with an animated container/text
+          // transition; the label and timer icon carry the state without
+          // relying on color alone.
+          final critical = secondsLeft <= 10;
+          final stripColor = critical
+              ? context.colors.errorContainer
+              : tone.container;
+          final stripOnColor = critical
+              ? context.colors.onErrorContainer
+              : tone.onContainer;
+          String messageFor(int secs) => switch (minutes) {
+            0 => context.l.soloRoomNoExtensionsLeft(secs),
+            final value? when value > 0 => context.l.soloRoomExtensionOffer(
+              value,
+              secs,
+            ),
+            _ => context.l.soloRoomClosingIn(secs),
+          };
+          final bucket = secondsLeft > 30
+              ? null
+              : secondsLeft > 10
+              ? 30
+              : secondsLeft > 0
+              ? 10
+              : 0;
+          if (bucket != null) _announcedBucket = bucket;
           urgentStrip = _urgentStrip(
             context,
             key: const ValueKey('mini-room-keepalive'),
+            slotKey: const ValueKey('urgent-keepalive'),
             icon: Icons.timer_outlined,
-            color: tone.container,
-            onColor: tone.onContainer,
-            message: switch (minutes) {
-              0 => context.l.soloRoomNoExtensionsLeft(secondsLeft),
-              final value? when value > 0 => context.l.soloRoomExtensionOffer(
-                value,
-                secondsLeft,
+            color: stripColor,
+            onColor: stripOnColor,
+            message: messageFor(secondsLeft),
+            tabularNumbers: true,
+            // Empty until the first bucket: visual ticks stay silent.
+            announce: _announcedBucket == null
+                ? ''
+                : messageFor(_announcedBucket!),
+            footer: ExcludeSemantics(
+              child: TweenAnimationBuilder<double>(
+                // Retargets each tick, so the bar drains continuously
+                // instead of jumping once per second.
+                tween: Tween(end: secondsLeft / 60),
+                duration: SadaMotion.duration(
+                  context,
+                  const Duration(seconds: 1),
+                ),
+                curve: SadaMotion.standardDecelerate,
+                builder: (context, value, _) => LinearProgressIndicator(
+                  key: const ValueKey('mini-room-keepalive-progress'),
+                  value: value.clamp(0, 1),
+                  minHeight: 4,
+                  color: stripOnColor,
+                  backgroundColor: stripOnColor.withValues(alpha: .25),
+                ),
               ),
-              _ => context.l.soloRoomClosingIn(secondsLeft),
-            },
+            ),
             actions: [
               if (minutes != 0)
-                FilledButton(
-                  key: const ValueKey('mini-room-stay-live'),
-                  onPressed: voice.fresh && voice.connected && !voice.busy
-                      ? () async {
-                          final kept = await voice.keepSoloRoomAlive(myId);
-                          if (kept && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(context.l.roomKeepaliveRequested),
-                              ),
-                            );
+                _PressScale(
+                  child: FilledButton(
+                    key: const ValueKey('mini-room-stay-live'),
+                    onPressed: voice.fresh && voice.connected && !voice.busy
+                        ? () async {
+                            final kept = await voice.keepSoloRoomAlive(myId);
+                            if (kept && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    context.l.roomKeepaliveRequested,
+                                  ),
+                                ),
+                              );
+                            }
                           }
-                        }
-                      : null,
-                  child: Text(
-                    minutes == null
-                        ? context.l.stayLive
-                        : context.l.stayLiveMinutes(minutes),
+                        : null,
+                    child: Text(
+                      minutes == null
+                          ? context.l.stayLive
+                          : context.l.stayLiveMinutes(minutes),
+                    ),
                   ),
                 ),
             ],
           );
         } else if (micDenied) {
+          urgentRank = 1;
           urgentStrip = _urgentStrip(
             context,
             key: const ValueKey('mini-room-mic-denied'),
+            slotKey: const ValueKey('urgent-mic-denied'),
             icon: Icons.mic_off_outlined,
             color: context.colors.errorContainer,
             onColor: context.colors.onErrorContainer,
@@ -267,9 +336,11 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
         } else if (myId != null &&
             joined != null &&
             (voice.microMicInvite != null || joined.invited(myId))) {
+          urgentRank = 2;
           urgentStrip = _urgentStrip(
             context,
             key: const ValueKey('mini-room-invite'),
+            slotKey: const ValueKey('urgent-invite'),
             icon: Icons.record_voice_over_outlined,
             color: context.colors.primaryContainer,
             onColor: context.colors.onPrimaryContainer,
@@ -287,9 +358,11 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
             joined != null &&
             joined.activityTurnUserId == myId &&
             joined.role != 'LISTENER') {
+          urgentRank = 3;
           urgentStrip = _urgentStrip(
             context,
             key: const ValueKey('mini-room-turn'),
+            slotKey: const ValueKey('urgent-turn'),
             icon: Icons.bolt_outlined,
             color: context.colors.primaryContainer,
             onColor: context.colors.onPrimaryContainer,
@@ -308,9 +381,11 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
             joined.queue.any((person) => person.id == myId)) {
           final position =
               joined.queue.indexWhere((person) => person.id == myId) + 1;
+          urgentRank = 4;
           urgentStrip = _urgentStrip(
             context,
             key: const ValueKey('mini-room-queue'),
+            slotKey: const ValueKey('urgent-queue'),
             icon: Icons.back_hand_outlined,
             color: context.colors.secondaryContainer,
             onColor: context.colors.onSecondaryContainer,
@@ -408,18 +483,26 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
                       ready:
                           voice.connected && voice.fresh && !voice.reconnecting,
                       accent: SadaEnergy.electricAqua,
-                      child: SadaStatusCue(
-                        icon: connectionIcon,
-                        label: connectionLabel,
-                        color: connectionColor,
+                      child: _crossfade(
+                        context,
+                        child: SadaStatusCue(
+                          key: ValueKey('connection-$connectionIcon'),
+                          icon: connectionIcon,
+                          label: connectionLabel,
+                          color: connectionColor,
+                        ),
                       ),
                     ),
                   ),
                   if (micStatus != null)
-                    Text(
-                      micStatus,
-                      style: context.text.labelMedium?.copyWith(
-                        color: context.colors.onSurfaceVariant,
+                    _crossfade(
+                      context,
+                      child: Text(
+                        micStatus,
+                        key: ValueKey('mic-status-$micStatus'),
+                        style: context.text.labelMedium?.copyWith(
+                          color: context.colors.onSurfaceVariant,
+                        ),
                       ),
                     ),
                 ],
@@ -464,55 +547,258 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
               ),
           ],
         );
-        if (urgentStrip == null) return bar;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [urgentStrip, bar],
+        if (!keepaliveUrgent) _announcedBucket = null;
+        if (urgentRank != _urgentRank) {
+          // More urgent content arrives from below (forward); clearing or
+          // de-escalating leaves upward, matching the priority change.
+          _urgentDirection = urgentRank < _urgentRank ? 1 : -1;
+          _urgentRank = urgentRank;
+        }
+        return _presence(
+          context,
+          Column(
+            key: ValueKey('banner-$roomId'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Expand/minimize: swaps slide on a shared axis while the
+              // presence AnimatedSize grows/shrinks the whole banner with
+              // the bar anchored below (nested AnimatedSize is avoided:
+              // it re-dirties itself during layout).
+              SadaMotion.sharedAxis(
+                context,
+                direction: _urgentDirection,
+                child:
+                    urgentStrip ??
+                    const SizedBox.shrink(key: ValueKey('urgent-none')),
+              ),
+              bar,
+            ],
+          ),
         );
       },
+    );
+  }
+
+  /// Banner entrance/exit: session start or minimize slides the player
+  /// up with emphasized deceleration; leaving/expanding into the room
+  /// accelerates it away. The outer tween covers first mount (switcher
+  /// does not animate its initial child); the switcher covers later
+  /// appear/disappear. Reduce Motion cuts straight to the final state.
+  Widget _presence(BuildContext context, Widget child) {
+    final reduceMotion = SadaMotion.shouldReduceMotion(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: SadaMotion.duration(context, SadaMotion.emphasized),
+      curve: SadaMotion.emphasizedDecelerate,
+      builder: (context, value, inner) => Opacity(
+        opacity: value.clamp(0, 1),
+        child: Transform.translate(
+          offset: Offset(0, (1 - value) * Space.xl),
+          child: inner,
+        ),
+      ),
+      // No AnimatedSize under Reduce Motion: a zero-duration size
+      // animation re-dirties itself during layout, and the size change
+      // should be a static cut anyway.
+      child: _maybeAnimatedSize(
+        context,
+        AnimatedSwitcher(
+          duration: reduceMotion ? Duration.zero : SadaMotion.emphasized,
+          reverseDuration: reduceMotion ? Duration.zero : SadaMotion.standard,
+          switchInCurve: SadaMotion.emphasizedDecelerate,
+          switchOutCurve: SadaMotion.emphasizedAccelerate,
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.bottomCenter,
+            children: [...previous, ?current],
+          ),
+          transitionBuilder: (child, animation) {
+            final leaving = animation.status == AnimationStatus.reverse;
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.35),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: leaving
+                    ? IgnorePointer(child: ExcludeSemantics(child: child))
+                    : child,
+              ),
+            );
+          },
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  Widget _maybeAnimatedSize(BuildContext context, Widget child) =>
+      SadaMotion.shouldReduceMotion(context)
+      ? child
+      : LayoutBuilder(
+          // Keyed by width: rotation/resize snaps to the new size instead
+          // of animating the old height past the new bounds (flex
+          // overflow); urgent-strip growth at one width still animates.
+          builder: (context, constraints) => AnimatedSize(
+            key: ValueKey(constraints.maxWidth.round()),
+            duration: SadaMotion.emphasized,
+            curve: SadaMotion.emphasizedDecelerate,
+            alignment: Alignment.bottomCenter,
+            clipBehavior: Clip.hardEdge,
+            child: child,
+          ),
+        );
+
+  /// Fade-through for inline status cues sized by the incoming child
+  /// only, so the outgoing cue never inflates the row or moves the
+  /// return target mid-swap.
+  Widget _crossfade(BuildContext context, {required Widget child}) {
+    if (SadaMotion.shouldReduceMotion(context)) return child;
+    return AnimatedSwitcher(
+      duration: SadaMotion.standard,
+      switchInCurve: SadaMotion.emphasizedDecelerate,
+      switchOutCurve: SadaMotion.emphasizedAccelerate,
+      layoutBuilder: (current, previous) => Stack(
+        alignment: AlignmentDirectional.centerStart,
+        children: [
+          for (final outgoing in previous)
+            PositionedDirectional(start: 0, top: 0, bottom: 0, child: outgoing),
+          ?current,
+        ],
+      ),
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.96, end: 1).animate(animation),
+          alignment: Directionality.of(context) == TextDirection.rtl
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          child: child,
+        ),
+      ),
+      child: child,
     );
   }
 
   Widget _urgentStrip(
     BuildContext context, {
     required Key key,
+    required Key slotKey,
     required IconData icon,
     required Color color,
     required Color onColor,
     required String message,
     required List<Widget> actions,
+    Widget? footer,
+    bool tabularNumbers = false,
+    String? announce,
   }) => Padding(
+    key: slotKey,
     padding: const EdgeInsets.fromLTRB(Space.sm, Space.xs, Space.sm, 0),
-    child: Card.filled(
+    child: AnimatedContainer(
       key: key,
-      margin: EdgeInsets.zero,
-      color: color,
-      shape: SadaShapes.expressiveSurface,
+      duration: SadaMotion.duration(context, SadaMotion.emphasized),
+      curve: SadaMotion.effectsCurve,
+      clipBehavior: Clip.antiAlias,
+      decoration: ShapeDecoration(
+        color: color,
+        shape: SadaShapes.expressiveSurface,
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: Space.md,
           vertical: Space.xs,
         ),
-        child: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: Space.sm,
-          runSpacing: Space.xxs,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: onColor),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  message,
-                  style: context.text.bodySmall?.copyWith(color: onColor),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: Space.sm,
+              runSpacing: Space.xxs,
+              children: [
+                TweenAnimationBuilder<Color?>(
+                  tween: ColorTween(end: onColor),
+                  duration: SadaMotion.duration(context, SadaMotion.emphasized),
+                  curve: SadaMotion.effectsCurve,
+                  builder: (context, value, _) =>
+                      Icon(icon, color: value ?? onColor),
                 ),
-              ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AnimatedDefaultTextStyle(
+                        duration: SadaMotion.duration(
+                          context,
+                          SadaMotion.emphasized,
+                        ),
+                        curve: SadaMotion.effectsCurve,
+                        style: (context.text.bodySmall ?? const TextStyle())
+                            .copyWith(
+                              color: onColor,
+                              fontFeatures: tabularNumbers
+                                  ? const [FontFeature.tabularFigures()]
+                                  : null,
+                            ),
+                        child: announce == null
+                            ? Semantics(liveRegion: true, child: Text(message))
+                            : Text(message),
+                      ),
+                      if (announce != null && announce.isNotEmpty)
+                        Semantics(
+                          liveRegion: true,
+                          label: announce,
+                          child: const SizedBox.shrink(),
+                        ),
+                    ],
+                  ),
+                ),
+                ...actions,
+              ],
             ),
-            ...actions,
+            if (footer != null) ...[const SizedBox(height: Space.xxs), footer],
           ],
         ),
       ),
     ),
   );
+}
+
+/// Immediate press feedback for the urgent Stay-live action: a small
+/// interruptible scale that springs back on release/cancel. The button
+/// keeps its own ripple, focus and semantics; Reduce Motion stays still.
+class _PressScale extends StatefulWidget {
+  const _PressScale({required this.child});
+  final Widget child;
+
+  @override
+  State<_PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<_PressScale> {
+  bool _pressed = false;
+
+  void _set(bool value) {
+    if (_pressed != value) setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = SadaMotion.shouldReduceMotion(context);
+    return Listener(
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        scale: _pressed && !reduceMotion ? 0.96 : 1,
+        duration: SadaMotion.duration(context, SadaMotion.fast),
+        curve: _pressed ? SadaMotion.standardDecelerate : SadaMotion.spring,
+        child: widget.child,
+      ),
+    );
+  }
 }

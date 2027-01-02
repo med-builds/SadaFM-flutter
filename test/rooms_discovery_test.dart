@@ -230,10 +230,8 @@ void main() {
     expect(find.byType(SliverAppBar), findsOneWidget);
     final create = find.byKey(const ValueKey('rooms-create-room'));
     expect(create, findsOneWidget);
-    expect(
-      find.descendant(of: create, matching: find.text('Create room')),
-      findsOneWidget,
-    );
+    // Icon-only at phone width; tooltip keeps the name.
+    expect(find.byTooltip('Create room'), findsOneWidget);
     expect(tester.getRect(create).center.dx, greaterThan(195));
     expect(tester.getSize(create).height, greaterThanOrEqualTo(48));
     await tester.tap(create);
@@ -298,12 +296,15 @@ void main() {
     expect(requests, hasLength(1));
     expect(requests.single.url.queryParameters['size'], '20');
     expect(requests.single.url.queryParameters['targetLanguage'], 'fr');
-    expect(find.text('For you'), findsWidgets);
+    // Simplify-all: no scope/sort/search chrome, silent best-match list.
+    expect(find.text('For you'), findsNothing);
+    expect(find.byType(SegmentedButton<bool>), findsNothing);
     expect(find.byType(DailyConversationCard), findsNothing);
     expect(find.text('French room'), findsOneWidget);
     expect(find.byType(SliverAppBar), findsOneWidget);
     expect(find.text('Happening now'), findsWidgets);
-    expect(find.byKey(const ValueKey('rooms-loaded-search')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rooms-loaded-search')), findsNothing);
+    expect(find.byKey(const ValueKey('rooms-search-toggle')), findsNothing);
     await tester.scrollUntilVisible(
       find.text('English room'),
       300,
@@ -331,6 +332,8 @@ void main() {
             _page([
               _room('coffee', title: 'French over coffee', language: 'fr'),
               _room('music', title: 'French music', language: 'fr'),
+              for (var i = 0; i < 9; i++)
+                _room('filler-$i', title: 'French filler $i', language: 'fr'),
             ]),
           ),
           200,
@@ -339,6 +342,10 @@ void main() {
     );
     addTearDown(api.client.close);
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
+    await tester.pumpAndSettle();
+    // Search is an icon only once the list passes ten rooms.
+    expect(find.byKey(const ValueKey('rooms-loaded-search')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('rooms-search-toggle')));
     await tester.pumpAndSettle();
     final bar = find.byKey(const ValueKey('rooms-loaded-search'));
     expect(tester.widget(bar), isA<SearchBar>());
@@ -353,14 +360,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No matching loaded rooms'), findsOneWidget);
     expect(requests, 1);
-    await tester.tap(find.widgetWithText(FilledButton, 'Clear search'));
+    await tester.tap(find.byKey(const ValueKey('rooms-search-clear')));
     await tester.pumpAndSettle();
     expect(find.text('French music'), findsOneWidget);
     expect(requests, 1);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('room mode keeps selection through a system text-size change', (
+  testWidgets('silent best-match ranks preferred first at large text', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -373,8 +380,8 @@ void main() {
         (_) async => http.Response(
           jsonEncode(
             _page([
-              _room('preferred', title: 'French room', language: 'fr'),
-              _room('other', title: 'English room'),
+              _room('other', title: 'English for beginners'),
+              _room('preferred', title: 'French for beginners', language: 'fr'),
             ]),
           ),
           200,
@@ -384,79 +391,18 @@ void main() {
     addTearDown(api.client.close);
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
     await tester.pumpAndSettle();
-    final mode = find.byType(SegmentedButton<bool>);
+    // No All/For-you control: preferred language simply ranks first and
+    // nothing is hidden.
+    expect(find.byType(SegmentedButton<bool>), findsNothing);
+    expect(find.text('For you'), findsNothing);
     expect(
-      tester.widget<SegmentedButton<bool>>(mode).direction,
-      Axis.horizontal,
+      tester.getTopLeft(find.text('French for beginners')).dy,
+      lessThan(tester.getTopLeft(find.text('English for beginners')).dy),
     );
-    await tester.tap(find.descendant(of: mode, matching: find.text('For you')));
-    await tester.pumpAndSettle();
-    expect(tester.widget<SegmentedButton<bool>>(mode).selected, {true});
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     await tester.pumpAndSettle();
-    expect(tester.widget<SegmentedButton<bool>>(mode).direction, Axis.vertical);
-    expect(tester.widget<SegmentedButton<bool>>(mode).selected, {true});
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('For you ranks preferred languages first without hiding rooms', (
-    tester,
-  ) async {
-    final api = _api(
-      MockClient(
-        (_) async => http.Response(
-          jsonEncode(
-            _page([
-              _room('preferred', title: 'French for beginners', language: 'fr'),
-              _room('other', title: 'English for beginners'),
-            ]),
-          ),
-          200,
-        ),
-      ),
-    );
-    addTearDown(api.client.close);
-    await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.descendant(
-        of: find.byType(SegmentedButton<bool>),
-        matching: find.text('For you'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    expect(find.text('Happening now'), findsWidgets);
     expect(find.text('French for beginners'), findsOneWidget);
-    // Less effort: For you ranks, it never hides the other rooms.
-    await tester.scrollUntilVisible(
-      find.text('English for beginners'),
-      300,
-      scrollable: find
-          .descendant(
-            of: find.byType(CustomScrollView),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    expect(find.text('English for beginners'), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(SegmentedButton<bool>),
-        matching: find.text('All rooms'),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final scrollable = find
-        .descendant(
-          of: find.byType(CustomScrollView),
-          matching: find.byType(Scrollable),
-        )
-        .first;
-    await tester.scrollUntilVisible(
-      find.text('English for beginners'),
-      180,
-      scrollable: scrollable,
-    );
-    expect(find.text('English for beginners'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -538,12 +484,11 @@ void main() {
       notify(ScrollDirection.idle);
       await tester.pumpAndSettle();
       expect(original, findsNothing);
-      // The new live room is featured once in the banner, not duplicated
-      // as a list card.
+      // The new live room is a plain list card (no featured banner).
       expect(find.text('New room'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('live-discovery-room-new')),
-        findsNothing,
+        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
     },
@@ -552,20 +497,24 @@ void main() {
   testWidgets('rooms load the next cursor page as the feed nears its end', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final requests = <http.Request>[];
     final api = _api(
       MockClient((request) async {
         requests.add(request);
         if (request.url.queryParameters.containsKey('afterId')) {
           return http.Response(
-            jsonEncode(_page([_room('room-12'), _room('room-13')])),
+            jsonEncode(_page([_room('room-20'), _room('room-21')])),
             200,
           );
         }
         return http.Response(
           jsonEncode(
             _page([
-              for (var index = 0; index < 12; index++)
+              for (var index = 0; index < 20; index++)
                 _room('room-$index', title: 'Room $index'),
             ], hasNext: true),
           ),
@@ -587,19 +536,24 @@ void main() {
         )
         .first;
     await tester.scrollUntilVisible(
-      find.text('Room 11'),
+      find.text('Room 19'),
       360,
       scrollable: scrollable,
     );
     await tester.pumpAndSettle();
 
     expect(requests, hasLength(2));
-    expect(requests.last.url.queryParameters['afterId'], 'room-11');
+    expect(requests.last.url.queryParameters['afterId'], 'room-19');
     expect(
       requests.last.url.queryParameters['afterCreatedAt'],
       '2026-12-11T12:00:00Z',
     );
-    expect(find.text('room-12'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('room-20'),
+      360,
+      scrollable: scrollable,
+    );
+    expect(find.text('room-20'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -647,6 +601,12 @@ void main() {
 
     expect(requests, hasLength(6));
     expect(find.text('Room 11'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Couldn’t complete that request. Try again.'),
+      160,
+      scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
     expect(
       find.text('Couldn’t complete that request. Try again.'),
       findsOneWidget,
@@ -695,7 +655,9 @@ void main() {
         .toList();
     final start = find.widgetWithText(FilledButton, 'Start a room');
     final another = find.byKey(const ValueKey('rooms-banner-another-idea'));
-    expect(find.text('Another idea'), findsOneWidget);
+    // One-line prompt: another-idea is an icon action with a tooltip.
+    expect(find.text('Another idea'), findsNothing);
+    expect(find.byTooltip('Another idea'), findsOneWidget);
     expect(
       tester.getCenter(start).dy,
       closeTo(tester.getCenter(another).dy, 1),
@@ -982,8 +944,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Play Word Clue'), findsOneWidget);
-    expect(find.text('Practise together · French'), findsOneWidget);
-    await tester.tap(find.text('Another idea'));
+    expect(find.text('Practise together · French'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('rooms-banner-another-idea')));
     await tester.pumpAndSettle();
     expect(find.text('Un voyage mémorable'), findsOneWidget);
   });
@@ -1123,7 +1085,7 @@ void main() {
       })!,
     );
     await tester.pumpAndSettle();
-    final card = find.byKey(const ValueKey('discovery-featured-room'));
+    final card = find.byKey(const ValueKey('live-discovery-room-room'));
     final element = tester.element(card);
     expect(find.textContaining('Quick quiz'), findsNothing);
 
@@ -1143,11 +1105,13 @@ void main() {
     publish(1, 'QUIZ_ROUND');
     await tester.pumpAndSettle();
     expect(tester.element(card), same(element));
-    expect(
-      find.descendant(of: card, matching: find.textContaining('Quick quiz')),
-      findsOneWidget,
-    );
+    // Activity detail lives in the peek sheet, not the simplified card.
+    await tester.longPress(card);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Quick quiz'), findsOneWidget);
     expect(find.text('Poll'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
 
     publish(2, null);
     await tester.pumpAndSettle();
@@ -1643,8 +1607,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests, 1);
     final stale = find.byKey(const ValueKey('live-discovery-room-stale-rest'));
-    // The live open room is the featured banner, not a duplicated card.
-    final open = find.byKey(const ValueKey('discovery-featured-room'));
+    final open = find.byKey(const ValueKey('live-discovery-room-open-room'));
     expect(open, findsOneWidget);
     await tester.scrollUntilVisible(
       stale,
@@ -1803,7 +1766,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    expect(find.textContaining('Today ·'), findsOneWidget);
+    expect(find.textContaining('Today ·'), findsNothing);
     final bannerStart = find.descendant(
       of: find.byType(DailyConversationCard),
       matching: find.text('Start a room'),
@@ -1873,7 +1836,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('مقترح لك'), findsWidgets);
+    expect(find.text('مقترح لك'), findsNothing);
     await tester.scrollUntilVisible(
       find.byTooltip('لغات أخرى'),
       300,
@@ -2009,15 +1972,19 @@ void main() {
     expect(requests.first.url.queryParameters['targetLanguage'], 'fr');
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
     await tester.pumpAndSettle();
-    expect(find.text('No French rooms right now'), findsOneWidget);
+    // Quiet state: one-line daily prompt (Start primary) + Notify text;
+    // the All chip is the way back to all rooms.
+    expect(find.byType(DailyConversationCard), findsOneWidget);
     expect(find.byKey(const ValueKey('discovery-empty-notify')), findsWidgets);
-    final allLanguages = find
-        .widgetWithText(FilledButton, 'All languages')
-        .last;
-    expect(allLanguages, findsOneWidget);
-    await tester.ensureVisible(allLanguages);
+    expect(
+      find.byKey(const ValueKey('discovery-empty-create-room')),
+      findsNothing,
+    );
+    final allChip = find.byKey(const ValueKey('discovery-language-all'));
+    expect(allChip, findsOneWidget);
+    await tester.ensureVisible(allChip);
     await tester.pumpAndSettle();
-    await tester.tap(allLanguages);
+    await tester.tap(allChip);
     await tester.pumpAndSettle();
 
     expect(
@@ -2084,7 +2051,7 @@ void main() {
     expect(restored.speakerProfiles.single.username, 'nora');
     expect(restored.host, 'Host');
   });
-  testWidgets('featured room appears once, tap joins, long-press peeks', (
+  testWidgets('top room is a plain card, tap joins, long-press peeks', (
     tester,
   ) async {
     final room = _room('featured', title: 'Featured French', language: 'fr');
@@ -2095,55 +2062,38 @@ void main() {
     final update = LiveDirectoryUpdate([ListedRoom.fromJson(room)], {});
     await tester.pumpWidget(_app(api, update));
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('live-discovery-room-featured')),
-      findsNothing,
-    );
-    final banner = find.byKey(const ValueKey('discovery-featured-room'));
-    expect(banner, findsOneWidget);
-    // Long-press is not on the banner; peek lives on room cards/menu.
+    final card = find.byKey(const ValueKey('live-discovery-room-featured'));
+    expect(card, findsOneWidget);
+    expect(find.byKey(const ValueKey('discovery-featured-room')), findsNothing);
+    // Long-press peeks without joining.
+    await tester.longPress(card);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('room-peek-join')), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
     // One tap joins directly: no pre-join sheet gate.
-    await tester.tap(
-      find.descendant(of: banner, matching: find.text('Join room')),
-    );
+    await tester.tap(find.descendant(of: card, matching: find.text('Join')));
     await tester.pumpAndSettle();
     expect(find.text('Before you join'), findsNothing);
-    // Direct join attempted navigation (no router in this harness);
-    // failure is inline feedback, not an unhandled error.
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('empty state offers Create and visible clear-filters', (
-    tester,
-  ) async {
+  testWidgets('empty state offers Start and All chip resets', (tester) async {
     final api = _api(
       MockClient((_) async => http.Response(jsonEncode(_page([])), 200)),
     );
     addTearDown(api.client.close);
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('discovery-empty-create-room')),
-      300,
-      scrollable: find
-          .descendant(
-            of: find.byType(CustomScrollView),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    expect(
-      find.byKey(const ValueKey('discovery-empty-create-room')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('discovery-clear-filters')),
-      findsOneWidget,
-    );
-    expect(find.text('Showing French rooms'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('discovery-clear-filters')));
-    await tester.pumpAndSettle();
+    // Quiet state is the one-line daily prompt with Start as the single
+    // primary; no clear-filters row.
+    expect(find.byType(DailyConversationCard), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Start a room'), findsOneWidget);
     expect(find.byKey(const ValueKey('discovery-clear-filters')), findsNothing);
+    expect(find.text('Showing French rooms'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('discovery-language-all')));
+    await tester.pumpAndSettle();
+    expect(find.byType(DailyConversationCard), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

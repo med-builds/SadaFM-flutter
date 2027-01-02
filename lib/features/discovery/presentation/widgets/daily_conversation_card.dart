@@ -4,9 +4,10 @@ import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/discovery/models/daily_conversation_prompt.dart';
 import 'package:sadafm_mobile/features/profile/models/daily_discovery.dart';
-import 'package:sadafm_mobile/l10n/language_labels.dart';
 
-/// The shared Rooms banner. Browsing an idea never starts a voice session.
+/// Quiet-state one-line prompt: topic, another-idea icon, Start a room.
+/// Shown only when no rooms are live; browsing an idea never starts a
+/// voice session.
 class DailyConversationCard extends StatelessWidget {
   const DailyConversationCard({
     required this.prompt,
@@ -26,14 +27,7 @@ class DailyConversationCard extends StatelessWidget {
     const accent = SadaAccent.dailyBlue;
     final tone = accent.colors(colors);
     final ink = colors.onSurface;
-    final practice = languageLabel(context, prompt.practiceLanguage);
-    final title = switch (kind) {
-      DailyDiscoveryCardKind.expression =>
-        '${context.l.discoveryExpressionOfDay} · $practice',
-      DailyDiscoveryCardKind.activity =>
-        '${context.l.activityPractise} · $practice',
-      _ => context.l.todayConversationForLanguage(practice),
-    };
+    final largeText = SadaLayout.stacksForLargeText(context, at: 14);
     return Card.filled(
       margin: EdgeInsets.zero,
       elevation: 0,
@@ -46,108 +40,121 @@ class DailyConversationCard extends StatelessWidget {
         decoration: BoxDecoration(gradient: accent.wash(context)),
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(
-            Space.lg,
             Space.md,
-            Space.lg,
-            Space.md,
+            Space.sm,
+            Space.sm,
+            Space.sm,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              // One line where it fits; at narrow widths / large text the
+              // Start action stacks below instead of overflowing.
+              final stackActions = bounds.maxWidth < 380 || largeText;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ExcludeSemantics(
-                    child: Container(
-                      width: Space.xxl,
-                      height: Space.xxl,
-                      decoration: ShapeDecoration(
-                        color: tone.container,
-                        shape: SadaShapes.small,
-                      ),
-                      child: Icon(
-                        switch (kind) {
-                          DailyDiscoveryCardKind.activity =>
-                            Icons.extension_outlined,
-                          DailyDiscoveryCardKind.expression => Icons.translate,
-                          _ => Icons.chat_bubble_outline,
-                        },
-                        size: Space.page,
-                        color: tone.onContainer,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: Space.xs),
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: context.text.bodyMedium?.copyWith(
-                        color: ink,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Space.xs),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 264),
-                  child: AnimatedSwitcher(
-                    duration: SadaMotion.duration(context, SadaMotion.standard),
-                    switchInCurve: SadaMotion.effectsCurve,
-                    layoutBuilder: (current, _) =>
-                        current ?? const SizedBox.shrink(),
-                    child: Semantics(
-                      key: ValueKey(prompt.topic),
-                      header: true,
-                      liveRegion: true,
-                      child: Text(
-                        prompt.topic,
-                        textDirection:
-                            Bidi.detectRtlDirectionality(prompt.topic)
-                            ? TextDirection.rtl
-                            : TextDirection.ltr,
-                        style: context.text.titleMedium?.copyWith(
-                          color: ink,
-                          fontWeight: FontWeight.w600,
+                  Row(
+                    children: [
+                      ExcludeSemantics(
+                        child: Icon(
+                          switch (kind) {
+                            DailyDiscoveryCardKind.activity =>
+                              Icons.extension_outlined,
+                            DailyDiscoveryCardKind.expression =>
+                              Icons.translate,
+                            _ => Icons.chat_bubble_outline,
+                          },
+                          size: Space.page,
+                          color: tone.onContainer,
                         ),
                       ),
+                      const SizedBox(width: Space.sm),
+                      Expanded(
+                        // Only the changing headline moves; the controls never
+                        // fade. Height glides so a longer idea does not push
+                        // them in one jump.
+                        child: AnimatedSize(
+                          duration: SadaMotion.duration(
+                            context,
+                            SadaMotion.emphasized,
+                          ),
+                          curve: SadaMotion.emphasizedDecelerate,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: AnimatedSwitcher(
+                            duration: SadaMotion.duration(
+                              context,
+                              SadaMotion.emphasized,
+                            ),
+                            switchInCurve: SadaMotion.emphasizedDecelerate,
+                            switchOutCurve: SadaMotion.emphasizedAccelerate,
+                            layoutBuilder: (current, previous) => Stack(
+                              alignment: AlignmentDirectional.centerStart,
+                              children: [...previous, ?current],
+                            ),
+                            transitionBuilder: (child, animation) =>
+                                FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: Tween<Offset>(
+                                      begin: const Offset(0, 0.18),
+                                      end: Offset.zero,
+                                    ).animate(animation),
+                                    child: child,
+                                  ),
+                                ),
+                            child: Semantics(
+                              key: ValueKey(prompt.topic),
+                              header: true,
+                              liveRegion: true,
+                              label: prompt.topic,
+                              child: ExcludeSemantics(
+                                child: Text(
+                                  prompt.topic,
+                                  maxLines: largeText ? 3 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textDirection:
+                                      Bidi.detectRtlDirectionality(prompt.topic)
+                                      ? TextDirection.rtl
+                                      : TextDirection.ltr,
+                                  style: context.text.titleSmall?.copyWith(
+                                    color: ink,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: Space.xs),
+                      IconButton(
+                        key: const ValueKey('rooms-banner-another-idea'),
+                        tooltip: context.l.anotherConversationIdea,
+                        onPressed: onRotatePrompt,
+                        constraints: const BoxConstraints(
+                          minWidth: Space.xxxxl,
+                          minHeight: Space.xxxxl,
+                        ),
+                        icon: const Icon(Icons.refresh),
+                      ),
+                      if (!stackActions)
+                        FilledButton(
+                          onPressed: onStartRoom,
+                          child: Text(context.l.startARoom),
+                        ),
+                    ],
+                  ),
+                  if (stackActions)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: FilledButton(
+                        onPressed: onStartRoom,
+                        child: Text(context.l.startARoom),
+                      ),
                     ),
-                  ),
-                ),
-              ),
-              if (prompt.discoveryCard?.description
-                  case final description?) ...[
-                const SizedBox(height: Space.xs),
-                Text(
-                  description,
-                  textDirection: Bidi.detectRtlDirectionality(description)
-                      ? TextDirection.rtl
-                      : TextDirection.ltr,
-                  style: context.text.bodyMedium?.copyWith(color: ink),
-                ),
-              ],
-              const SizedBox(height: Space.sm),
-              Wrap(
-                spacing: Space.sm,
-                runSpacing: Space.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton(
-                    onPressed: onStartRoom,
-                    child: Text(context.l.startARoom),
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('rooms-banner-another-idea'),
-                    onPressed: onRotatePrompt,
-                    icon: const Icon(Icons.refresh),
-                    label: Text(context.l.anotherConversationIdea),
-                  ),
                 ],
-              ),
-            ],
+              );
+            },
           ),
         ),
       ),

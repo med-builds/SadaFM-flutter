@@ -35,12 +35,14 @@ class DiscoveryLanguageFilters extends StatelessWidget {
               spacing: Space.xs,
               children: [
                 _LanguageChoice(
+                  key: const ValueKey('discovery-language-all'),
                   label: context.l.all,
                   selected: selectedLanguage == null,
                   onSelected: () => onSelected(null),
                 ),
                 for (final code in visibleLanguages)
                   _LanguageChoice(
+                    key: ValueKey('discovery-language-$code'),
                     label: languageLabel(context, code),
                     flagCountryCode: languageFlagCountryCodeFor(code),
                     selected: selectedLanguage == code,
@@ -90,6 +92,7 @@ class _LanguageChoice extends StatelessWidget {
     required this.selected,
     required this.onSelected,
     this.flagCountryCode,
+    super.key,
   });
 
   final String label;
@@ -120,13 +123,33 @@ class _LanguageChoice extends StatelessWidget {
                 borderRadius: 2,
               ),
             ),
+      // Selection/checkmark motion on the shared tokens (the content
+      // fade-through itself is driven by the discovery list); Reduce
+      // Motion keeps the checked state with no movement.
       chipAnimationStyle: reduceMotion
           ? ChipAnimationStyle(
               enableAnimation: AnimationStyle.noAnimation,
               selectAnimation: AnimationStyle.noAnimation,
               avatarDrawerAnimation: AnimationStyle.noAnimation,
             )
-          : null,
+          : ChipAnimationStyle(
+              enableAnimation: AnimationStyle(
+                duration: SadaMotion.fast,
+                curve: SadaMotion.standardDecelerate,
+              ),
+              selectAnimation: AnimationStyle(
+                duration: SadaMotion.standard,
+                reverseDuration: SadaMotion.standard,
+                curve: SadaMotion.emphasizedDecelerate,
+                reverseCurve: SadaMotion.emphasizedAccelerate,
+              ),
+              avatarDrawerAnimation: AnimationStyle(
+                duration: SadaMotion.standard,
+                reverseDuration: SadaMotion.standard,
+                curve: SadaMotion.emphasizedDecelerate,
+                reverseCurve: SadaMotion.emphasizedAccelerate,
+              ),
+            ),
     );
   }
 }

@@ -178,6 +178,66 @@ abstract final class SadaMotion {
 
   static const spatialCurve = Curves.easeOutCubic;
   static const effectsCurve = Curves.easeInOutCubic;
+
+  // Material 3 emphasized easing: spatial (position/size) decelerates
+  // strongly; exits accelerate away. HIG motion is interruptible and
+  // spring-like, so entrances use emphasizedDecelerate and only small
+  // attention elements (pills, badges) get the mild spring overshoot.
+  static const emphasizedDecelerate = Cubic(0.05, 0.7, 0.1, 1);
+  static const emphasizedAccelerate = Cubic(0.3, 0, 0.8, 0.15);
+  static const standardDecelerate = Cubic(0, 0, 0, 1);
+  static const standardAccelerate = Cubic(0.3, 0, 1, 1);
+  static const spring = Cubic(0.34, 1.3, 0.64, 1);
+
+  /// Fade-through (peer content swap): outgoing fades/scales down while
+  /// incoming fades/scales up. Reduce Motion collapses to a plain cut.
+  static Widget fadeThrough(
+    BuildContext context, {
+    required Widget child,
+    Duration duration = emphasized,
+  }) {
+    if (shouldReduceMotion(context)) return child;
+    return AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: emphasizedDecelerate,
+      switchOutCurve: emphasizedAccelerate,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.96, end: 1).animate(animation),
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  /// Shared-axis (related content moving along one axis, e.g. urgent
+  /// strips, scope changes). [direction] 1 = forward/down, -1 = back/up.
+  static Widget sharedAxis(
+    BuildContext context, {
+    required Widget child,
+    int direction = 1,
+    Duration duration = standard,
+  }) {
+    if (shouldReduceMotion(context)) return child;
+    return AnimatedSwitcher(
+      duration: duration,
+      switchInCurve: emphasizedDecelerate,
+      switchOutCurve: emphasizedAccelerate,
+      transitionBuilder: (child, animation) {
+        final offset = Tween<Offset>(
+          begin: Offset(0, 0.08 * direction),
+          end: Offset.zero,
+        ).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(position: offset, child: child),
+        );
+      },
+      child: child,
+    );
+  }
 }
 
 /// Content roles that are more specific than Material's general-purpose titles.

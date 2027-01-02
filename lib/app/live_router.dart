@@ -133,15 +133,19 @@ final liveRouterProvider = Provider((ref) {
           ),
           GoRoute(
             path: '/room/:id',
-            builder: (c, s) => LiveRoomScreen(
-              s.pathParameters['id']!,
-              resumeOnly:
-                  s.uri.queryParameters['resume'] == '1' ||
-                  s.extra is _RoomEntry,
-              openActivity:
-                  s.extra == _RoomEntry.resumeActivity ||
-                  s.extra == _RoomEntry.resumePoll,
-              openPoll: s.extra == _RoomEntry.resumePoll,
+            pageBuilder: (c, s) => sadaRoomPage(
+              context: c,
+              restorationId: 'room-${s.pathParameters['id']}',
+              child: LiveRoomScreen(
+                s.pathParameters['id']!,
+                resumeOnly:
+                    s.uri.queryParameters['resume'] == '1' ||
+                    s.extra is _RoomEntry,
+                openActivity:
+                    s.extra == _RoomEntry.resumeActivity ||
+                    s.extra == _RoomEntry.resumePoll,
+                openPoll: s.extra == _RoomEntry.resumePoll,
+              ),
             ),
           ),
           GoRoute(
@@ -206,6 +210,70 @@ final liveRouterProvider = Provider((ref) {
 });
 
 enum _RoomEntry { resumeOnly, resumeActivity, resumePoll }
+
+/// Card/banner -> room entry. A Hero/container transform is unsafe here:
+/// the room session outlives the route and the same room can be entered
+/// from a card, the banner, a push link or Live Activity, so there is no
+/// single source element to fly. Instead Android/web get an emphasized
+/// fade-through with a slight scale-up (the room grows out of the list),
+/// reversing on pop/minimize so back and predictive-back stay consistent
+/// (TransitionRoute drives the same animation backwards). Apple
+/// platforms keep the native Cupertino transition and interactive
+/// swipe-back. Reduce Motion collapses to a short dissolve.
+Page<void> sadaRoomPage({
+  required BuildContext context,
+  required Widget child,
+  String? restorationId,
+}) {
+  final platform = Theme.of(context).platform;
+  if (platform == TargetPlatform.iOS || platform == TargetPlatform.macOS) {
+    return MaterialPage<void>(restorationId: restorationId, child: child);
+  }
+  final reduceMotion = SadaMotion.shouldReduceMotion(context);
+  return CustomTransitionPage<void>(
+    restorationId: restorationId,
+    transitionDuration: reduceMotion
+        ? const Duration(milliseconds: 150)
+        : const Duration(milliseconds: 350),
+    reverseTransitionDuration: reduceMotion
+        ? const Duration(milliseconds: 150)
+        : SadaMotion.standard + const Duration(milliseconds: 50),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: SadaMotion.emphasizedDecelerate,
+        reverseCurve: SadaMotion.emphasizedAccelerate,
+      );
+      if (SadaMotion.shouldReduceMotion(context)) {
+        return FadeTransition(opacity: curved, child: child);
+      }
+      return FadeTransition(
+        opacity: CurvedAnimation(
+          parent: animation,
+          // Fade-through: content arrives after the first beat instead
+          // of crossfading two full screens at once.
+          curve: const Interval(0.15, 1, curve: SadaMotion.standardDecelerate),
+          reverseCurve: const Interval(
+            0,
+            0.85,
+            curve: SadaMotion.standardAccelerate,
+          ),
+        ),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.96, end: 1).animate(curved),
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.02),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        ),
+      );
+    },
+    child: child,
+  );
+}
 
 /// An expired or externally constructed URL can never join, unmute or end a
 /// room. The session token resolves only against the currently owned audio.

@@ -80,7 +80,6 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   String? _lastRoomId;
   final Set<String> _knownRoomIds = {};
   final Set<String> _newRoomIds = {};
-  String? _featuredRoomId;
   String? _afterCreatedAt, _afterId;
   Object? _loadError;
   Object? _loadMoreError;
@@ -335,30 +334,6 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     if (_query.isEmpty) _loadNextPageIfNeeded();
   }
 
-  void _setDiscoveryMode(bool forYou) {
-    if (_forYouOnly.value == forYou && _scopeChosen) return;
-    _scopeChosen = true;
-    setState(() {
-      _forYouOnly.value = forYou;
-      _scrollingRooms = null;
-      _restoreScrollAfterLoad = false;
-    });
-    // Never silently drop the language filter: both stay visible and the
-    // clear-filters row is the explicit way out.
-    if (_scrollController.hasClients) _scrollController.jumpTo(0);
-    _saveLocalPreferences();
-    _loadNextPageIfNeeded();
-  }
-
-  void _setSort(String sort) {
-    if (_sort == sort) return;
-    setState(() {
-      _sort = sort;
-      _scrollingRooms = null;
-    });
-    _saveLocalPreferences();
-  }
-
   void _onBrowsingScroll(UserScrollNotification notice) {
     if (notice.depth != 0) return;
     _userScrolling = notice.direction != ScrollDirection.idle;
@@ -382,7 +357,11 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     if (!_scrollController.hasClients) return;
     final position = _scrollController.position;
     if (!_restoreScrollAfterLoad) _scrollOffset.value = position.pixels;
-    if (_scrollingRooms == null && position.extentAfter < 520) {
+    // The builder's initial extent estimate can read as "near the end"
+    // before any scrolling; only prefetch once the user has scrolled.
+    if (_scrollingRooms == null &&
+        position.extentAfter < 520 &&
+        position.pixels > 0) {
       unawaited(_loadNextPage());
     }
   }
@@ -414,7 +393,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           _restoreScrollAfterLoad ||
           _scrollingRooms != null ||
           _loadMoreError != null ||
-          _scrollController.position.extentAfter >= 520) {
+          _scrollController.position.extentAfter >= 520 ||
+          _scrollController.position.pixels <= 0) {
         return;
       }
       unawaited(_loadNextPage());
@@ -720,7 +700,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       context,
       selectedLanguage: _selectedLanguage.value,
       preferredLanguages: [...?profile?.learning, ...?profile?.nativeLanguages],
-      onSelected: _selectLanguage,
+      onSelected: (language) =>
+          language == null ? _clearFilters() : _selectLanguage(language),
     );
   }
 
@@ -845,8 +826,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           return order(left).compareTo(order(right));
         });
         final learningLanguages = profile?.learning.toSet() ?? const <String>{};
-        // Best-match (default) / most-active ordering; pinned stay first,
-        // ties keep feed order. Scoring: roomBestMatchScore.
+        // Silent best-match ordering (For you ranks, never hides); pinned
+        // stay first, ties keep feed order. Scoring: roomBestMatchScore.
         int compareRooms(ListedRoom a, ListedRoom b) {
           final aPinned = _pinnedRoomOrder.contains(a.id);
           final bPinned = _pinnedRoomOrder.contains(b.id);
@@ -856,26 +837,24 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
                 .indexOf(a.id)
                 .compareTo(_pinnedRoomOrder.indexOf(b.id));
           }
-          final byScore = _sort == 'active'
-              ? b.count.compareTo(a.count)
-              : roomBestMatchScore(
-                  b,
+          final byScore =
+              roomBestMatchScore(
+                b,
+                learningLanguages: learningLanguages,
+                followedHosts: followedHosts,
+              ).compareTo(
+                roomBestMatchScore(
+                  a,
                   learningLanguages: learningLanguages,
                   followedHosts: followedHosts,
-                ).compareTo(
-                  roomBestMatchScore(
-                    a,
-                    learningLanguages: learningLanguages,
-                    followedHosts: followedHosts,
-                  ),
-                );
+                ),
+              );
           return byScore != 0
               ? byScore
               : (feedOrder[a.id] ?? 0).compareTo(feedOrder[b.id] ?? 0);
         }
 
         allRooms.sort(compareRooms);
-        final forYou = _forYouOnly.value && learningLanguages.isNotEmpty;
         final query = _query;
         final unhidden = allRooms
             .where((room) => !_hiddenRoomIds.contains(room.id))
@@ -930,28 +909,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
         );
         final canStartRoom =
             voice.roomId == null && !voice.busy && _joiningRoomId == null;
-        // Keep one verified recommendation stable while it stays eligible.
-        // A cached REST row is never enough to advertise a featured live room.
         final liveIds =
             freshUpdate?.rooms.map((room) => room.id).toSet() ?? const {};
-        final eligible = [
-          for (final room in recommendedRooms)
-            if (liveIds.contains(room.id)) room,
-        ];
-        final featured = voice.roomId != null || query.isNotEmpty
-            ? null
-            : eligible
-                      .where((room) => room.id == _featuredRoomId)
-                      .firstOrNull ??
-                  (_scrollingRooms == null
-                      ? eligible
-                                .where(
-                                  (room) => followedHosts.contains(room.hostId),
-                                )
-                                .firstOrNull ??
-                            eligible.firstOrNull
-                      : null);
-        _featuredRoomId = featured?.id;
         // Continue strip: current room, else last joined room still live,
         // else a followed host's room. One tap back, no searching.
         final continueRoom =
@@ -966,8 +925,6 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           scrollController: _scrollController,
           quickLanguages: _quickLanguages(profile, unhidden, language),
           onBrowsingScroll: _onBrowsingScroll,
-          forYouOnly: forYou,
-          onDiscoveryModeChanged: _setDiscoveryMode,
           searchController: _search.value,
           onSearchChanged: _searchChanged,
           hasQuery: query.isNotEmpty,
@@ -982,10 +939,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           followedHosts: followedHosts,
           selectedLanguage: language,
           prompt: prompt,
-          featuredRoom: featured?.id == continueRoom?.id ? null : featured,
           continueRoom: continueRoom,
-          sort: _sort,
-          onSortChanged: _setSort,
           searchHistory: _searchHistory,
           onSearchSubmitted: _rememberSearch,
           newRoomCount: _newRoomIds.length,
@@ -997,8 +951,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
             if (_scrollController.hasClients) {
               _scrollController.animateTo(
                 0,
-                duration: SadaMotion.duration(context, SadaMotion.standard),
-                curve: SadaMotion.spatialCurve,
+                duration: SadaMotion.duration(context, SadaMotion.emphasized),
+                curve: SadaMotion.emphasizedDecelerate,
               );
             }
           },
@@ -1027,11 +981,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
                     );
                   }
                 },
-          // Featured room is shown once, in the banner, not again in the list.
-          recommendedRooms: [
-            for (final room in recommendedRooms)
-              if (room.id != featured?.id) room,
-          ],
+          recommendedRooms: recommendedRooms,
           otherRooms: otherRooms,
           hasRooms: visibleRooms.isNotEmpty,
           nowMillis: now.millisecondsSinceEpoch,
@@ -1052,7 +1002,9 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           availabilityUnknown: availabilityUnknown,
           pinnedRoomIds: _pinnedRoomOrder.toSet(),
           imageOrigin: imageOrigin,
-          onSelectLanguage: _selectLanguage,
+          // The All chip is the reset: language, search and hidden rooms.
+          onSelectLanguage: (language) =>
+              language == null ? _clearFilters() : _selectLanguage(language),
           onClearFilters: _clearFilters,
           onOpenLanguagePicker: _openLanguagePicker,
           onRetryRooms: _retryRooms,

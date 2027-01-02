@@ -71,6 +71,12 @@ class RoomDiscoveryCard extends StatelessWidget {
     };
     final topic = room.topic.trim();
     final activity = _activityPresentation(context, room.engagement?.activity);
+    // Platform sheet motion: iOS CupertinoSheetRoute (native spring +
+    // gesture dismiss), Android modal sheet via SadaMotion.controlSheet
+    // (300ms in / 200ms out, drag-handle dismiss retained), wide windows
+    // get a dialog. The shared sheet helper takes no animation-style
+    // override, so the emphasized curve is applied centrally there /
+    // in controlSheet rather than by bypassing the platform sheet here.
     final result = await showRoomContentSheet<String>(
       context: context,
       showDragHandle: true,
@@ -327,8 +333,9 @@ class RoomDiscoveryCard extends StatelessWidget {
         softWrap: true,
       ),
     );
-    final action = joining
+    final actionContent = joining
         ? Row(
+            key: const ValueKey('room-action-joining'),
             mainAxisSize: MainAxisSize.min,
             children: [
               const SizedBox.square(
@@ -347,6 +354,7 @@ class RoomDiscoveryCard extends StatelessWidget {
           )
         : currentRoom
         ? FilledButton.tonalIcon(
+            key: const ValueKey('room-action-return'),
             style: context.tonalActionStyle,
             onPressed: canTapCard ? onAction : null,
             iconAlignment: IconAlignment.end,
@@ -355,16 +363,42 @@ class RoomDiscoveryCard extends StatelessWidget {
           )
         : availabilityUnknown
         ? FilledButton.tonalIcon(
+            key: const ValueKey('room-action-retry'),
             style: context.tonalActionStyle,
             onPressed: canTapCard ? onAction : null,
             icon: const Icon(Icons.refresh, size: 20),
             label: actionText,
           )
         : FilledButton.icon(
+            key: const ValueKey('room-action-join'),
             onPressed: canTapCard ? onAction : null,
             icon: const Icon(Icons.headphones, size: 20),
             label: actionText,
           );
+    // Join <-> spinner (and Return/Retry) crossfades in place; the size
+    // glide keeps the host line from jumping when the cancel action joins.
+    final action = AnimatedSize(
+      duration: SadaMotion.duration(context, SadaMotion.standard),
+      curve: SadaMotion.emphasizedDecelerate,
+      alignment: AlignmentDirectional.centerEnd,
+      child: AnimatedSwitcher(
+        duration: SadaMotion.duration(context, SadaMotion.standard),
+        switchInCurve: SadaMotion.emphasizedDecelerate,
+        switchOutCurve: SadaMotion.emphasizedAccelerate,
+        layoutBuilder: (current, previous) => Stack(
+          alignment: AlignmentDirectional.centerEnd,
+          children: [...previous, ?current],
+        ),
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1).animate(animation),
+            child: child,
+          ),
+        ),
+        child: actionContent,
+      ),
+    );
 
     final cardColor = currentRoom
         ? colors.surfaceContainerLowest
@@ -399,207 +433,250 @@ class RoomDiscoveryCard extends StatelessWidget {
     ].join(', ');
 
     final card = currentRoom ? Card.outlined : Card.filled;
-    return card(
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      clipBehavior: Clip.antiAlias,
-      color: cardColor,
-      shape: cardShape,
-      child: InkWell(
-        // Whole card joins with a visible press/focus state; inner
-        // buttons (host, menu, participants, the explicit Join button)
-        // keep winning their own gestures.
-        customBorder: cardShape,
-        splashColor: colors.primary.withValues(alpha: 0.08),
-        highlightColor: colors.primary.withValues(alpha: 0.04),
-        focusColor: colors.primary.withValues(alpha: 0.08),
-        hoverColor: colors.primary.withValues(alpha: 0.04),
-        onTap: canTapCard ? onAction : null,
-        onLongPress: () => _showPeek(context),
-        child: Padding(
-          padding: const EdgeInsets.all(Space.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      container: true,
-                      header: true,
-                      label: summaryLabel,
-                      value: summaryValue,
-                      excludeSemantics: true,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            room.title,
-                            style: context.text.titleMedium?.copyWith(
-                              color: titleColor,
-                              fontWeight: FontWeight.w600,
+    return _PressScale(
+      builder: (context, onHighlightChanged) => card(
+        margin: EdgeInsets.zero,
+        elevation: 0,
+        clipBehavior: Clip.antiAlias,
+        color: cardColor,
+        shape: cardShape,
+        child: InkWell(
+          // Whole card joins with a visible press/focus state; inner
+          // buttons (host, menu, participants, the explicit Join button)
+          // keep winning their own gestures.
+          customBorder: cardShape,
+          splashColor: colors.primary.withValues(alpha: 0.08),
+          highlightColor: colors.primary.withValues(alpha: 0.04),
+          focusColor: colors.primary.withValues(alpha: 0.08),
+          hoverColor: colors.primary.withValues(alpha: 0.04),
+          onTap: canTapCard ? onAction : null,
+          onHighlightChanged: onHighlightChanged,
+          onLongPress: () => _showPeek(context),
+          child: Padding(
+            padding: const EdgeInsets.all(Space.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        container: true,
+                        header: true,
+                        label: summaryLabel,
+                        value: summaryValue,
+                        excludeSemantics: true,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              room.title,
+                              style: context.text.titleMedium?.copyWith(
+                                color: titleColor,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: Space.xs),
-                          // One decision line: language · host · seats/people.
-                          // Topic/activity/reason live in the peek sheet.
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  [
-                                    languageLabel(context, room.language),
-                                    if (room.host != null)
-                                      context.l.roomHostedBy(host),
-                                    if (!ended && !availabilityUnknown)
-                                      room.seatsOpen == null
-                                          ? attendance
-                                          : context.l.seatsOpen(
-                                              room.seatsOpen!,
-                                            ),
-                                  ].join(' · '),
-                                  style: context.text.bodyMedium?.copyWith(
-                                    color: foreground,
+                            const SizedBox(height: Space.xs),
+                            // One decision line: language · host · seats/people.
+                            // Topic/activity/reason live in the peek sheet.
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    [
+                                      languageLabel(context, room.language),
+                                      if (room.host != null)
+                                        context.l.roomHostedBy(host),
+                                      if (!ended && !availabilityUnknown)
+                                        room.seatsOpen == null
+                                            ? attendance
+                                            : context.l.seatsOpen(
+                                                room.seatsOpen!,
+                                              ),
+                                    ].join(' · '),
+                                    style: context.text.bodyMedium?.copyWith(
+                                      color: foreground,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              if (pinned)
-                                Icon(
-                                  Icons.push_pin_outlined,
-                                  color: colors.primary,
-                                  size: 24,
-                                ),
-                            ],
-                          ),
-                        ],
+                                if (pinned)
+                                  Icon(
+                                    Icons.push_pin_outlined,
+                                    color: colors.primary,
+                                    size: 24,
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  if (true)
-                    SadaContextMenu(
-                      tooltip: context.l.roomOptions,
-                      items: [
-                        SadaMenuAction(
-                          icon: Icons.info_outline,
-                          label: context.l.roomDetails,
-                          onPressed: () => _showPeek(context),
-                        ),
-                        if (onTogglePin != null)
+                    if (true)
+                      SadaContextMenu(
+                        tooltip: context.l.roomOptions,
+                        items: [
                           SadaMenuAction(
-                            icon: Icons.push_pin_outlined,
-                            label: pinned
-                                ? context.l.unpinRoom
-                                : context.l.pinRoom,
-                            onPressed: onTogglePin,
+                            icon: Icons.info_outline,
+                            label: context.l.roomDetails,
+                            onPressed: () => _showPeek(context),
                           ),
-                        if (onHide != null)
-                          SadaMenuAction(
-                            icon: Icons.visibility_off_outlined,
-                            label: context.l.notInterested,
-                            onPressed: onHide,
-                          ),
-                      ],
-                    ),
-                ],
-              ),
-              if (status != null) const SizedBox(height: Space.xs),
-              Align(
-                key: const ValueKey('room-availability-cue'),
-                alignment: AlignmentDirectional.centerStart,
-                child: SadaStateArrival(
-                  identity: room.id,
-                  ready:
-                      currentRoom && membershipConfirmed && !joining && !ended,
-                  accent: SadaEnergy.electricAqua,
-                  child: status == null
-                      ? const SizedBox.shrink()
-                      : SadaStatusCue(
-                          icon: ended
-                              ? Icons.event_busy_outlined
-                              : currentRoom
-                              ? Icons.headphones_outlined
-                              : Icons.info_outline,
-                          label: status,
-                          color: currentRoom ? colors.primary : foreground,
-                        ),
+                          if (onTogglePin != null)
+                            SadaMenuAction(
+                              icon: Icons.push_pin_outlined,
+                              label: pinned
+                                  ? context.l.unpinRoom
+                                  : context.l.pinRoom,
+                              onPressed: onTogglePin,
+                            ),
+                          if (onHide != null)
+                            SadaMenuAction(
+                              icon: Icons.visibility_off_outlined,
+                              label: context.l.notInterested,
+                              onPressed: onHide,
+                            ),
+                        ],
+                      ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: Space.sm),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  if (ended) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        hostLine,
-                        if (onBrowseRooms != null || onCreateRoom != null) ...[
-                          const SizedBox(height: Space.sm),
-                          Wrap(
-                            spacing: Space.sm,
-                            runSpacing: Space.xs,
-                            children: [
-                              if (onBrowseRooms != null)
-                                FilledButton.tonal(
-                                  style: context.tonalActionStyle,
-                                  onPressed: onBrowseRooms,
-                                  child: Text(context.l.discoveryAllRooms),
-                                ),
-                              if (onCreateRoom != null)
-                                FilledButton(
-                                  onPressed: onCreateRoom,
-                                  child: Text(context.l.createRoom),
-                                ),
-                            ],
+                if (status != null) const SizedBox(height: Space.xs),
+                Align(
+                  key: const ValueKey('room-availability-cue'),
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SadaStateArrival(
+                    identity: room.id,
+                    ready:
+                        currentRoom &&
+                        membershipConfirmed &&
+                        !joining &&
+                        !ended,
+                    accent: SadaEnergy.electricAqua,
+                    child: status == null
+                        ? const SizedBox.shrink()
+                        : SadaStatusCue(
+                            icon: ended
+                                ? Icons.event_busy_outlined
+                                : currentRoom
+                                ? Icons.headphones_outlined
+                                : Icons.info_outline,
+                            label: status,
+                            color: currentRoom ? colors.primary : foreground,
+                          ),
+                  ),
+                ),
+                const SizedBox(height: Space.sm),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (ended) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          hostLine,
+                          if (onBrowseRooms != null ||
+                              onCreateRoom != null) ...[
+                            const SizedBox(height: Space.sm),
+                            Wrap(
+                              spacing: Space.sm,
+                              runSpacing: Space.xs,
+                              children: [
+                                if (onBrowseRooms != null)
+                                  FilledButton.tonal(
+                                    style: context.tonalActionStyle,
+                                    onPressed: onBrowseRooms,
+                                    child: Text(context.l.discoveryAllRooms),
+                                  ),
+                                if (onCreateRoom != null)
+                                  FilledButton(
+                                    onPressed: onCreateRoom,
+                                    child: Text(context.l.createRoom),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      );
+                    }
+                    if (joining) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          hostLine,
+                          const SizedBox(height: Space.xs),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: action,
                           ),
                         ],
-                      ],
-                    );
-                  }
-                  if (joining) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      );
+                    }
+                    if (largeText || constraints.maxWidth < 272) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          hostLine,
+                          const SizedBox(height: Space.xs),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: action,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
                       children: [
-                        hostLine,
-                        const SizedBox(height: Space.xs),
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
+                        Expanded(child: hostLine),
+                        const SizedBox(width: Space.sm),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * 0.45,
+                          ),
                           child: action,
                         ),
                       ],
                     );
-                  }
-                  if (largeText || constraints.maxWidth < 272) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        hostLine,
-                        const SizedBox(height: Space.xs),
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: action,
-                        ),
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: hostLine),
-                      const SizedBox(width: Space.sm),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: constraints.maxWidth * 0.45,
-                        ),
-                        child: action,
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ],
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Card press feedback: a slight scale down while the card's own InkWell
+/// is highlighted (inner buttons keep their own gestures and do not scale
+/// the card), springing back on release. Interruptible implicit motion;
+/// Reduce Motion keeps the resting geometry and the ink state alone.
+class _PressScale extends StatefulWidget {
+  const _PressScale({required this.builder});
+
+  final Widget Function(
+    BuildContext context,
+    ValueChanged<bool> onHighlightChanged,
+  )
+  builder;
+
+  @override
+  State<_PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<_PressScale> {
+  var _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = SadaMotion.shouldReduceMotion(context);
+    return AnimatedScale(
+      scale: _pressed && !reduceMotion ? 0.98 : 1,
+      duration: SadaMotion.duration(context, SadaMotion.standard),
+      curve: _pressed ? SadaMotion.emphasizedDecelerate : SadaMotion.spring,
+      child: widget.builder(context, (highlighted) {
+        if (mounted && _pressed != highlighted) {
+          setState(() => _pressed = highlighted);
+        }
+      }),
     );
   }
 }
