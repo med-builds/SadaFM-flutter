@@ -178,10 +178,11 @@ class JoinedRoom {
       (role == 'HOST' || !moderators.contains(target));
 
   final bool canManage;
-  List<RoomSpeaker> get queue => (snapshot['handRaiseProfiles'] as List)
-      .cast<Map<String, dynamic>>()
-      .map(RoomSpeaker.fromJson)
-      .toList();
+  List<RoomSpeaker> get queue =>
+      ((snapshot['handRaiseProfiles'] as List?) ?? const [])
+          .cast<Map<String, dynamic>>()
+          .map(RoomSpeaker.fromJson)
+          .toList();
   final Map<String, dynamic> snapshot;
   JoinedRoom withRoomMetadata(Map<String, dynamic> data) => JoinedRoom._(
     room: ListedRoom.fromJson(data),

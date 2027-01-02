@@ -93,6 +93,7 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
   late final TextEditingController _title;
   late String _selectedTopic;
   bool _submitting = false;
+  bool _suggestionPrefilled = false;
   bool _settingsExpanded = false;
   bool _suggestionsExpanded = false;
   int _topicRotation = 0;
@@ -144,8 +145,8 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     }
   }
 
-  void _saveDraft() {
-    if (_submitting) return;
+  void _saveDraft({bool force = false}) {
+    if (_submitting && !force) return;
     unawaited(
       ref
           .read(localStoreProvider)
@@ -215,6 +216,18 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     final practiceLanguage = _practiceLanguageFor(profile);
     final speakerLanguage = _speakerLanguageFor(profile);
     final suggestion = _suggestionFor(profile, practiceLanguage);
+    if (!_suggestionPrefilled &&
+        _title.text.trim().isEmpty &&
+        suggestion != null) {
+      _suggestionPrefilled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _title.text.trim().isNotEmpty) return;
+        _title.value = TextEditingValue(
+          text: suggestion.topic,
+          selection: TextSelection.collapsed(offset: suggestion.topic.length),
+        );
+      });
+    }
     final roomId = voice.roomId;
     final isBusy = _submitting || voice.busy;
 
@@ -881,7 +894,8 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
         maxStageSeats: _maxStageSeats,
       );
       if (id != null) {
-        unawaited(ref.read(localStoreProvider).delete(_draftKey));
+        // Keep last settings so the next create is two taps: open, Start.
+        _saveDraft(force: true);
       }
       if (mounted && id != null) Navigator.pop(context, id);
       if (mounted && id == null && voice.roomId == null) {

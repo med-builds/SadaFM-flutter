@@ -850,6 +850,9 @@ void main() {
     await tester.pumpWidget(_app(voice));
     await tester.tap(find.text('Open room form'));
     await tester.pumpAndSettle();
+    // Daily-prompt title is prefilled for two-tap create; clearing it
+    // still validates instead of silently refilling.
+    await tester.enterText(find.byKey(const ValueKey('create-room-title')), '');
     await tester.ensureVisible(find.text('Open room'));
     await tester.tap(find.text('Open room'));
     await tester.pumpAndSettle();

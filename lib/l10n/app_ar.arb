@@ -15,7 +15,13 @@
   "arabic": "العربية",
   "french": "الفرنسية",
   "memberNativeLanguage": "اللغة الأم: {language}",
-  "@memberNativeLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@memberNativeLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "joinShort": "انضم",
   "returnShort": "عودة",
   "startRoom": "ابدأ غرفة",
@@ -141,7 +147,13 @@
   "editProfile": "تعديل الملف الشخصي",
   "profileCompletionHint": "أضف نبذة قصيرة أو اهتماماتك في المحادثة ليعرف الآخرون كيف يبدؤون الحديث معك.",
   "memberSince": "عضو منذ {date}",
-  "@memberSince": {"placeholders": {"date": {"type": "String"}}},
+  "@memberSince": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "save": "حفظ",
   "displayName": "الاسم الظاهر",
   "username": "اسم المستخدم",
@@ -162,7 +174,13 @@
   "findPeople": "اعثر على أصدقاء",
   "discoveryHappeningNow": "مباشر الآن",
   "discoveryLiveCount": "{count} مباشر",
-  "@discoveryLiveCount": {"placeholders": {"count": {"type": "int"}}},
+  "@discoveryLiveCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "liveConversations": "محادثات مباشرة",
   "showAnotherTopic": "موضوع آخر",
   "useAsRoomTitle": "استخدمه عنوانًا للغرفة",
@@ -191,7 +209,16 @@
   "yourLanguages": "لغاتك",
   "searchResults": "نتائج البحث",
   "roomCreationSettingsSummary": "{topic} · {seats} مقاعد على المنصة",
-  "@roomCreationSettingsSummary": {"placeholders": {"topic": {"type": "String"}, "seats": {"type": "int"}}},
+  "@roomCreationSettingsSummary": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      },
+      "seats": {
+        "type": "int"
+      }
+    }
+  },
   "roomTextTooLong": "النص طويل جدًا.",
   "roomTextOptionalVisible": "أدخل نصًا مرئيًا أو اترك هذا الحقل فارغًا.",
   "startRoomTitleRequired": "أضف عنوانًا للغرفة.",
@@ -206,9 +233,21 @@
   "moreHappeningNow": "محادثات مباشرة أخرى",
   "todayConversationForLanguage": "اليوم · {language}",
   "anotherConversationIdea": "فكرة أخرى",
-  "@todayConversationForLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@todayConversationForLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "practiceLanguageQuestion": "تدرّب على {language}؟",
-  "@practiceLanguageQuestion": {"placeholders": {"language": {"type": "String"}}},
+  "@practiceLanguageQuestion": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "topicInLanguage": "موضوع باللغة {language}",
   "audioOnly": "صوت فقط",
   "viewRoom": "عرض الغرفة",
@@ -221,7 +260,13 @@
   "more": "المزيد",
   "moreLanguages": "لغات أخرى",
   "forYouLanguage": "مقترح لك · {language}",
-  "@forYouLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@forYouLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "chooseLanguage": "اختر لغة",
   "exploreAllLanguages": "استكشف كل اللغات",
   "speaking": "يتحدث الآن",
@@ -229,7 +274,13 @@
   "liveSwitchDetails": "ستغادر غرفتك الحالية قبل الانضمام إلى هذه الغرفة. إذا كنت المضيف، اختر من سيخلفك.",
   "noRooms": "لا توجد غرف مطابقة",
   "noRoomsInLanguage": "لا توجد غرف باللغة {language} الآن",
-  "@noRoomsInLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@noRoomsInLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "startARoom": "ابدأ غرفة",
   "activityUseRoomTopic": "استخدام موضوع الغرفة",
   "activityResultsReady": "النتائج جاهزة",
@@ -278,7 +329,13 @@
   "resolveCorrectionPrompt": "لا يمكن تغيير هذا الاختيار لاحقًا.",
   "replyingToComment": "الرد على تعليق",
   "replyingTo": "الرد على: {text}",
-  "@replyingTo": {"placeholders": {"text": {"type": "String"}}},
+  "@replyingTo": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
   "clearReply": "مسح الرد",
   "openGifs": "اختيار صورة متحركة",
   "gifs": "صور متحركة",
@@ -289,9 +346,24 @@
   "gif": "GIF",
   "dismiss": "تجاهل",
   "newComments": "{count, plural, =0{لا توجد تعليقات جديدة} =1{تعليق جديد واحد} other{{count} تعليقات جديدة}}",
-  "@newComments": {"placeholders": {"count": {"type": "int"}}},
+  "@newComments": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "reactionCount": "{reaction}، {count}",
-  "@reactionCount": {"placeholders": {"reaction": {"type": "String"}, "count": {"type": "int"}}},
+  "@reactionCount": {
+    "placeholders": {
+      "reaction": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatTopic": "موضوع المحادثة",
   "chatPostingMuted": "أوقف المضيف التعليقات لك مؤقتًا.",
   "muteChatMemberPrompt": "لن يتمكن هذا الشخص من التعليق حتى تنتهي الغرفة.",
@@ -430,18 +502,52 @@
   "roomJoinNamed": "انضم إلى {room}",
   "roomReturnNamed": "عُد إلى {room}",
   "roomHostedBy": "المضيف: {name}",
-  "@roomHostedBy": {"placeholders": {"name": {"type": "String"}}},
+  "@roomHostedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "roomKnownPeople": "المضيف والمتحدثون",
-  "@roomJoinNamed": {"placeholders": {"room": {"type": "String"}}},
-  "@roomReturnNamed": {"placeholders": {"room": {"type": "String"}}},
+  "@roomJoinNamed": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "@roomReturnNamed": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
   "roomJoiningStatus": "جارٍ الانضمام إلى {room}",
   "roomConnectedStatus": "تم الاتصال بـ {room}",
   "roomReconnectingStatus": "جارٍ إعادة الاتصال بـ {room}",
   "roomDisconnectedStatus": "انقطع الاتصال بـ {room}",
-  "@roomJoiningStatus": {"placeholders": {"room": {}}},
-  "@roomConnectedStatus": {"placeholders": {"room": {}}},
-  "@roomReconnectingStatus": {"placeholders": {"room": {}}},
-  "@roomDisconnectedStatus": {"placeholders": {"room": {}}},
+  "@roomJoiningStatus": {
+    "placeholders": {
+      "room": {}
+    }
+  },
+  "@roomConnectedStatus": {
+    "placeholders": {
+      "room": {}
+    }
+  },
+  "@roomReconnectingStatus": {
+    "placeholders": {
+      "room": {}
+    }
+  },
+  "@roomDisconnectedStatus": {
+    "placeholders": {
+      "room": {}
+    }
+  },
   "leaveCurrentRoom": "غادر غرفتك الحالية للانضمام إلى هذه الغرفة.",
   "roomStageInviteTitle": "دعوة إلى المنصة",
   "roomStageInvitedBy": "دعاك {name} للتحدّث",
@@ -545,7 +651,13 @@
   "preferencesRestored": "تمت استعادة الإعدادات الافتراضية.",
   "liveNotifications": "تنبيهات البث المباشر",
   "liveNotificationsDescription": "تلقي تنبيه عندما يبدأ {name} غرفة.",
-  "@liveNotificationsDescription": {"placeholders": {"name": {"type": "String"}}},
+  "@liveNotificationsDescription": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "roomWentLiveAlerts": "بدء الغرف التي تتابعها",
   "roomInvitationAlerts": "دعوات الغرف",
   "replyAlerts": "الردود على تعليقاتك",
@@ -607,7 +719,13 @@
   "avatarUnsupported": "اختر صورة بصيغة JPEG أو PNG.",
   "avatarTooLarge": "يجب ألا يتجاوز حجم الصورة 5 ميغابايت.",
   "microMicInviteExpiresIn": "باقٍ {seconds} ث",
-  "@microMicInviteExpiresIn": {"placeholders": {"seconds": {"type": "int"}}},
+  "@microMicInviteExpiresIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "roomPinnedComment": "تعليق مثبت",
   "microMicInviteFrom": "من {name}",
   "microMicInvitationExpired": "انتهت صلاحية دعوة الميكروفون القصير.",
@@ -615,7 +733,13 @@
   "microMicTurnEnded": "انتهى دورك القصير.",
   "microMicAcceptAction": "قبول دعوة الميكروفون القصير",
   "microMicPassAction": "رفض دعوة الميكروفون القصير",
-  "@microMicInviteFrom": {"placeholders": {"name": {"type": "String"}}},
+  "@microMicInviteFrom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "microMicInviteTitle": "دعوة للتحدث",
   "acceptMicroMicInvite": "قبول",
   "passMicroMicInvite": "اعتذار",
@@ -624,9 +748,21 @@
   "microMicSpeaker": "متحدث الميكروفون المصغر",
   "microMicToggle": "تفعيل الميكروفون المصغر",
   "microMicSecondsLeft": "الميكروفون المصغر · متبقي {seconds} ث",
-  "@microMicSecondsLeft": {"placeholders": {"seconds": {"type": "int"}}},
+  "@microMicSecondsLeft": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "microMicTimeLeft": "دورك القصير · متبقي {seconds} ث",
-  "@microMicTimeLeft": {"placeholders": {"seconds": {"type": "int"}}},
+  "@microMicTimeLeft": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "microMicTimeUp": "انتهى دورك القصير. أنهِ فكرتك أو أضف 30 ثانية.",
   "addMicroMicTime": "أضف 30 ثانية",
   "profileConversation": "المحادثة",
@@ -639,7 +775,13 @@
   "profileInterests": "الاهتمامات",
   "profileConversationPreferences": "تفضيلات المحادثة",
   "profileInterestsHelp": "اختر حتى {count}",
-  "@profileInterestsHelp": {"placeholders": {"count": {"type": "int"}}},
+  "@profileInterestsHelp": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "profileISpeak": "أتحدث",
   "profileImLearning": "أتعلّم",
   "profileUsuallyFlexible": "مواعيدي مرنة عادةً",
@@ -648,10 +790,22 @@
   "profileYouAreLive": "أنت على الهواء",
   "profileLearningGoals": "أهداف التعلم",
   "profileLearningGoalsHelp": "اختر حتى {count}",
-  "@profileLearningGoalsHelp": {"placeholders": {"count": {"type": "int"}}},
+  "@profileLearningGoalsHelp": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "profileAvailability": "أوقات فراغك المعتادة",
   "profileAvailabilityTimezone": "الأوقات حسب {timezone}",
-  "@profileAvailabilityTimezone": {"placeholders": {"timezone": {"type": "String"}}},
+  "@profileAvailabilityTimezone": {
+    "placeholders": {
+      "timezone": {
+        "type": "String"
+      }
+    }
+  },
   "profileUseDeviceTimezone": "استخدام المنطقة الزمنية للجهاز",
   "profileTimezoneLoading": "جارٍ تحديد منطقتك الزمنية…",
   "profileTimezoneUnavailable": "تعذر تحديد المنطقة الزمنية. أعد المحاولة أو امسح الجدول.",
@@ -698,16 +852,46 @@
   "objectiveConfidenceSpeaking": "الثقة في التحدث",
   "objectiveJustForFun": "للمتعة فقط",
   "matchReasonSpeaks": "يتحدث {items} التي تتعلمها",
-  "@matchReasonSpeaks": {"placeholders": {"items": {"type": "String"}}},
+  "@matchReasonSpeaks": {
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
   "matchReasonLearning": "يتعلم {items} التي تتحدثها",
-  "@matchReasonLearning": {"placeholders": {"items": {"type": "String"}}},
+  "@matchReasonLearning": {
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
   "matchReasonSimilar": "مستواكما متقارب في اللغات التي تتعلمانها",
   "matchReasonInterests": "تشتركان في حب {items}",
-  "@matchReasonInterests": {"placeholders": {"items": {"type": "String"}}},
+  "@matchReasonInterests": {
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
   "matchReasonObjectives": "تتعلمان للسبب نفسه: {items}",
-  "@matchReasonObjectives": {"placeholders": {"items": {"type": "String"}}},
+  "@matchReasonObjectives": {
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
   "matchReasonAvailability": "{hours, plural, zero{غالبًا ما تكونان متاحين في الوقت نفسه، نحو صفر ساعة أسبوعيًا} one{غالبًا ما تكونان متاحين في الوقت نفسه، نحو ساعة واحدة أسبوعيًا} two{غالبًا ما تكونان متاحين في الوقت نفسه، نحو ساعتين أسبوعيًا} few{غالبًا ما تكونان متاحين في الوقت نفسه، نحو # ساعات أسبوعيًا} many{غالبًا ما تكونان متاحين في الوقت نفسه، نحو # ساعة أسبوعيًا} other{غالبًا ما تكونان متاحين في الوقت نفسه، نحو # ساعة أسبوعيًا}}",
-  "@matchReasonAvailability": {"placeholders": {"hours": {"type": "int"}}},
+  "@matchReasonAvailability": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
   "activityRuleHotSeat": "أجب عن سؤال بصوتك.",
   "activityRuleQuiz": "اختر الإجابة الصحيحة.",
   "activityRuleWord": "خمّن الكلمة المخفية.",
@@ -722,7 +906,13 @@
   "activityQuestion": "السؤال",
   "activityClue": "التلميح",
   "activityTurnOf": "دور {name}",
-  "@activityTurnOf": {"placeholders": {"name": {"type": "String"}}},
+  "@activityTurnOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "activityYourTurn": "دورك الآن",
   "activityTurn": "دور النشاط",
   "activityVoteCount": "{count, plural, =0{لا أصوات} =1{صوت واحد} =2{صوتان} few{{count} أصوات} other{{count} صوتًا}}",
@@ -800,9 +990,24 @@
   "lastRoomRecap": "آخر محادثة",
   "roomRecapUnderMinute": "أقل من دقيقة",
   "roomRecapMinutes": "{minutes, plural, one{دقيقة واحدة} two{دقيقتان} few{# دقائق} many{# دقيقة} other{# دقيقة}}",
-  "@roomRecapMinutes": {"placeholders": {"minutes": {"type": "int"}}},
+  "@roomRecapMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "roomRecapDetails": "{title} · {duration}",
-  "@roomRecapDetails": {"placeholders": {"title": {"type": "String"}, "duration": {"type": "String"}}},
+  "@roomRecapDetails": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
   "dismissRoomRecap": "إخفاء ملخص المحادثة",
   "dmArchive": "أرشفة",
   "dmArchived": "المؤرشفة",
@@ -1175,7 +1380,13 @@
   "pageNotFoundBody": "قد يكون الرابط قديمًا أو مكتوبًا بشكل خاطئ. عُد إلى الغرف للمتابعة.",
   "backToRooms": "العودة إلى الغرف",
   "chatsStaleSaved": "عرض المحادثات المحفوظة في {time} أثناء التحديث.",
-  "@chatsStaleSaved": {"placeholders": {"time": {"type": "String"}}},
+  "@chatsStaleSaved": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "roomTopicPresetJustChatting": "دردشة حرة",
   "roomTopicPresetDailyLife": "الحياة اليومية",
   "roomTopicPresetTravelCulture": "السفر والثقافة",
@@ -1187,7 +1398,13 @@
   "roomTopicPresetWorkStudy": "العمل والدراسة",
   "roomTopicPresetNewsIdeas": "الأخبار والأفكار",
   "discoveryShowingLanguage": "عرض غرف {language}",
-  "@discoveryShowingLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@discoveryShowingLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "preJoinRoomDetails": "قبل الانضمام",
   "messageCopied": "تم نسخ الرسالة",
   "messageSending": "جارٍ الإرسال…",
@@ -1243,5 +1460,40 @@
   "achievementHowToEarn": "كيفية الحصول عليه",
   "achievementNextStep": "الخطوة التالية: {title} — {remaining, plural, one{تبقّى 1} other{تبقّى {remaining}}}",
   "achievementAllEarned": "حصلت على كل الإنجازات. أحسنت.",
-  "settingsUnavailableHere": "غير متاح لحسابك حاليًا."
+  "settingsUnavailableHere": "غير متاح لحسابك حاليًا.",
+  "continueRoom": "متابعة",
+  "roomDetails": "تفاصيل الغرفة",
+  "roomPeekRules": "كن لطيفًا، ودع الآخرين يتحدثون، وارفع يدك للانضمام إلى المنصة.",
+  "joinMutedListening": "تنضمّ بميكروفون مغلق، مستمعًا أولًا.",
+  "bestMatch": "الأفضل لك",
+  "mostActive": "الأكثر نشاطًا",
+  "sortRooms": "ترتيب الغرف",
+  "recentSearches": "عمليات بحث حديثة",
+  "newRoomsPill": "{count, plural, zero{لا غرف جديدة} one{غرفة جديدة واحدة} two{غرفتان جديدتان} few{{count} غرف جديدة} many{{count} غرفة جديدة} other{{count} غرفة جديدة}}",
+  "@newRoomsPill": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifyMe": "أعلمني",
+  "notificationsOn": "الإشعارات مفعّلة",
+  "notifyFollowedHosts": "عندما يبدأ المضيفون الذين تتابعهم البث",
+  "seatsOpen": "{count, plural, =0{المنصة ممتلئة} one{مقعد واحد متاح} two{مقعدان متاحان} few{{count} مقاعد متاحة} many{{count} مقعدًا متاحًا} other{{count} مقعد متاح}}",
+  "@seatsOpen": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomQueuePosition": "أنت رقم {position} في قائمة انتظار التحدث",
+  "@roomQueuePosition": {
+    "placeholders": {
+      "position": {
+        "type": "int"
+      }
+    }
+  }
 }

@@ -12,6 +12,7 @@ import 'package:sadafm_mobile/features/profile/presentation/providers/member_pro
 import 'package:sadafm_mobile/features/rooms/presentation/providers/live_voice_provider.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/leave_live_room.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_return_bar.dart';
+import 'package:sadafm_mobile/l10n/language_labels.dart';
 
 /// Persistent player for a minimized live room. The app-scoped voice session
 /// owns every state transition; this widget does not join, poll, or publish.
@@ -263,6 +264,66 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
                 ),
             ],
           );
+        } else if (myId != null &&
+            joined != null &&
+            (voice.microMicInvite != null || joined.invited(myId))) {
+          urgentStrip = _urgentStrip(
+            context,
+            key: const ValueKey('mini-room-invite'),
+            icon: Icons.record_voice_over_outlined,
+            color: context.colors.primaryContainer,
+            onColor: context.colors.onPrimaryContainer,
+            message: context.l.microMicInviteTitle,
+            actions: [
+              FilledButton(
+                key: const ValueKey('mini-room-invite-return'),
+                onPressed: () =>
+                    context.push('/room/${Uri.encodeComponent(roomId)}'),
+                child: Text(context.l.joinStage),
+              ),
+            ],
+          );
+        } else if (myId != null &&
+            joined != null &&
+            joined.activityTurnUserId == myId &&
+            joined.role != 'LISTENER') {
+          urgentStrip = _urgentStrip(
+            context,
+            key: const ValueKey('mini-room-turn'),
+            icon: Icons.bolt_outlined,
+            color: context.colors.primaryContainer,
+            onColor: context.colors.onPrimaryContainer,
+            message: context.l.activityYourTurn,
+            actions: [
+              FilledButton(
+                key: const ValueKey('mini-room-turn-return'),
+                onPressed: () =>
+                    context.push('/room/${Uri.encodeComponent(roomId)}'),
+                child: Text(context.l.returnRoom),
+              ),
+            ],
+          );
+        } else if (myId != null &&
+            joined != null &&
+            joined.queue.any((person) => person.id == myId)) {
+          final position =
+              joined.queue.indexWhere((person) => person.id == myId) + 1;
+          urgentStrip = _urgentStrip(
+            context,
+            key: const ValueKey('mini-room-queue'),
+            icon: Icons.back_hand_outlined,
+            color: context.colors.secondaryContainer,
+            onColor: context.colors.onSecondaryContainer,
+            message: context.l.roomQueuePosition(position),
+            actions: [
+              FilledButton.tonal(
+                key: const ValueKey('mini-room-queue-return'),
+                onPressed: () =>
+                    context.push('/room/${Uri.encodeComponent(roomId)}'),
+                child: Text(context.l.returnRoom),
+              ),
+            ],
+          );
         }
 
         final bar = RoomReturnBar(
@@ -319,30 +380,50 @@ class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
                     ),
                   ),
                 ),
-          status: Wrap(
-            spacing: Space.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          status: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Semantics(
-                liveRegion: true,
-                child: SadaStateArrival(
-                  identity: roomId,
-                  ready: voice.connected && voice.fresh && !voice.reconnecting,
-                  accent: SadaEnergy.electricAqua,
-                  child: SadaStatusCue(
-                    icon: connectionIcon,
-                    label: connectionLabel,
-                    color: connectionColor,
-                  ),
-                ),
-              ),
-              if (micStatus != null)
+              // Hierarchy: title (bar), then language · live count · host,
+              // then connection + mic/listening. One primary action: return.
+              if (joined != null)
                 Text(
-                  micStatus,
-                  style: context.text.labelMedium?.copyWith(
+                  [
+                    languageLabel(context, joined.room.language),
+                    context.l.roomAttendance(joined.room.count),
+                    context.l.roomHostedBy(hostName),
+                  ].join(' · '),
+                  style: context.text.bodySmall?.copyWith(
                     color: context.colors.onSurfaceVariant,
                   ),
                 ),
+              Wrap(
+                spacing: Space.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Semantics(
+                    liveRegion: true,
+                    child: SadaStateArrival(
+                      identity: roomId,
+                      ready:
+                          voice.connected && voice.fresh && !voice.reconnecting,
+                      accent: SadaEnergy.electricAqua,
+                      child: SadaStatusCue(
+                        icon: connectionIcon,
+                        label: connectionLabel,
+                        color: connectionColor,
+                      ),
+                    ),
+                  ),
+                  if (micStatus != null)
+                    Text(
+                      micStatus,
+                      style: context.text.labelMedium?.copyWith(
+                        color: context.colors.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
           actions: [

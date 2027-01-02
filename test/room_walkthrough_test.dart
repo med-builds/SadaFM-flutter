@@ -242,17 +242,9 @@ void _registerWalkthrough({required bool hostScenario}) {
       final join = find.text('Join room').first;
       await tester.ensureVisible(join);
       await tester.tap(join);
-      // Joining opens the pre-join sheet first; the card behind it shows an
-      // indeterminate joining indicator, so pump the sheet in instead of
-      // settling, and confirm nobody has joined before confirmation.
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('Before you join'), findsOneWidget);
-      expect(find.byType(LiveRoomScreen), findsNothing);
-      expect(voice.connected, isFalse);
-      expect(writes, isEmpty);
-      await tester.tap(find.byKey(const ValueKey('pre-join-confirm')));
+      // One tap joins directly; no pre-join sheet gate.
       await tester.pumpAndSettle();
+      expect(find.text('Before you join'), findsNothing);
       expect(find.byType(LiveRoomScreen), findsOneWidget);
       expect(voice.joined?.role, viewerRole, reason: '${voice.error}');
       if (hostScenario) {

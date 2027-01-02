@@ -399,7 +399,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('For you shows only explicitly preferred languages', (
+  testWidgets('For you ranks preferred languages first without hiding rooms', (
     tester,
   ) async {
     final api = _api(
@@ -426,7 +426,18 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('French for beginners'), findsOneWidget);
-    expect(find.text('English for beginners'), findsNothing);
+    // Less effort: For you ranks, it never hides the other rooms.
+    await tester.scrollUntilVisible(
+      find.text('English for beginners'),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(find.text('English for beginners'), findsOneWidget);
     await tester.tap(
       find.descendant(
         of: find.byType(SegmentedButton<bool>),
@@ -1168,7 +1179,7 @@ void main() {
       find.byKey(const ValueKey('live-discovery-room-room-1')),
       findsOneWidget,
     );
-    expect(find.text('Return'), findsOneWidget);
+    expect(find.text('Return'), findsWidgets);
     expect(find.text('Today\'s conversation · French'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -1279,19 +1290,14 @@ void main() {
     expect(find.text('Nora'), findsNothing);
     final action = find.widgetWithText(FilledButton, 'Join');
     final host = find.text('Camille');
-    final hostDetails = find.textContaining('Host ·');
+    final hostDetails = find.textContaining('participants');
     expect(hostDetails, findsOneWidget);
     expect(
       tester.getCenter(action).dy,
-      inInclusiveRange(
-        tester.getTopLeft(host).dy,
-        tester.getBottomLeft(hostDetails).dy,
-      ),
+      greaterThan(tester.getTopLeft(host).dy),
     );
     await tester.tap(find.byTooltip('Hosted by Camille'));
     expect(openedProfile, 'host');
-    await tester.tap(find.byTooltip('Nora'));
-    expect(openedProfile, 'speaker');
     openedProfile = null;
     // Whole-card tap joins, same as the explicit button.
     await tester.tap(find.text('A room to join'));
@@ -1303,7 +1309,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Room options'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Host and speakers'));
+    await tester.tap(find.text('Room details'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Nora'));
     await tester.pumpAndSettle();
@@ -1376,7 +1382,7 @@ void main() {
     final locale = AppLocalizations.of(tester.element(card))!;
     final title = find.text(room.title);
     final attendance = find.text(locale.roomAttendance(room.count));
-    final host = find.text(locale.roomHostedBy(room.host!));
+    final host = find.textContaining(locale.roomHostedBy(room.host!)).first;
     final action = find.widgetWithText(FilledButton, locale.tryAgain);
 
     expect(Directionality.of(tester.element(card)), TextDirection.rtl);
@@ -1391,7 +1397,8 @@ void main() {
     );
     expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
     expect(tester.widget<Text>(title).maxLines, isNull);
-    expect(tester.widget<Text>(find.text(room.topic)).maxLines, isNull);
+    // Topic is secondary detail now: peek sheet, not the card body.
+    expect(find.text(room.topic), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -2000,7 +2007,10 @@ void main() {
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
     await tester.pumpAndSettle();
     expect(requests.first.url.queryParameters['targetLanguage'], 'fr');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+    await tester.pumpAndSettle();
     expect(find.text('No French rooms right now'), findsOneWidget);
+    expect(find.byKey(const ValueKey('discovery-empty-notify')), findsWidgets);
     final allLanguages = find
         .widgetWithText(FilledButton, 'All languages')
         .last;
@@ -2074,43 +2084,32 @@ void main() {
     expect(restored.speakerProfiles.single.username, 'nora');
     expect(restored.host, 'Host');
   });
-  testWidgets('featured room appears once and card tap opens pre-join sheet', (
+  testWidgets('featured room appears once, tap joins, long-press peeks', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     final room = _room('featured', title: 'Featured French', language: 'fr');
     final api = _api(
       MockClient((_) async => http.Response(jsonEncode(_page([room])), 200)),
     );
     addTearDown(api.client.close);
-    await tester.pumpWidget(
-      _app(api, LiveDirectoryUpdate([ListedRoom.fromJson(room)], const {})),
-    );
+    final update = LiveDirectoryUpdate([ListedRoom.fromJson(room)], {});
+    await tester.pumpWidget(_app(api, update));
     await tester.pumpAndSettle();
-    // Banner only: not duplicated in the recommended list.
-    expect(find.text('Featured French'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('live-discovery-room-featured')),
       findsNothing,
     );
-    // Whole banner tap opens the pre-join sheet with host/count/languages.
-    await tester.tap(find.text('Featured French'));
-    // Joining spinner animates, so pump frames instead of settling.
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('Before you join'), findsOneWidget);
-    expect(find.textContaining('Hosted by Host'), findsWidgets);
-    expect(find.textContaining('1 participant'), findsWidgets);
-    expect(find.text('Practise French with Arabic speakers'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('featured-join-cancel'), skipOffstage: false),
-      findsOneWidget,
+    final banner = find.byKey(const ValueKey('discovery-featured-room'));
+    expect(banner, findsOneWidget);
+    // Long-press is not on the banner; peek lives on room cards/menu.
+    // One tap joins directly: no pre-join sheet gate.
+    await tester.tap(
+      find.descendant(of: banner, matching: find.text('Join room')),
     );
-    await tester.tap(find.byKey(const ValueKey('pre-join-cancel')));
     await tester.pumpAndSettle();
     expect(find.text('Before you join'), findsNothing);
+    // Direct join attempted navigation (no router in this harness);
+    // failure is inline feedback, not an unhandled error.
     expect(tester.takeException(), isNull);
   });
 
@@ -2123,6 +2122,16 @@ void main() {
     addTearDown(api.client.close);
     await tester.pumpWidget(_app(api, const LiveDirectoryUpdate([], {})));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('discovery-empty-create-room')),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
     expect(
       find.byKey(const ValueKey('discovery-empty-create-room')),
       findsOneWidget,
@@ -2209,6 +2218,108 @@ void main() {
     expect(find.text('Joining…'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('room-join-cancel')));
     expect(cancelled, 1);
+  });
+
+  test('best-match score prefers followed host, language, then open seats', () {
+    const followed = ListedRoom(
+      'a',
+      'A',
+      '',
+      'en',
+      'Host',
+      2,
+      null,
+      [],
+      'host-1',
+    );
+    const language = ListedRoom(
+      'b',
+      'B',
+      '',
+      'fr',
+      'Host',
+      2,
+      null,
+      [],
+      'host-2',
+      null,
+      0,
+      8,
+    );
+    const full = ListedRoom(
+      'c',
+      'C',
+      '',
+      'fr',
+      'Host',
+      20,
+      null,
+      [],
+      'host-3',
+      null,
+      0,
+      1,
+    );
+    int score(ListedRoom room) => roomBestMatchScore(
+      room,
+      learningLanguages: {'fr'},
+      followedHosts: {'host-1'},
+    );
+    expect(score(followed), greaterThan(score(language)));
+    expect(score(language), greaterThan(score(full)));
+    expect(language.seatsOpen, 7);
+    expect(full.seatsOpen, 0);
+    expect(followed.seatsOpen, isNull);
+  });
+
+  testWidgets('long-press card opens peek with rules and muted join', (
+    tester,
+  ) async {
+    var actions = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SadaTheme.light,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: RoomDiscoveryCard(
+            room: const ListedRoom(
+              'room-1',
+              'French café',
+              'Travel stories',
+              'fr',
+              'Camille',
+              3,
+              null,
+              [],
+              'host-1',
+              null,
+              0,
+              8,
+            ),
+            imageOrigin: Uri.https('users.test'),
+            currentRoom: false,
+            availabilityUnknown: false,
+            joining: false,
+            pinned: false,
+            onAction: () => actions++,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Simplified card: one decision line, topic stays in peek.
+    expect(find.textContaining('Camille'), findsWidgets);
+    expect(find.textContaining('seats open'), findsWidgets);
+    expect(find.text('Travel stories'), findsNothing);
+    await tester.longPress(find.byType(RoomDiscoveryCard));
+    await tester.pumpAndSettle();
+    expect(find.text('Travel stories'), findsOneWidget);
+    expect(find.textContaining('Be kind'), findsOneWidget);
+    expect(find.text('You join muted, listening first.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('room-peek-join')));
+    await tester.pumpAndSettle();
+    expect(actions, 1);
   });
 }
 

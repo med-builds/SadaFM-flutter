@@ -6,6 +6,8 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sadafm_mobile/app/local_store.dart';
+import 'package:sadafm_mobile/design_system/request_feedback.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
@@ -15,7 +17,6 @@ import 'package:sadafm_mobile/features/discovery/models/listed_room.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/providers/live_directory_provider.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/discovery_language_filters.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/live_discovery_view.dart';
-import 'package:sadafm_mobile/features/rooms/data/room_topic_options.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/create_room_sheet.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
@@ -71,7 +72,14 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   bool _loading = false, _loadingMore = false, _hasNextPage = false;
   bool _restoreScrollAfterLoad = false;
   String? _joiningRoomId;
-  bool _preJoinSheetOpen = false;
+  // Less-effort Rooms: remembered scope/sort/searches/last room, locally.
+  static const _prefsKey = 'rooms-discovery-preferences-v1';
+  bool _scopeChosen = false;
+  String _sort = 'best'; // 'best' | 'active'
+  List<String> _searchHistory = const [];
+  String? _lastRoomId;
+  final Set<String> _knownRoomIds = {};
+  final Set<String> _newRoomIds = {};
   String? _featuredRoomId;
   String? _afterCreatedAt, _afterId;
   Object? _loadError;
@@ -98,9 +106,72 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   void initState() {
     super.initState();
     _scrollController.addListener(_captureScrollOffset);
+    _loadLocalPreferences();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _initializeDiscovery();
     });
+  }
+
+  void _loadLocalPreferences() {
+    try {
+      final raw = ref.read(localStoreProvider).readSync(_prefsKey);
+      final decoded = raw == null ? null : jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      if (decoded['forYou'] is bool) {
+        _forYouOnly.value = decoded['forYou'] as bool;
+        _scopeChosen = true;
+      }
+      if (decoded['sort'] == 'active' || decoded['sort'] == 'best') {
+        _sort = decoded['sort'] as String;
+      }
+      if (decoded['searchHistory'] is List) {
+        _searchHistory = (decoded['searchHistory'] as List)
+            .whereType<String>()
+            .take(5)
+            .toList();
+      }
+      if (decoded['lastRoomId'] is String) {
+        _lastRoomId = decoded['lastRoomId'] as String;
+      }
+      // Language itself is remembered server-side via account preferences;
+      // local copy only seeds before that resolves.
+      if (decoded['language'] is String && !_languageChosen.value) {
+        _selectedLanguage.value = decoded['language'] as String;
+      }
+    } catch (_) {
+      // Best-effort local memory; defaults apply.
+    }
+  }
+
+  void _saveLocalPreferences() {
+    unawaited(
+      ref
+          .read(localStoreProvider)
+          .write(
+            _prefsKey,
+            jsonEncode({
+              'forYou': _forYouOnly.value,
+              'sort': _sort,
+              'searchHistory': _searchHistory,
+              'lastRoomId': _lastRoomId,
+              'language': _selectedLanguage.value,
+            }),
+          ),
+    );
+  }
+
+  void _rememberSearch(String value) {
+    final query = value.trim();
+    if (query.isEmpty) return;
+    setState(() {
+      _searchHistory = [
+        query,
+        ..._searchHistory.where(
+          (entry) => entry.toLowerCase() != query.toLowerCase(),
+        ),
+      ].take(5).toList();
+    });
+    _saveLocalPreferences();
   }
 
   @override
@@ -140,6 +211,21 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       if (_selectedLanguage.value != language) _promptRotation.value = 0;
       _selectedLanguage.value = language;
       _languageChosen.value = true;
+    }
+    if (!_scopeChosen) {
+      // For you is the default when the user has preferred languages;
+      // an explicit remembered scope always wins.
+      try {
+        final profile = await ref.read(memberProfileProvider.future);
+        if (!mounted || generation != _loadGeneration) return;
+        if (!_languageChosen.value) _applyProfileDefault(profile);
+        if (profile != null && profile.learning.isNotEmpty) {
+          setState(() => _forYouOnly.value = true);
+        }
+      } catch (_) {
+        if (!mounted) return;
+        _languageChosen.value = true;
+      }
     } else if (!_languageChosen.value) {
       try {
         final profile = await ref.read(memberProfileProvider.future);
@@ -250,7 +336,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   }
 
   void _setDiscoveryMode(bool forYou) {
-    if (_forYouOnly.value == forYou) return;
+    if (_forYouOnly.value == forYou && _scopeChosen) return;
+    _scopeChosen = true;
     setState(() {
       _forYouOnly.value = forYou;
       _scrollingRooms = null;
@@ -259,7 +346,17 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     // Never silently drop the language filter: both stay visible and the
     // clear-filters row is the explicit way out.
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    _saveLocalPreferences();
     _loadNextPageIfNeeded();
+  }
+
+  void _setSort(String sort) {
+    if (_sort == sort) return;
+    setState(() {
+      _sort = sort;
+      _scrollingRooms = null;
+    });
+    _saveLocalPreferences();
   }
 
   void _onBrowsingScroll(UserScrollNotification notice) {
@@ -340,6 +437,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
     unawaited(_loadRooms());
+    _saveLocalPreferences();
     if (sync) unawaited(_syncLanguage(language));
   }
 
@@ -353,10 +451,12 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       if (_selectedLanguage.value != null) _promptRotation.value = 0;
       _selectedLanguage.value = null;
       _languageChosen.value = true;
+      _scopeChosen = true;
       _scrollOffset.value = 0;
       _restoreScrollAfterLoad = false;
     });
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    _saveLocalPreferences();
     if (reload) unawaited(_loadRooms());
     unawaited(_syncLanguage(null));
   }
@@ -504,6 +604,20 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     }
     final update = next.asData?.value;
     if (update == null) return;
+    // New rooms while scrolled: pill, never shift the list under a finger.
+    final incomingIds = update.rooms.map((room) => room.id).toSet();
+    if (_knownRoomIds.isEmpty) {
+      _knownRoomIds.addAll(incomingIds);
+    } else {
+      final scrolled =
+          _scrollController.hasClients && _scrollController.offset > 240;
+      final fresh = incomingIds.difference(_knownRoomIds);
+      _knownRoomIds.addAll(incomingIds);
+      _newRoomIds.removeWhere((id) => !incomingIds.contains(id));
+      if (scrolled && fresh.isNotEmpty) {
+        setState(() => _newRoomIds.addAll(fresh));
+      }
+    }
     for (final id in update.closedRoomIds) {
       _rooms.remove(id);
     }
@@ -554,88 +668,27 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       }
     }
     setState(() => _joiningRoomId = room.id);
+    _lastRoomId = room.id;
+    _saveLocalPreferences();
     try {
-      if (!current) {
-        _preJoinSheetOpen = true;
-        final confirmed = await _showPreJoinSheet(room);
-        _preJoinSheetOpen = false;
-        if (confirmed != true || !mounted) return;
-      }
+      // One tap joins directly (mic muted, listening first); details are
+      // on long-press / Room details peek, never a gate.
       await context.push('/room/${Uri.encodeComponent(room.id)}');
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
+      }
     } finally {
-      _preJoinSheetOpen = false;
       if (mounted) setState(() => _joiningRoomId = null);
     }
   }
 
   void _cancelJoin() {
-    if (_preJoinSheetOpen && Navigator.of(context).canPop()) {
-      Navigator.of(context).pop(false);
-    }
+    // Join is one tap now; cancel only clears the card spinner state.
+    if (mounted) setState(() => _joiningRoomId = null);
   }
-
-  /// Host, participant count and languages before committing to join.
-  Future<bool?> _showPreJoinSheet(ListedRoom room) =>
-      showModalBottomSheet<bool>(
-        context: context,
-        useRootNavigator: true,
-        showDragHandle: true,
-        builder: (sheetContext) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              Space.lg,
-              0,
-              Space.lg,
-              Space.lg,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    sheetContext.l.preJoinRoomDetails,
-                    style: sheetContext.text.sheetTitle,
-                  ),
-                ),
-                const SizedBox(height: Space.sm),
-                Text(room.title, style: sheetContext.text.titleLarge),
-                const SizedBox(height: Space.xs),
-                Text(
-                  [
-                    if (room.host != null)
-                      sheetContext.l.roomHostedBy(room.host!),
-                    sheetContext.l.roomAttendance(room.count),
-                    if (room.topic.trim().isNotEmpty)
-                      roomTopicLabel(sheetContext.l, room.topic.trim()),
-                  ].join(' · '),
-                ),
-                const SizedBox(height: Space.xs),
-                Text(
-                  room.nativeLanguage == null
-                      ? languageLabel(sheetContext, room.language)
-                      : sheetContext.l.roomLanguagePair(
-                          languageLabel(sheetContext, room.language),
-                          languageLabel(sheetContext, room.nativeLanguage!),
-                        ),
-                ),
-                const SizedBox(height: Space.md),
-                FilledButton(
-                  key: const ValueKey('pre-join-confirm'),
-                  onPressed: () => Navigator.pop(sheetContext, true),
-                  child: Text(sheetContext.l.join),
-                ),
-                TextButton(
-                  key: const ValueKey('pre-join-cancel'),
-                  onPressed: () => Navigator.pop(sheetContext, false),
-                  child: Text(sheetContext.l.cancel),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
 
   Future<void> _createRoom({
     String? title,
@@ -652,6 +705,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
         allowRoomSwitch: allowRoomSwitch,
       );
       if (id != null && mounted) {
+        _lastRoomId = id;
+        _saveLocalPreferences();
         unawaited(context.push<void>('/room/${Uri.encodeComponent(id)}'));
       }
     } finally {
@@ -790,15 +845,44 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           return order(left).compareTo(order(right));
         });
         final learningLanguages = profile?.learning.toSet() ?? const <String>{};
+        // Best-match (default) / most-active ordering; pinned stay first,
+        // ties keep feed order. Scoring: roomBestMatchScore.
+        int compareRooms(ListedRoom a, ListedRoom b) {
+          final aPinned = _pinnedRoomOrder.contains(a.id);
+          final bPinned = _pinnedRoomOrder.contains(b.id);
+          if (aPinned != bPinned) return aPinned ? -1 : 1;
+          if (aPinned && bPinned) {
+            return _pinnedRoomOrder
+                .indexOf(a.id)
+                .compareTo(_pinnedRoomOrder.indexOf(b.id));
+          }
+          final byScore = _sort == 'active'
+              ? b.count.compareTo(a.count)
+              : roomBestMatchScore(
+                  b,
+                  learningLanguages: learningLanguages,
+                  followedHosts: followedHosts,
+                ).compareTo(
+                  roomBestMatchScore(
+                    a,
+                    learningLanguages: learningLanguages,
+                    followedHosts: followedHosts,
+                  ),
+                );
+          return byScore != 0
+              ? byScore
+              : (feedOrder[a.id] ?? 0).compareTo(feedOrder[b.id] ?? 0);
+        }
+
+        allRooms.sort(compareRooms);
         final forYou = _forYouOnly.value && learningLanguages.isNotEmpty;
         final query = _query;
         final unhidden = allRooms
             .where((room) => !_hiddenRoomIds.contains(room.id))
             .toList();
         bool matches(ListedRoom room) {
-          if (forYou && !learningLanguages.contains(room.language)) {
-            return false;
-          }
+          // For you ranks best matches first; it never hides rooms, so a
+          // quiet preferred language cannot strand the user on empty.
           if (query.isEmpty) return true;
           return [
             room.title,
@@ -868,6 +952,15 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
                             eligible.firstOrNull
                       : null);
         _featuredRoomId = featured?.id;
+        // Continue strip: current room, else last joined room still live,
+        // else a followed host's room. One tap back, no searching.
+        final continueRoom =
+            roomsById[voice.roomId] ??
+            roomsById[_lastRoomId] ??
+            visibleRooms
+                .where((room) => followedHosts.contains(room.hostId))
+                .firstOrNull;
+        final preferences = ref.watch(accountPreferencesProvider).asData?.value;
 
         return LiveDiscoveryView(
           scrollController: _scrollController,
@@ -889,7 +982,51 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           followedHosts: followedHosts,
           selectedLanguage: language,
           prompt: prompt,
-          featuredRoom: featured,
+          featuredRoom: featured?.id == continueRoom?.id ? null : featured,
+          continueRoom: continueRoom,
+          sort: _sort,
+          onSortChanged: _setSort,
+          searchHistory: _searchHistory,
+          onSearchSubmitted: _rememberSearch,
+          newRoomCount: _newRoomIds.length,
+          onShowNewRooms: () {
+            setState(() {
+              _newRoomIds.clear();
+              _scrollingRooms = null;
+            });
+            if (_scrollController.hasClients) {
+              _scrollController.animateTo(
+                0,
+                duration: SadaMotion.duration(context, SadaMotion.standard),
+                curve: SadaMotion.spatialCurve,
+              );
+            }
+          },
+          notifyEnabled: preferences?.hostWentLive,
+          onNotifyMe: preferences == null
+              ? null
+              : () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final savedLabel = context.l.settingsSaved;
+                  try {
+                    await ref
+                        .read(accountPreferencesProvider.notifier)
+                        .savePreferences(
+                          notification: 'hostWentLive',
+                          enabled: true,
+                        );
+                    if (mounted) {
+                      messenger.showSnackBar(
+                        SnackBar(content: Text(savedLabel)),
+                      );
+                    }
+                  } catch (error) {
+                    if (!context.mounted) return;
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(requestMessage(context, error))),
+                    );
+                  }
+                },
           // Featured room is shown once, in the banner, not again in the list.
           recommendedRooms: [
             for (final room in recommendedRooms)

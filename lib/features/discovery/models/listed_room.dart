@@ -65,6 +65,7 @@ class ListedRoom {
     this.hostId,
     this.engagement,
     this.handRaiseCount = 0,
+    this.maxStageSeats,
   ]) : nativeLanguage = null;
   const ListedRoom._withNative(
     this.id,
@@ -79,6 +80,7 @@ class ListedRoom {
     this.engagement,
     this.handRaiseCount = 0,
     this.nativeLanguage,
+    this.maxStageSeats,
   ]);
   factory ListedRoom.fromJson(Map<String, dynamic> data) =>
       ListedRoom._withNative(
@@ -97,6 +99,7 @@ class ListedRoom {
         ListedRoomEngagement.tryParse(data['engagement']),
         data['handRaiseCount'] is int ? data['handRaiseCount'] as int : 0,
         data['nativeLanguage'] as String?,
+        data['maxStageSeats'] is int ? data['maxStageSeats'] as int : null,
       );
   final String id, title, topic, language;
   final String? host;
@@ -107,6 +110,21 @@ class ListedRoom {
   final int count;
   final int handRaiseCount;
   final String? nativeLanguage;
+
+  /// Stage capacity when the directory payload provides it; older payloads
+  /// omit it, so seat copy must stay absent rather than guessed.
+  final int? maxStageSeats;
+
+  /// Open stage seats: capacity minus host and previewed speakers.
+  /// Null when capacity is unknown.
+  int? get seatsOpen {
+    final capacity = maxStageSeats;
+    if (capacity == null) return null;
+    final speakers = speakerProfiles.where((s) => s.id != hostId).length;
+    final occupied = speakers + (hostId == null ? 0 : 1);
+    return capacity - occupied < 0 ? 0 : capacity - occupied;
+  }
+
   ListedRoom withCount(int value) => _copy(count: value);
 
   /// Applies a ROOM_STATS live payload. Absent fields keep current values;
@@ -132,6 +150,7 @@ class ListedRoom {
     'speakerProfiles': speakerProfiles.map((s) => s.toJson()).toList(),
     'hostId': hostId,
     'handRaiseCount': handRaiseCount,
+    'maxStageSeats': maxStageSeats,
   };
 
   ListedRoom withEngagement(ListedRoomEngagement? summary) =>
@@ -158,6 +177,7 @@ class ListedRoom {
     engagement ?? this.engagement,
     handRaiseCount ?? this.handRaiseCount,
     nativeLanguage,
+    maxStageSeats,
   );
 }
 
@@ -305,4 +325,30 @@ class RoomDirectory {
       isSnapshot: event['type'] == 'SNAPSHOT',
     );
   }
+}
+
+/// Client-side best-match score for Rooms ordering (no backend change).
+///
+/// Higher is better: followed host (+100) beats a learning-language match
+/// (+60); open stage seats add up to +24 (unknown capacity is neutral, a
+/// full stage adds nothing); a room with people to talk to adds activity
+/// points capped so size alone cannot beat language/follow signals
+/// (participants up to +20, previewed speakers up to +12, hand raises up
+/// to +6, a live activity +8, an open poll +4). Ties keep feed order.
+int roomBestMatchScore(
+  ListedRoom room, {
+  required Set<String> learningLanguages,
+  required Set<String> followedHosts,
+}) {
+  var score = 0;
+  if (followedHosts.contains(room.hostId)) score += 100;
+  if (learningLanguages.contains(room.language)) score += 60;
+  final seats = room.seatsOpen;
+  if (seats != null) score += seats.clamp(0, 6) * 4;
+  score += room.count.clamp(0, 10) * 2;
+  score += room.speakerProfiles.length.clamp(0, 4) * 3;
+  score += room.handRaiseCount.clamp(0, 3) * 2;
+  if (room.engagement?.activity != null) score += 8;
+  if (room.engagement?.pollOpen == true) score += 4;
+  return score;
 }

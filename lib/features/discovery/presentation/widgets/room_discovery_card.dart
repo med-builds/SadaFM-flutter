@@ -57,7 +57,9 @@ class RoomDiscoveryCard extends StatelessWidget {
   final VoidCallback? onCreateRoom;
   final VoidCallback? onBrowseRooms;
 
-  Future<void> _showPeople(BuildContext context) async {
+  /// Long-press / menu peek: secondary detail (speakers, topic, activity,
+  /// rules) without committing to join. Card tap itself joins directly.
+  Future<void> _showPeek(BuildContext context) async {
     final host = room.hostId;
     final preview = host == null
         ? null
@@ -67,7 +69,9 @@ class RoomDiscoveryCard extends StatelessWidget {
       for (final speaker in room.speakerProfiles)
         if (speaker.id != host) speaker.id: speaker,
     };
-    final selected = await showRoomContentSheet<String>(
+    final topic = room.topic.trim();
+    final activity = _activityPresentation(context, room.engagement?.activity);
+    final result = await showRoomContentSheet<String>(
       context: context,
       showDragHandle: true,
       wideDialog: true,
@@ -84,53 +88,121 @@ class RoomDiscoveryCard extends StatelessWidget {
                 Space.md,
                 Space.xs,
               ),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  sheetContext.l.roomKnownPeople,
-                  style: sheetContext.text.sheetTitle,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      room.title,
+                      style: sheetContext.text.sheetTitle,
+                    ),
+                  ),
+                  const SizedBox(height: Space.xs),
+                  Text(
+                    [
+                      languageLabel(sheetContext, room.language),
+                      if (room.host != null)
+                        sheetContext.l.roomHostedBy(room.host!),
+                      sheetContext.l.roomAttendance(room.count),
+                      if (room.seatsOpen case final seats?)
+                        sheetContext.l.seatsOpen(seats),
+                    ].join(' · '),
+                    style: sheetContext.text.bodyMedium?.copyWith(
+                      color: sheetContext.colors.onSurfaceVariant,
+                    ),
+                  ),
+                  if (topic.isNotEmpty && topic != room.title.trim()) ...[
+                    const SizedBox(height: Space.xs),
+                    Text(roomTopicLabel(sheetContext.l, topic)),
+                  ],
+                  if (activity != null) ...[
+                    const SizedBox(height: Space.xs),
+                    Text(activity.$1),
+                  ],
+                  const SizedBox(height: Space.sm),
+                  Text(sheetContext.l.roomPeekRules),
+                  const SizedBox(height: Space.xs),
+                  Text(sheetContext.l.joinMutedListening),
+                  const SizedBox(height: Space.md),
+                  FilledButton.icon(
+                    key: const ValueKey('room-peek-join'),
+                    onPressed: ended || joining
+                        ? null
+                        : () => Navigator.pop(sheetContext, 'join'),
+                    icon: const Icon(Icons.headphones, size: 20),
+                    label: Text(
+                      currentRoom
+                          ? sheetContext.l.returnShort
+                          : sheetContext.l.joinShort,
+                    ),
+                  ),
+                ],
               ),
             ),
-            for (final person in people.values)
-              ListTile(
-                leading: PersonAvatar(
-                  person.name ??
-                      (person.id == host
-                          ? sheetContext.l.host
-                          : sheetContext.l.participant),
-                  radius: 16,
-                  imageUrl: person.avatarUrl,
-                  imageOrigin: imageOrigin,
+            if (people.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(
+                  Space.md,
+                  Space.sm,
+                  Space.md,
+                  Space.xs,
                 ),
-                title: Text(
-                  person.name ??
-                      (person.id == host
-                          ? sheetContext.l.host
-                          : sheetContext.l.participant),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    sheetContext.l.roomKnownPeople,
+                    style: sheetContext.text.titleMedium,
+                  ),
                 ),
-                subtitle: switch ((
-                  person.id == host,
-                  person.username?.trim(),
-                )) {
-                  (true, final handle?) when handle.isNotEmpty => Text(
-                    '${sheetContext.l.host} · @$handle',
-                    textDirection: TextDirection.ltr,
-                  ),
-                  (true, _) => Text(sheetContext.l.host),
-                  (false, final handle?) when handle.isNotEmpty => Text(
-                    '@$handle',
-                    textDirection: TextDirection.ltr,
-                  ),
-                  _ => null,
-                },
-                onTap: () => Navigator.pop(sheetContext, person.id),
               ),
+              for (final person in people.values)
+                ListTile(
+                  leading: PersonAvatar(
+                    person.name ??
+                        (person.id == host
+                            ? sheetContext.l.host
+                            : sheetContext.l.participant),
+                    radius: 16,
+                    imageUrl: person.avatarUrl,
+                    imageOrigin: imageOrigin,
+                  ),
+                  title: Text(
+                    person.name ??
+                        (person.id == host
+                            ? sheetContext.l.host
+                            : sheetContext.l.participant),
+                  ),
+                  subtitle: switch ((
+                    person.id == host,
+                    person.username?.trim(),
+                  )) {
+                    (true, final handle?) when handle.isNotEmpty => Text(
+                      '${sheetContext.l.host} · @$handle',
+                      textDirection: TextDirection.ltr,
+                    ),
+                    (true, _) => Text(sheetContext.l.host),
+                    (false, final handle?) when handle.isNotEmpty => Text(
+                      '@$handle',
+                      textDirection: TextDirection.ltr,
+                    ),
+                    _ => null,
+                  },
+                  onTap: onOpenProfile == null
+                      ? null
+                      : () => Navigator.pop(sheetContext, person.id),
+                ),
+            ],
           ],
         ),
       ),
     );
-    if (context.mounted && selected != null) onOpenProfile?.call(selected);
+    if (!context.mounted || result == null) return;
+    if (result == 'join') {
+      onAction();
+    } else {
+      onOpenProfile?.call(result);
+    }
   }
 
   @override
@@ -171,11 +243,6 @@ class RoomDiscoveryCard extends StatelessWidget {
         isPresetRoomTopic(topic);
     final showTopicText =
         topic.isNotEmpty && topic != room.title.trim() && !showPresetTopic;
-    final canShowPeople =
-        !availabilityUnknown &&
-        !ended &&
-        onOpenProfile != null &&
-        (room.hostId != null || room.speakerProfiles.isNotEmpty);
     final attendance = context.l.roomAttendance(room.count);
     final avatar = PersonAvatar(
       host,
@@ -191,8 +258,6 @@ class RoomDiscoveryCard extends StatelessWidget {
           speaker.id: speaker,
     }.values.toList();
     final speakerAvatars = participants.take(3).toList();
-    final moreCount =
-        room.count - speakerAvatars.length - (hostId == null ? 0 : 1);
     final hostLine = room.host == null
         ? availabilityUnknown || ended
               ? const SizedBox.shrink()
@@ -230,15 +295,6 @@ class RoomDiscoveryCard extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (!availabilityUnknown && !ended)
-                        Text(
-                          room.count == 1
-                              ? context.l.host
-                              : '${context.l.host} · $attendance',
-                          style: context.text.bodySmall?.copyWith(
-                            color: foreground,
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -324,12 +380,6 @@ class RoomDiscoveryCard extends StatelessWidget {
           )
         : const RoundedRectangleBorder(borderRadius: cardRadius);
 
-    // Language and attendance describe the room; they aren't filter buttons.
-    final languageMetadata = Text(
-      languageLabel(context, room.language),
-      style: context.text.labelLarge?.copyWith(color: foreground),
-    );
-
     // VoiceOver/TalkBack: the descriptive card content is one element
     // (title/host/language as label, live state/attendance/activity as
     // value). Join, menu and profile buttons remain separate actions;
@@ -365,6 +415,7 @@ class RoomDiscoveryCard extends StatelessWidget {
         focusColor: colors.primary.withValues(alpha: 0.08),
         hoverColor: colors.primary.withValues(alpha: 0.04),
         onTap: canTapCard ? onAction : null,
+        onLongPress: () => _showPeek(context),
         child: Padding(
           padding: const EdgeInsets.all(Space.md),
           child: Column(
@@ -391,55 +442,28 @@ class RoomDiscoveryCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: Space.xs),
-                          Wrap(
-                            spacing: Space.xs,
-                            runSpacing: Space.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
+                          // One decision line: language · host · seats/people.
+                          // Topic/activity/reason live in the peek sheet.
+                          Row(
                             children: [
-                              languageMetadata,
-                              if (showPresetTopic) _TopicMetadata(topic: topic),
-                              if (!ended && !availabilityUnknown)
-                                _ParticipantCountMetadata(
-                                  count: room.count,
-                                  semanticsLabel: attendance,
-                                ),
-                              if (!ended &&
-                                  !availabilityUnknown &&
-                                  room.handRaiseCount > 0)
-                                Semantics(
-                                  label: context.l.roomHandRaiseCount(
-                                    room.handRaiseCount,
-                                  ),
-                                  excludeSemantics: true,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    spacing: Space.xs,
-                                    children: [
-                                      Icon(
-                                        Icons.back_hand_outlined,
-                                        size: 14,
-                                        color: foreground,
-                                      ),
-                                      Text(
-                                        '${room.handRaiseCount}',
-                                        style: context.text.labelMedium
-                                            ?.copyWith(color: foreground),
-                                      ),
-                                    ],
+                              Expanded(
+                                child: Text(
+                                  [
+                                    languageLabel(context, room.language),
+                                    if (room.host != null)
+                                      context.l.roomHostedBy(host),
+                                    if (!ended && !availabilityUnknown)
+                                      room.seatsOpen == null
+                                          ? attendance
+                                          : context.l.seatsOpen(
+                                              room.seatsOpen!,
+                                            ),
+                                  ].join(' · '),
+                                  style: context.text.bodyMedium?.copyWith(
+                                    color: foreground,
                                   ),
                                 ),
-                              if (!availabilityUnknown &&
-                                  !ended &&
-                                  !currentRoom &&
-                                  (followedHost || recommended))
-                                _ReasonPill(
-                                  label: followedHost
-                                      ? context.l.roomRecommendationFollowedHost
-                                      : context
-                                            .l
-                                            .roomRecommendationLearningLanguage,
-                                  followedHost: followedHost,
-                                ),
+                              ),
                               if (pinned)
                                 Icon(
                                   Icons.push_pin_outlined,
@@ -452,16 +476,15 @@ class RoomDiscoveryCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (onTogglePin != null || onHide != null || canShowPeople)
+                  if (true)
                     SadaContextMenu(
                       tooltip: context.l.roomOptions,
                       items: [
-                        if (canShowPeople)
-                          SadaMenuAction(
-                            icon: Icons.people_outline,
-                            label: context.l.roomKnownPeople,
-                            onPressed: () => _showPeople(context),
-                          ),
+                        SadaMenuAction(
+                          icon: Icons.info_outline,
+                          label: context.l.roomDetails,
+                          onPressed: () => _showPeek(context),
+                        ),
                         if (onTogglePin != null)
                           SadaMenuAction(
                             icon: Icons.push_pin_outlined,
@@ -502,27 +525,6 @@ class RoomDiscoveryCard extends StatelessWidget {
                         ),
                 ),
               ),
-              if (activity != null || poll != null) ...[
-                const SizedBox(height: Space.xs),
-                Wrap(
-                  spacing: Space.xs,
-                  runSpacing: Space.xs,
-                  children: [
-                    if (activity != null)
-                      _ActivityBadge(presentation: activity),
-                    if (poll != null) _ActivityBadge(presentation: poll),
-                  ],
-                ),
-              ],
-              if (showTopicText) ...[
-                const SizedBox(height: Space.xs),
-                ExcludeSemantics(
-                  child: Text(
-                    topic,
-                    style: context.text.bodyMedium?.copyWith(color: foreground),
-                  ),
-                ),
-              ],
               const SizedBox(height: Space.sm),
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -594,49 +596,6 @@ class RoomDiscoveryCard extends StatelessWidget {
                   );
                 },
               ),
-              if (hostProfile != null && participants.isNotEmpty && !ended) ...[
-                const SizedBox(height: Space.xs),
-                Wrap(
-                  spacing: Space.xxs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final speaker in speakerAvatars)
-                      IconButton(
-                        tooltip: speaker.name ?? context.l.participant,
-                        onPressed: () => hostProfile(speaker.id),
-                        icon: PersonAvatar(
-                          speaker.name ?? context.l.participant,
-                          radius: 16,
-                          imageUrl: speaker.avatarUrl,
-                          imageOrigin: imageOrigin,
-                        ),
-                      ),
-                    if (moreCount > 0)
-                      ExcludeSemantics(
-                        child: Container(
-                          constraints: const BoxConstraints(
-                            minWidth: 32,
-                            minHeight: 32,
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: Space.xs,
-                          ),
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '+$moreCount',
-                            style: context.text.labelMedium?.copyWith(
-                              color: foreground,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
             ],
           ),
         ),
@@ -707,133 +666,6 @@ class _SpeakerAvatarStack extends StatelessWidget {
               ),
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _ParticipantCountMetadata extends StatelessWidget {
-  const _ParticipantCountMetadata({
-    required this.count,
-    required this.semanticsLabel,
-  });
-  final int count;
-  final String semanticsLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Semantics(
-      label: semanticsLabel,
-      excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: Space.xs,
-        children: [
-          Icon(Icons.people_outline, size: 14, color: colors.onSurfaceVariant),
-          Text(
-            '$count',
-            style: context.text.labelMedium?.copyWith(
-              color: colors.onSurfaceVariant,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TopicMetadata extends StatelessWidget {
-  const _TopicMetadata({required this.topic});
-  final String topic;
-
-  @override
-  Widget build(BuildContext context) {
-    final (icon, accent) = roomTopicStyle(topic);
-    final tone = accent.colors(context.colors);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: Space.xs,
-      children: [
-        ExcludeSemantics(child: Icon(icon, size: 14, color: tone.ink)),
-        Flexible(
-          child: Text(
-            roomTopicLabel(context.l, topic),
-            style: context.text.labelMedium?.copyWith(
-              color: context.colors.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ActivityBadge extends StatelessWidget {
-  const _ActivityBadge({required this.presentation});
-  final _ActivityPresentation presentation;
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, icon, background, foreground) = presentation;
-    // Informational only: a labeled pill, not a chip-shaped button.
-    return Semantics(
-      label: label,
-      excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: Space.sm,
-          vertical: Space.xxs,
-        ),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: Space.xs,
-          children: [
-            Icon(icon, color: foreground, size: 16),
-            Flexible(
-              child: Text(
-                label,
-                style: context.text.labelMedium?.copyWith(color: foreground),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Web room-reason pill: spoken container, social container for followed host.
-class _ReasonPill extends StatelessWidget {
-  const _ReasonPill({required this.label, required this.followedHost});
-  final String label;
-  final bool followedHost;
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.sm,
-        vertical: Space.xxs,
-      ),
-      decoration: BoxDecoration(
-        color: followedHost
-            ? colors.secondaryContainer
-            : colors.primaryContainer,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        label,
-        style: context.text.labelMedium?.copyWith(
-          color: followedHost
-              ? colors.onSecondaryContainer
-              : colors.onPrimaryContainer,
-        ),
       ),
     );
   }

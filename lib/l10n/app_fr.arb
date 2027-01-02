@@ -15,7 +15,13 @@
   "arabic": "Arabe",
   "french": "Français",
   "memberNativeLanguage": "Langue maternelle : {language}",
-  "@memberNativeLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@memberNativeLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "joinShort": "Rejoindre",
   "returnShort": "Retour",
   "startRoom": "Démarrer un salon",
@@ -141,7 +147,13 @@
   "editProfile": "Modifier le profil",
   "profileCompletionHint": "Ajoutez une courte présentation ou vos centres d’intérêt pour aider les autres à engager la conversation.",
   "memberSince": "Membre depuis {date}",
-  "@memberSince": {"placeholders": {"date": {"type": "String"}}},
+  "@memberSince": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "save": "Enregistrer",
   "displayName": "Nom affiché",
   "username": "Nom d’utilisateur",
@@ -162,7 +174,13 @@
   "findPeople": "Trouvez vos partenaires",
   "discoveryHappeningNow": "En direct",
   "discoveryLiveCount": "{count} en direct",
-  "@discoveryLiveCount": {"placeholders": {"count": {"type": "int"}}},
+  "@discoveryLiveCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "liveConversations": "Conversations en direct",
   "showAnotherTopic": "Autre sujet",
   "useAsRoomTitle": "Utiliser comme titre du salon",
@@ -191,7 +209,16 @@
   "yourLanguages": "Vos langues",
   "searchResults": "Résultats de recherche",
   "roomCreationSettingsSummary": "{topic} · {seats} places sur scène",
-  "@roomCreationSettingsSummary": {"placeholders": {"topic": {"type": "String"}, "seats": {"type": "int"}}},
+  "@roomCreationSettingsSummary": {
+    "placeholders": {
+      "topic": {
+        "type": "String"
+      },
+      "seats": {
+        "type": "int"
+      }
+    }
+  },
   "roomTextTooLong": "Le texte est trop long.",
   "roomTextOptionalVisible": "Saisissez du texte visible ou laissez ce champ vide.",
   "startRoomTitleRequired": "Ajoutez un titre de salon.",
@@ -206,9 +233,21 @@
   "moreHappeningNow": "Autres salons en direct",
   "todayConversationForLanguage": "Aujourd’hui · {language}",
   "anotherConversationIdea": "Une autre idée",
-  "@todayConversationForLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@todayConversationForLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "practiceLanguageQuestion": "Pratiquer {language} ?",
-  "@practiceLanguageQuestion": {"placeholders": {"language": {"type": "String"}}},
+  "@practiceLanguageQuestion": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "topicInLanguage": "Sujet en {language}",
   "audioOnly": "Audio uniquement",
   "viewRoom": "Voir le salon",
@@ -221,7 +260,13 @@
   "more": "Plus",
   "moreLanguages": "Plus de langues",
   "forYouLanguage": "Pour vous · {language}",
-  "@forYouLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@forYouLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "chooseLanguage": "Choisir une langue",
   "exploreAllLanguages": "Explorer toutes les langues",
   "speaking": "Parle",
@@ -229,7 +274,13 @@
   "liveSwitchDetails": "Vous quitterez votre salon actuel avant de rejoindre celui-ci. Si vous êtes hôte, choisissez un remplaçant.",
   "noRooms": "Aucun salon trouvé",
   "noRoomsInLanguage": "Aucun salon en {language} pour le moment",
-  "@noRoomsInLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@noRoomsInLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "startARoom": "Démarrer un salon",
   "activityUseRoomTopic": "Utiliser le sujet du salon",
   "activityResultsReady": "Résultats disponibles",
@@ -278,7 +329,13 @@
   "resolveCorrectionPrompt": "Ce choix ne pourra pas être modifié.",
   "replyingToComment": "Répondre à un commentaire",
   "replyingTo": "En réponse à : {text}",
-  "@replyingTo": {"placeholders": {"text": {"type": "String"}}},
+  "@replyingTo": {
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
   "clearReply": "Effacer la réponse",
   "openGifs": "Choisir un GIF",
   "gifs": "GIF",
@@ -289,9 +346,24 @@
   "gif": "GIF",
   "dismiss": "Fermer",
   "newComments": "{count, plural, =1{1 nouveau commentaire} other{{count} nouveaux commentaires}}",
-  "@newComments": {"placeholders": {"count": {"type": "int"}}},
+  "@newComments": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "reactionCount": "{reaction}, {count}",
-  "@reactionCount": {"placeholders": {"reaction": {"type": "String"}, "count": {"type": "int"}}},
+  "@reactionCount": {
+    "placeholders": {
+      "reaction": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatTopic": "Sujet de la conversation",
   "chatPostingMuted": "L’hôte a suspendu vos commentaires.",
   "muteChatMemberPrompt": "Cette personne ne pourra pas commenter avant la fin du salon.",
@@ -430,18 +502,52 @@
   "roomJoinNamed": "Rejoindre {room}",
   "roomReturnNamed": "Retourner dans {room}",
   "roomHostedBy": "Animé par {name}",
-  "@roomHostedBy": {"placeholders": {"name": {"type": "String"}}},
+  "@roomHostedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "roomKnownPeople": "Hôte et intervenants",
-  "@roomJoinNamed": {"placeholders": {"room": {"type": "String"}}},
-  "@roomReturnNamed": {"placeholders": {"room": {"type": "String"}}},
+  "@roomJoinNamed": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
+  "@roomReturnNamed": {
+    "placeholders": {
+      "room": {
+        "type": "String"
+      }
+    }
+  },
   "roomJoiningStatus": "Connexion à {room}",
   "roomConnectedStatus": "Connecté à {room}",
   "roomReconnectingStatus": "Reconnexion à {room}",
   "roomDisconnectedStatus": "Déconnecté de {room}",
-  "@roomJoiningStatus": {"placeholders": {"room": {}}},
-  "@roomConnectedStatus": {"placeholders": {"room": {}}},
-  "@roomReconnectingStatus": {"placeholders": {"room": {}}},
-  "@roomDisconnectedStatus": {"placeholders": {"room": {}}},
+  "@roomJoiningStatus": {
+    "placeholders": {
+      "room": {}
+    }
+  },
+  "@roomConnectedStatus": {
+    "placeholders": {
+      "room": {}
+    }
+  },
+  "@roomReconnectingStatus": {
+    "placeholders": {
+      "room": {}
+    }
+  },
+  "@roomDisconnectedStatus": {
+    "placeholders": {
+      "room": {}
+    }
+  },
   "leaveCurrentRoom": "Quittez votre salon actuel pour rejoindre celui-ci.",
   "roomStageInviteTitle": "Invitation à prendre la parole",
   "roomStageInvitedBy": "{name} vous invite à prendre la parole",
@@ -545,7 +651,13 @@
   "preferencesRestored": "Les réglages par défaut sont rétablis.",
   "liveNotifications": "Alertes de direct",
   "liveNotificationsDescription": "Recevoir une alerte lorsque {name} ouvre un salon.",
-  "@liveNotificationsDescription": {"placeholders": {"name": {"type": "String"}}},
+  "@liveNotificationsDescription": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "roomWentLiveAlerts": "Les salons suivis démarrent",
   "roomInvitationAlerts": "Invitations à une salle",
   "replyAlerts": "Réponses à vos commentaires",
@@ -607,7 +719,13 @@
   "avatarUnsupported": "Choisissez une image JPEG ou PNG.",
   "avatarTooLarge": "L’image doit faire 5 Mo maximum.",
   "microMicInviteExpiresIn": "Encore {seconds} s",
-  "@microMicInviteExpiresIn": {"placeholders": {"seconds": {"type": "int"}}},
+  "@microMicInviteExpiresIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "roomPinnedComment": "Commentaire épinglé",
   "microMicInviteFrom": "De {name}",
   "microMicInvitationExpired": "L’invitation Micro-Mic a expiré.",
@@ -615,7 +733,13 @@
   "microMicTurnEnded": "Votre tour est terminé.",
   "microMicAcceptAction": "Accepter l’invitation Micro-Mic",
   "microMicPassAction": "Décliner l’invitation Micro-Mic",
-  "@microMicInviteFrom": {"placeholders": {"name": {"type": "String"}}},
+  "@microMicInviteFrom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "microMicInviteTitle": "Invitation à parler",
   "acceptMicroMicInvite": "Accepter",
   "passMicroMicInvite": "Passer",
@@ -624,9 +748,21 @@
   "microMicSpeaker": "Intervenant Micro-Mic",
   "microMicToggle": "Activer Micro-Mic",
   "microMicSecondsLeft": "Micro-Mic · encore {seconds} s",
-  "@microMicSecondsLeft": {"placeholders": {"seconds": {"type": "int"}}},
+  "@microMicSecondsLeft": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "microMicTimeLeft": "Votre tour bref · encore {seconds} s",
-  "@microMicTimeLeft": {"placeholders": {"seconds": {"type": "int"}}},
+  "@microMicTimeLeft": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "microMicTimeUp": "Votre tour est terminé. Finissez votre idée ou ajoutez 30 secondes.",
   "addMicroMicTime": "Ajouter 30 secondes",
   "profileConversation": "Conversation",
@@ -639,7 +775,13 @@
   "profileInterests": "Centres d’intérêt",
   "profileConversationPreferences": "Préférences de conversation",
   "profileInterestsHelp": "Choisissez jusqu’à {count}",
-  "@profileInterestsHelp": {"placeholders": {"count": {"type": "int"}}},
+  "@profileInterestsHelp": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "profileISpeak": "Je parle",
   "profileImLearning": "J’apprends",
   "profileUsuallyFlexible": "Horaires généralement flexibles",
@@ -648,10 +790,22 @@
   "profileYouAreLive": "Vous êtes en direct",
   "profileLearningGoals": "Objectifs d’apprentissage",
   "profileLearningGoalsHelp": "Choisissez jusqu’à {count}",
-  "@profileLearningGoalsHelp": {"placeholders": {"count": {"type": "int"}}},
+  "@profileLearningGoalsHelp": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "profileAvailability": "Vos moments libres habituels",
   "profileAvailabilityTimezone": "Horaires affichés selon {timezone}",
-  "@profileAvailabilityTimezone": {"placeholders": {"timezone": {"type": "String"}}},
+  "@profileAvailabilityTimezone": {
+    "placeholders": {
+      "timezone": {
+        "type": "String"
+      }
+    }
+  },
   "profileUseDeviceTimezone": "Utiliser le fuseau de l’appareil",
   "profileTimezoneLoading": "Recherche du fuseau horaire…",
   "profileTimezoneUnavailable": "Fuseau horaire introuvable. Réessayez ou effacez les horaires.",
@@ -698,16 +852,46 @@
   "objectiveConfidenceSpeaking": "Être plus à l’aise à l’oral",
   "objectiveJustForFun": "Pour le plaisir",
   "matchReasonSpeaks": "Parle {items}, une langue que vous apprenez",
-  "@matchReasonSpeaks": {"placeholders": {"items": {"type": "String"}}},
+  "@matchReasonSpeaks": {
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
   "matchReasonLearning": "Apprend {items}, une langue que vous parlez",
-  "@matchReasonLearning": {"placeholders": {"items": {"type": "String"}}},
+  "@matchReasonLearning": {
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
   "matchReasonSimilar": "Vous avez un niveau similaire dans vos langues respectives",
   "matchReasonInterests": "Vous aimez tous les deux {items}",
-  "@matchReasonInterests": {"placeholders": {"items": {"type": "String"}}},
+  "@matchReasonInterests": {
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
   "matchReasonObjectives": "Vous apprenez pour la même raison : {items}",
-  "@matchReasonObjectives": {"placeholders": {"items": {"type": "String"}}},
+  "@matchReasonObjectives": {
+    "placeholders": {
+      "items": {
+        "type": "String"
+      }
+    }
+  },
   "matchReasonAvailability": "{hours, plural, one{Vous êtes souvent libres en même temps, environ une heure par semaine} other{Vous êtes souvent libres en même temps, environ # heures par semaine}}",
-  "@matchReasonAvailability": {"placeholders": {"hours": {"type": "int"}}},
+  "@matchReasonAvailability": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
   "activityRuleHotSeat": "Répondez à une question à voix haute.",
   "activityRuleQuiz": "Choisissez la bonne réponse.",
   "activityRuleWord": "Devinez le mot caché.",
@@ -722,7 +906,13 @@
   "activityQuestion": "Question",
   "activityClue": "Indice",
   "activityTurnOf": "Au tour de {name}",
-  "@activityTurnOf": {"placeholders": {"name": {"type": "String"}}},
+  "@activityTurnOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "activityYourTurn": "À vous de jouer",
   "activityTurn": "Tour de jeu",
   "activityVoteCount": "{count, plural, =0{Aucun vote} =1{1 vote} other{{count} votes}}",
@@ -800,9 +990,24 @@
   "lastRoomRecap": "Dernière conversation",
   "roomRecapUnderMinute": "Moins d’une minute",
   "roomRecapMinutes": "{minutes, plural, one{# minute} other{# minutes}}",
-  "@roomRecapMinutes": {"placeholders": {"minutes": {"type": "int"}}},
+  "@roomRecapMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "roomRecapDetails": "{title} · {duration}",
-  "@roomRecapDetails": {"placeholders": {"title": {"type": "String"}, "duration": {"type": "String"}}},
+  "@roomRecapDetails": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
   "dismissRoomRecap": "Masquer le résumé de la conversation",
   "dmArchive": "Archiver",
   "dmArchived": "Archivées",
@@ -1175,7 +1380,13 @@
   "pageNotFoundBody": "Le lien est peut-être ancien ou mal saisi. Retournez aux salons pour continuer.",
   "backToRooms": "Retour aux salons",
   "chatsStaleSaved": "Affichage des conversations enregistrées à {time} pendant l'actualisation.",
-  "@chatsStaleSaved": {"placeholders": {"time": {"type": "String"}}},
+  "@chatsStaleSaved": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "roomTopicPresetJustChatting": "Discussion libre",
   "roomTopicPresetDailyLife": "Vie quotidienne",
   "roomTopicPresetTravelCulture": "Voyage et culture",
@@ -1187,7 +1398,13 @@
   "roomTopicPresetWorkStudy": "Travail et études",
   "roomTopicPresetNewsIdeas": "Actualités et idées",
   "discoveryShowingLanguage": "Salles en {language}",
-  "@discoveryShowingLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "@discoveryShowingLanguage": {
+    "placeholders": {
+      "language": {
+        "type": "String"
+      }
+    }
+  },
   "preJoinRoomDetails": "Avant de rejoindre",
   "messageCopied": "Message copié",
   "messageSending": "Envoi…",
@@ -1243,5 +1460,40 @@
   "achievementHowToEarn": "Comment l’obtenir",
   "achievementNextStep": "Prochaine étape : {title} — {remaining, plural, one{plus que 1} other{plus que {remaining}}}",
   "achievementAllEarned": "Tous les succès obtenus. Beau travail.",
-  "settingsUnavailableHere": "Indisponible pour votre compte pour le moment."
+  "settingsUnavailableHere": "Indisponible pour votre compte pour le moment.",
+  "continueRoom": "Continuer",
+  "roomDetails": "Détails du salon",
+  "roomPeekRules": "Soyez bienveillant, laissez les autres parler et levez la main pour monter sur scène.",
+  "joinMutedListening": "Vous rejoignez micro coupé, d’abord à l’écoute.",
+  "bestMatch": "Meilleure correspondance",
+  "mostActive": "Plus actifs",
+  "sortRooms": "Trier les salons",
+  "recentSearches": "Recherches récentes",
+  "newRoomsPill": "{count, plural, one{1 nouveau salon} other{{count} nouveaux salons}}",
+  "@newRoomsPill": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "notifyMe": "Me prévenir",
+  "notificationsOn": "Notifications activées",
+  "notifyFollowedHosts": "Quand les hôtes que vous suivez passent en direct",
+  "seatsOpen": "{count, plural, =0{Scène complète} one{1 place libre} other{{count} places libres}}",
+  "@seatsOpen": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomQueuePosition": "Vous êtes n°{position} dans la file pour parler",
+  "@roomQueuePosition": {
+    "placeholders": {
+      "position": {
+        "type": "int"
+      }
+    }
+  }
 }
