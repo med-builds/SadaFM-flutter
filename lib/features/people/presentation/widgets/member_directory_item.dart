@@ -93,9 +93,16 @@ class MemberDirectoryItem extends StatelessWidget {
                         ),
                 )
               else
-                Tooltip(
-                  message: context.l.peopleMessagePerson(member.name),
-                  child: DmOpenButton(peerId: member.id),
+                // Same Say hi / Message rule as the directory: Say hi only
+                // when no conversation with them is known yet.
+                DmOpenButton(
+                  peerId: member.id,
+                  peerName: member.name,
+                  offerGreeting: true,
+                  hasKnownChat: hasKnownChat,
+                  peerSpokenLanguages: member.nativeLanguages.isNotEmpty
+                      ? member.nativeLanguages
+                      : [if (member.language.isNotEmpty) member.language],
                 ),
               _menu(context),
             ],

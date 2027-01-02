@@ -24,7 +24,6 @@ class PeopleBrowseHeader extends StatelessWidget {
     required this.learningLanguage,
     required this.onSearch,
     required this.onClearSearch,
-    this.onSearchAll,
     this.modeTrailing,
     required this.onSelectView,
     required this.onOpenFilters,
@@ -40,7 +39,6 @@ class PeopleBrowseHeader extends StatelessWidget {
   final String? spokenLanguage, learningLanguage;
   final ValueChanged<String> onSearch, onSelectView;
   final VoidCallback onClearSearch, onOpenFilters;
-  final VoidCallback? onSearchAll;
   final Widget Function(bool browsing)? modeTrailing;
   final ValueChanged<String?> onSelectSpokenLanguage;
   final VoidCallback onRemoveSpokenFilter, onRemoveLearningFilter;
@@ -56,8 +54,10 @@ class PeopleBrowseHeader extends StatelessWidget {
       final filterCount =
           (spokenLanguage == null ? 0 : 1) + (learningLanguage == null ? 0 : 1);
       final quickOptions = spokenOptions.take(3).toList();
+      // Filters stay visible while searching; typed search still goes to
+      // /users/search (unfiltered), and the note below says so plainly.
       final showQuick =
-          browsing && view == 'for-you' && quickOptions.isNotEmpty;
+          (view == 'for-you' || !browsing) && quickOptions.isNotEmpty;
       final showAppliedSpoken =
           spokenLanguage != null &&
           (!showQuick ||
@@ -219,6 +219,15 @@ class PeopleBrowseHeader extends StatelessWidget {
               ),
             ],
           ),
+          if (!browsing) ...[
+            const SizedBox(height: Space.xs),
+            Text(
+              context.l.peopleFiltersApplyAfterSearch,
+              style: context.text.bodySmall?.copyWith(
+                color: context.colors.onSurfaceVariant,
+              ),
+            ),
+          ],
           if (showAppliedSpoken || learningLanguage != null) ...[
             const SizedBox(height: Space.xs),
             Wrap(
@@ -237,11 +246,6 @@ class PeopleBrowseHeader extends StatelessWidget {
                     code: code,
                     spoken: false,
                     onRemove: onRemoveLearningFilter,
-                  ),
-                if (!browsing && onSearchAll != null)
-                  TextButton(
-                    onPressed: onSearchAll,
-                    child: Text(context.l.peopleSearchAll),
                   ),
               ],
             ),
@@ -438,11 +442,11 @@ class _AppliedLanguage extends StatelessWidget {
           ? context.l.removePeopleSpokenFilter(name)
           : context.l.removePeopleLearningFilter(name),
       onDeleted: onRemove,
-      backgroundColor: spoken
-          ? colors.primaryContainer
-          : colors.tertiaryContainer,
+      // Ocean (primaryContainer) for both roles: selected means selected,
+      // whichever language role it filters.
+      backgroundColor: colors.primaryContainer,
       labelStyle: context.text.labelLarge?.copyWith(
-        color: spoken ? colors.onPrimaryContainer : colors.onTertiaryContainer,
+        color: colors.onPrimaryContainer,
       ),
       materialTapTargetSize: MaterialTapTargetSize.padded,
       visualDensity: VisualDensity.standard,

@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
+import 'package:sadafm_mobile/design_system/resume_gate.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
@@ -51,13 +52,20 @@ class _NotebookPageState extends State<_NotebookPage> {
   String _search = '';
   String? _source, _language;
   late final AppLifecycleListener _lifecycle;
+  // Resume refetch is gated: brief backgroundings do not reload the list.
+  final _resumeGate = SadaResumeGate(minInterval: const Duration(seconds: 60));
   Future<void>? _refreshTask;
   bool _refreshRequested = false;
 
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_refresh()));
+    _resumeGate.markRefreshed();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (_resumeGate.shouldRefresh()) unawaited(_refresh());
+      },
+    );
   }
 
   @override
@@ -95,6 +103,7 @@ class _NotebookPageState extends State<_NotebookPage> {
       return Future.value();
     }
     if (_refreshTask case final task?) return task;
+    _resumeGate.markRefreshed();
     final request = widget.api.list();
     setState(() {
       _entries = request;
@@ -158,9 +167,17 @@ class _NotebookPageState extends State<_NotebookPage> {
           (error is ApiFailure && error.status == 404) ||
           transientReadRetryDelay(0, error) != null;
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              requestMessage(
+                context,
+                error,
+                contextMessage: context.l.notebookSaveFailed,
+              ),
+            ),
+          ),
+        );
       }
     } finally {
       _finishBusy(recheck: recheck, hidePrevious: hidePrevious);
@@ -232,8 +249,8 @@ class _NotebookPageState extends State<_NotebookPage> {
         color: selected ? tone.onContainer : context.colors.onSurfaceVariant,
       ),
       showCheckmark: true,
-      shape: selected ? SadaShapes.pill : SadaShapes.small,
       materialTapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: VisualDensity.standard,
       chipAnimationStyle: SadaMotion.shouldReduceMotion(context)
           ? ChipAnimationStyle(
               enableAnimation: AnimationStyle.noAnimation,
@@ -880,7 +897,7 @@ class _NotebookEditorState extends ConsumerState<_NotebookEditor> {
               child: Text(
                 error is NotebookEditConflict
                     ? context.l.notebookEditConflict
-                    : requestMessage(context, error),
+                    : requestMessage(context, error, isForm: true),
                 style: TextStyle(color: context.colors.error),
               ),
             ),

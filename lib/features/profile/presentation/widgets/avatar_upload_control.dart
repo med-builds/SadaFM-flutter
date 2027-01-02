@@ -1,3 +1,5 @@
+import 'package:sadafm_mobile/core/network/api_client.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -97,7 +99,11 @@ class _AvatarUploadControlState extends State<AvatarUploadControl> {
     if (mounted && !widget.stageOnly) _showMessage(context.l.avatarUpdated);
   }
 
-  void _showError(Object error) => _showMessage(requestMessage(context, error));
+  void _showError(Object error) => _showMessage(switch (error) {
+    ApiFailure(status: 413) => context.l.avatarTooLarge,
+    ApiFailure(status: 400 || 415 || 422) => context.l.avatarUnsupported,
+    _ => requestMessage(context, error),
+  });
 
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)

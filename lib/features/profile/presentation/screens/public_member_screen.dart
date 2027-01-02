@@ -118,12 +118,13 @@ class _MemberState extends ConsumerState<PublicMemberScreen> {
             ),
             const SizedBox(height: Space.md),
           ],
-          const LinearProgressIndicator(),
+          const _ProfileSkeleton(),
         ],
         error: (error, _) => [
           RequestFeedback(
             error,
             () => ref.invalidate(publicMemberProvider(widget.id)),
+            contextMessage: context.l.profileUnavailable,
           ),
         ],
         data: (value) {
@@ -355,13 +356,100 @@ class _PublicLiveRoom extends ConsumerWidget {
             } catch (error) {
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(requestMessage(context, error))),
+                  SnackBar(
+                    content: Text(
+                      requestMessage(
+                        context,
+                        error,
+                        contextMessage: context.l.roomUnavailable,
+                      ),
+                    ),
+                  ),
                 );
               }
             }
           },
         );
       },
+    );
+  }
+}
+
+/// Static first-load placeholder shaped like the identity card and language
+/// tiles. No shimmer, so Reduce Motion/high contrast need no special case.
+class _ProfileSkeleton extends StatelessWidget {
+  const _ProfileSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    Widget bar(double width, double height) => DecoratedBox(
+      decoration: ShapeDecoration(
+        color: colors.surfaceContainerHighest,
+        shape: SadaShapes.pill,
+      ),
+      child: SizedBox(width: width, height: height),
+    );
+    return Semantics(
+      liveRegion: true,
+      label: context.l.loading,
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: Space.sm,
+          children: [
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                color: colors.surfaceContainerLow,
+                shape: SadaShapes.expressiveSurface,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(Space.md),
+                child: Row(
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const SizedBox.square(dimension: 76),
+                    ),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: Space.sm,
+                        children: [bar(160, Space.md), bar(104, Space.sm)],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            for (var tile = 0; tile < 2; tile++)
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colors.surfaceContainerLow,
+                  shape: SadaShapes.surface,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(Space.md),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: bar(180, Space.sm),
+                  ),
+                ),
+              ),
+            Text(
+              context.l.loading,
+              textAlign: TextAlign.center,
+              style: context.text.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

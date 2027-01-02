@@ -180,7 +180,6 @@ class MemberDirectoryView extends StatelessWidget {
           learningLanguage: learningLanguage,
           onSearch: onSearch,
           onClearSearch: onClearSearch,
-          onSearchAll: onClearFilters,
           onSelectView: onSelectView,
           onOpenFilters: onOpenFilters,
           onSelectSpokenLanguage: onSelectSpokenLanguage,
@@ -224,6 +223,22 @@ class MemberDirectoryView extends StatelessWidget {
         ),
         const SizedBox(height: Space.sm),
       ],
+      // Honest search scope: connections search only covers loaded pages;
+      // typed people search is capped by the service page size.
+      if (searchController.text.trim().isNotEmpty &&
+          ((_isConnections && nextPage != null) ||
+              (_isDirectory && members.length >= 30)))
+        Padding(
+          padding: const EdgeInsets.only(bottom: Space.sm),
+          child: Text(
+            _isConnections
+                ? context.l.peopleSearchLoadedOnlyHint
+                : context.l.peopleSearchFirstResults(members.length),
+            style: context.text.bodySmall?.copyWith(
+              color: context.colors.onSurfaceVariant,
+            ),
+          ),
+        ),
     ],
   );
 
@@ -231,12 +246,7 @@ class MemberDirectoryView extends StatelessWidget {
     if (error != null && members.isEmpty)
       _buildError(context, error!)
     else if (isLoading && members.isEmpty)
-      const Padding(
-        padding: EdgeInsets.symmetric(vertical: Space.xxl),
-        child: Center(
-          child: SadaLoadingIndicator(showLabel: true, expressive: true),
-        ),
-      )
+      const _PeopleSkeleton()
     else if (members.isEmpty)
       _buildEmptyState(context)
     else if (error != null)
@@ -247,7 +257,7 @@ class MemberDirectoryView extends StatelessWidget {
     if (isLoading && members.isNotEmpty)
       const Padding(
         padding: EdgeInsets.symmetric(vertical: Space.sm),
-        child: LinearProgressIndicator(),
+        child: Center(child: SadaLoadingIndicator(strokeWidth: 2)),
       ),
     if (moreError != null)
       Padding(
@@ -309,9 +319,9 @@ class MemberDirectoryView extends StatelessWidget {
         text: context.l.enterTwoCharactersToSearch,
       );
     }
-    if (term.length >= 2 &&
-        spokenLanguage == null &&
-        learningLanguage == null) {
+    // Typed search (/users/search) is not language-filtered, so a filtered
+    // empty state would misdescribe an empty search result.
+    if (term.length >= 2) {
       return EmptyContent(
         icon: Icons.person_search_outlined,
         text: context.l.noPeopleFoundTryShorter,
@@ -376,6 +386,75 @@ class MemberDirectoryView extends StatelessWidget {
         onOpenLiveNotifications: () => onOpenLiveNotifications(member),
         onBlock: () => onBlock(member),
         onJoinRoom: () => onJoinRoom(member),
+      ),
+    );
+  }
+}
+
+/// Static first-load placeholder shaped like directory rows. No shimmer, so
+/// Reduce Motion and high contrast need no special case; the loading state
+/// is announced once instead of per placeholder row.
+class _PeopleSkeleton extends StatelessWidget {
+  const _PeopleSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    Widget bar(double width) => DecoratedBox(
+      decoration: ShapeDecoration(
+        color: colors.surfaceContainerHighest,
+        shape: SadaShapes.pill,
+      ),
+      child: SizedBox(width: width, height: Space.sm),
+    );
+    return Semantics(
+      liveRegion: true,
+      label: context.l.loading,
+      child: ExcludeSemantics(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var row = 0; row < 4; row++) ...[
+              if (row > 0) const SizedBox(height: Space.xxs),
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: colors.surfaceContainerLow,
+                  shape: SadaShapes.surface,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(Space.md),
+                  child: Row(
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHighest,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const SizedBox.square(dimension: 48),
+                      ),
+                      const SizedBox(width: Space.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: Space.sm,
+                          children: [bar(140), bar(96)],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: Space.md),
+            Text(
+              context.l.loading,
+              textAlign: TextAlign.center,
+              style: context.text.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -271,6 +271,7 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
     String bio, {
     String? username,
     ProfileDetails? details,
+    String? countryCode,
     ProfileEditValues? baseline,
   }) async {
     final api = _api;
@@ -285,6 +286,7 @@ class MemberProfileController extends AsyncNotifier<MemberProfile?> {
       bio,
       username ?? base.username,
       details ?? base.details,
+      countryCode: countryCode ?? base.countryCode,
     );
     final intended = desired.changesFrom(base);
     if (intended.isEmpty) return;

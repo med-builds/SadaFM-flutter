@@ -10,8 +10,9 @@ class ProfileEditValues {
     this.name,
     this.bio,
     this.username,
-    this.details,
-  );
+    this.details, {
+    this.countryCode = '',
+  });
 
   factory ProfileEditValues.fromMember(MemberProfile member) =>
       ProfileEditValues(
@@ -20,6 +21,7 @@ class ProfileEditValues {
         member.bio,
         member.username,
         member.details,
+        countryCode: member.countryCode?.trim().toUpperCase() ?? '',
       );
   factory ProfileEditValues.fromJson(Map<String, dynamic> data) =>
       ProfileEditValues(
@@ -28,15 +30,23 @@ class ProfileEditValues {
         data['bio'] as String,
         data['username'] as String,
         ProfileDetails.fromJson(data),
+        // Older restored drafts predate the country field.
+        countryCode: (data['countryCode'] as String? ?? '')
+            .trim()
+            .toUpperCase(),
       );
 
   final String id, name, bio, username;
+
+  /// ISO country code, or '' for no country (the web editor clears with '').
+  final String countryCode;
   final ProfileDetails details;
 
   Map<String, dynamic> get fields => {
     'displayName': name.trim(),
     'bio': bio.trim(),
     'username': username.trim(),
+    'countryCode': countryCode.trim().toUpperCase(),
     ...details.toJson(),
   };
 
