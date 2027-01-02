@@ -1,0 +1,18 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["REPLACE_TEAM_ID.com.sadafm.mobile"],
+        "components": [
+          { "/": "/rooms/*" },
+          { "/": "/room/*" },
+          { "/": "/chats/*" },
+          { "/": "/people/*" },
+          { "/": "/profile/*" },
+          { "/": "/about" },
+          { "/": "/privacy" }
+        ]
+      }
+    ]
+  }
+}

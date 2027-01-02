@@ -1,0 +1,14 @@
+{
+  "AUTH0_DOMAIN": "dev-fffl5f080xabhazz.us.auth0.com",
+  "AUTH0_NATIVE_CLIENT_ID": "6vq0D7RMKmPHl5SqRR8r2yhK89YZ0ZLc",
+  "AUTH0_AUDIENCE": "https://api.jtalk.app",
+  "USER_API_ORIGIN": "https://sadafm.com",
+  "LIVE_API_ORIGIN": "https://sadafm.com",
+  "FIREBASE_PROJECT_ID": "sadafm-push",
+  "FIREBASE_MESSAGING_SENDER_ID": "512182400031",
+  "FIREBASE_ANDROID_APP_ID": "1:512182400031:android:2c3a6f55ffebfc0cee112a",
+  "FIREBASE_ANDROID_API_KEY": "AIzaSyAc6tKrOlx2yVPL2P22deb2BR6-E7WftFo",
+  "FIREBASE_IOS_APP_ID": "1:512182400031:ios:e613b321acfc0194ee112a",
+  "FIREBASE_IOS_API_KEY": "AIzaSyCaLwjttuz6BR3Xyt_pxry6EWu2benqjyw",
+  "MESSAGING_ENABLED": true
+}
