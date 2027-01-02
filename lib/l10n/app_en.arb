@@ -106,8 +106,8 @@
   "close": "Close",
   "roomEnded": "Room ended",
   "roomSettings": "Room settings",
-  "roomTitle": "Room name",
-  "roomTitleRequired": "Enter a room name.",
+  "roomTitle": "Room title",
+  "roomTitleRequired": "Enter a room title",
   "roomTopic": "Pinned topic",
   "stageSeats": "Stage seats (including host)",
   "saveChanges": "Save changes",
@@ -161,7 +161,7 @@
   "findPeople": "Find your people",
   "discoveryHappeningNow": "Happening now",
   "discoveryLiveCount": "{count} live",
-  "@discoveryLiveCount": { "placeholders": { "count": { "type": "int" } } },
+  "@discoveryLiveCount": {"placeholders": {"count": {"type": "int"}}},
   "liveConversations": "Live conversations",
   "showAnotherTopic": "Show another topic",
   "useAsRoomTitle": "Use as room title",
@@ -214,13 +214,9 @@
   "topicInLanguage": "Topic in {language}",
   "@topicInLanguage": {"placeholders": {"language": {"type": "String"}}},
   "audioOnly": "Audio only",
-  "@audioOnly": {
-    "description": "Short descriptor under the Rooms heading; voice conversations have no video."
-  },
+  "@audioOnly": {"description": "Short descriptor under the Rooms heading; voice conversations have no video."},
   "viewRoom": "View room",
-  "@viewRoom": {
-    "description": "Room-card action that opens room details before joining."
-  },
+  "@viewRoom": {"description": "Room-card action that opens room details before joining."},
   "searchRooms": "Search rooms",
   "discoveryAllRooms": "All rooms",
   "discoveryNoLoadedMatches": "No matching loaded rooms",
@@ -256,13 +252,7 @@
   "roomShowFewerSpeakers": "Show fewer speakers",
   "roomShowFullStage": "Show full stage",
   "roomStagePresence": "{speakers}/{capacity} on stage · {listeners, plural, =0{No listeners} =1{1 person listening} other{{listeners} listening}}",
-  "@roomStagePresence": {
-    "placeholders": {
-      "speakers": { "type": "int" },
-      "capacity": { "type": "int" },
-      "listeners": { "type": "int" }
-    }
-  },
+  "@roomStagePresence": {"placeholders": {"speakers": {"type": "int"}, "capacity": {"type": "int"}, "listeners": {"type": "int"}}},
   "pinnedChatTopic": "Pinned chat topic",
   "setChatTopic": "Set topic",
   "editChatTopic": "Edit topic",
@@ -351,44 +341,18 @@
   "mute": "Mute",
   "unmute": "Unmute",
   "createRoom": "Create room",
-  "roomTitle": "Room title",
-  "roomTitleRequired": "Enter a room title",
   "twoTruths": "Two Truths",
   "storyChain": "Story Chain",
   "wordChain": "Word chain",
   "addMoreWordClues": "Continue with more clues",
   "addAnotherClue": "Add another clue",
   "wordChainClue": "Clue {number}",
-  "@wordChainClue": {
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
+  "@wordChainClue": {"placeholders": {"number": {"type": "int"}}},
   "wordChainPrompt": "Clue",
   "wordChainAnswer": "Answer {number}",
-  "@wordChainAnswer": {
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
+  "@wordChainAnswer": {"placeholders": {"number": {"type": "int"}}},
   "wordChainProgress": "Clue {current} of {total} · {remaining} remaining",
-  "@wordChainProgress": {
-    "placeholders": {
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      },
-      "remaining": {
-        "type": "int"
-      }
-    }
-  },
+  "@wordChainProgress": {"placeholders": {"current": {"type": "int"}, "total": {"type": "int"}, "remaining": {"type": "int"}}},
   "nextWordInChain": "Next clue",
   "stopWordChain": "Stop chain",
   "stopWordChainPrompt": "The remaining clues will be removed from this activity.",
@@ -406,13 +370,7 @@
   "alertClearCategory": "Clear {category} alerts",
   "alertClearIncludesOlder": "This includes older alerts you haven’t loaded.",
   "alertOpenRoom": "Open room",
-  "@alertClearCategory": {
-    "placeholders": {
-      "category": {
-        "type": "String"
-      }
-    }
-  },
+  "@alertClearCategory": {"placeholders": {"category": {"type": "String"}}},
   "noAlerts": "No notifications in this category",
   "notificationFilter": "Filter alerts",
   "notificationSettings": "Notification settings",
@@ -482,40 +440,27 @@
   "roomJoinNamed": "Join {room}",
   "roomReturnNamed": "Return to {room}",
   "roomHostedBy": "Hosted by {name}",
-  "@roomHostedBy": { "placeholders": { "name": { "type": "String" } } },
+  "@roomHostedBy": {"placeholders": {"name": {"type": "String"}}},
   "roomKnownPeople": "Host and speakers",
-  "@roomJoinNamed": { "placeholders": { "room": { "type": "String" } } },
-  "@roomReturnNamed": { "placeholders": { "room": { "type": "String" } } },
+  "@roomJoinNamed": {"placeholders": {"room": {"type": "String"}}},
+  "@roomReturnNamed": {"placeholders": {"room": {"type": "String"}}},
   "roomJoiningStatus": "Joining {room}",
   "roomConnectedStatus": "Connected to {room}",
   "roomReconnectingStatus": "Reconnecting to {room}",
   "roomDisconnectedStatus": "Disconnected from {room}",
-  "@roomJoiningStatus": { "placeholders": { "room": {} } },
-  "@roomConnectedStatus": { "placeholders": { "room": {} } },
-  "@roomReconnectingStatus": { "placeholders": { "room": {} } },
-  "@roomDisconnectedStatus": { "placeholders": { "room": {} } },
+  "@roomJoiningStatus": {"placeholders": {"room": {}}},
+  "@roomConnectedStatus": {"placeholders": {"room": {}}},
+  "@roomReconnectingStatus": {"placeholders": {"room": {}}},
+  "@roomDisconnectedStatus": {"placeholders": {"room": {}}},
   "leaveCurrentRoom": "Leave your current room to enter this one.",
   "roomStageInviteTitle": "Stage invitation",
   "roomStageInvitedBy": "{name} invited you to speak",
-  "@roomStageInvitedBy": {
-    "description": "Name of the person who sent the stage invitation.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
+  "@roomStageInvitedBy": {"description": "Name of the person who sent the stage invitation.", "placeholders": {"name": {"type": "String"}}},
   "roomStageInviteMuted": "You’ll join muted.",
   "roomStageInviteJoin": "Join stage",
   "roomStageInviteExpired": "Invitation expired.",
   "roomStageInviteTimeLeft": "{seconds}s left",
-  "@roomStageInviteTimeLeft": {
-    "placeholders": {
-      "seconds": {
-        "type": "int"
-      }
-    }
-  },
+  "@roomStageInviteTimeLeft": {"placeholders": {"seconds": {"type": "int"}}},
   "acceptInvite": "Accept stage invitation",
   "joinMicroMic": "Take a Micro-Mic turn",
   "findPartner": "Find a language partner",
@@ -562,58 +507,20 @@
   "unfollow": "Unfollow",
   "showMore": "Show more",
   "noBadges": "No achievements to show yet.",
-  "@roomAttendance": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "@transferHostConfirm": {
-    "placeholders": {
-      "name": {}
-    }
-  },
-  "@hostTransferred": {
-    "placeholders": {
-      "name": {}
-    }
-  },
-  "@kickConfirmTitle": {
-    "placeholders": {
-      "name": {}
-    }
-  },
-  "@kickConfirmMessage": {
-    "placeholders": {
-      "name": {}
-    }
-  },
-  "@participantRemoved": {
-    "placeholders": {
-      "name": {}
-    }
-  },
+  "@roomAttendance": {"placeholders": {"count": {"type": "int"}}},
+  "@transferHostConfirm": {"placeholders": {"name": {}}},
+  "@hostTransferred": {"placeholders": {"name": {}}},
+  "@kickConfirmTitle": {"placeholders": {"name": {}}},
+  "@kickConfirmMessage": {"placeholders": {"name": {}}},
+  "@participantRemoved": {"placeholders": {"name": {}}},
   "practiceLanguage": "Conversation language",
   "raisedHands": "Raised hands",
   "bringToStage": "Bring to stage",
   "inviteToStage": "Invite to speak",
   "statementNumber": "Statement {number}",
-  "@statementNumber": {
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
+  "@statementNumber": {"placeholders": {"number": {"type": "int"}}},
   "optionNumber": "Option {number}",
-  "@optionNumber": {
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
+  "@optionNumber": {"placeholders": {"number": {"type": "int"}}},
   "storyOpening": "Start the sentence",
   "activityPrompt": "Question or prompt",
   "secretWord": "Secret answer",
@@ -639,41 +546,11 @@
   "alertRoomInvite": "{name} invited you to a room",
   "alertMention": "{name} mentioned you in a room",
   "alertReply": "{name} replied to your comment",
-  "@alertFollower": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "@alertWentLive": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "@alertRoomInvite": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "@alertMention": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "@alertReply": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
+  "@alertFollower": {"placeholders": {"name": {"type": "String"}}},
+  "@alertWentLive": {"placeholders": {"name": {"type": "String"}}},
+  "@alertRoomInvite": {"placeholders": {"name": {"type": "String"}}},
+  "@alertMention": {"placeholders": {"name": {"type": "String"}}},
+  "@alertReply": {"placeholders": {"name": {"type": "String"}}},
   "joinStage": "Join the stage",
   "moderatorRole": "Moderator",
   "allowSpeaking": "Allow microphone use",
@@ -686,20 +563,8 @@
   "manageParticipant": "Manage {name}",
   "grantModeratorConfirm": "Make {name} a moderator?",
   "moderatorPrivileges": "Moderators can invite speakers, manage microphones and move speakers to the audience.",
-  "@manageParticipant": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "@grantModeratorConfirm": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
+  "@manageParticipant": {"placeholders": {"name": {"type": "String"}}},
+  "@grantModeratorConfirm": {"placeholders": {"name": {"type": "String"}}},
   "micPermissionHelp": "To speak, allow microphone access for SadaFM in your phone settings, then tap Unmute.",
   "micUnavailable": "The microphone is unavailable. Check your audio device and try again.",
   "roomInviteAccess": "Who can invite you",
@@ -714,9 +579,7 @@
   "preferencesRestored": "Default settings restored.",
   "liveNotifications": "Live alerts",
   "liveNotificationsDescription": "Get notified when {name} starts a room.",
-  "@liveNotificationsDescription": {
-    "placeholders": { "name": { "type": "String" } }
-  },
+  "@liveNotificationsDescription": {"placeholders": {"name": {"type": "String"}}},
   "roomWentLiveAlerts": "Rooms you follow go live",
   "roomInvitationAlerts": "Room invitations",
   "replyAlerts": "Replies to your comments",
@@ -779,7 +642,7 @@
   "avatarUnsupported": "Choose a JPEG or PNG image.",
   "avatarTooLarge": "Image must be 5 MB or less.",
   "microMicInviteExpiresIn": "{seconds}s left",
-  "@microMicInviteExpiresIn": { "placeholders": { "seconds": { "type": "int" } } },
+  "@microMicInviteExpiresIn": {"placeholders": {"seconds": {"type": "int"}}},
   "roomPinnedComment": "Pinned comment",
   "microMicInviteFrom": "From {name}",
   "microMicInvitationExpired": "Micro-Mic invitation expired.",
@@ -796,13 +659,9 @@
   "microMicSpeaker": "Micro-Mic speaker",
   "microMicToggle": "Enable Micro-Mic",
   "microMicSecondsLeft": "Micro-Mic · {seconds}s left",
-  "@microMicSecondsLeft": {
-    "placeholders": { "seconds": { "type": "int" } }
-  },
+  "@microMicSecondsLeft": {"placeholders": {"seconds": {"type": "int"}}},
   "microMicTimeLeft": "Your short turn · {seconds}s left",
-  "@microMicTimeLeft": {
-    "placeholders": { "seconds": { "type": "int" } }
-  },
+  "@microMicTimeLeft": {"placeholders": {"seconds": {"type": "int"}}},
   "microMicTimeUp": "Your short turn is up. Finish your thought or add 30 seconds.",
   "addMicroMicTime": "Add 30 seconds",
   "profileConversation": "Conversation",
@@ -919,7 +778,7 @@
   "roomMentionNoMatches": "No matching room participants",
   "roomMentionLimit": "You can add up to 10 mentions per comment.",
   "roomJumpToOriginal": "Jump to original comment",
-  "roomMentionSearching": "Searching room participants",
+  "roomMentionSearching": "Checking loaded participants",
   "roomMentionMoreMatches": "More matches",
   "roomMentionMoreListeners": "More listeners",
   "roomParticipantActionUnavailable": "This action is no longer available. Check the current room.",
@@ -931,13 +790,7 @@
   "createRoomSwitchAction": "Leave and create",
   "createRoomSwitchDetails": "Creating a new room requires leaving your current conversation.",
   "navUnreadAlerts": "{count, plural, one{1 unread alert} other{{count} unread alerts}}",
-  "@navUnreadAlerts": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@navUnreadAlerts": {"placeholders": {"count": {"type": "int"}}},
   "onboardingAbout": "About you",
   "onboardingLanguages": "Your languages",
   "onboardingPersonalize": "Make it yours",
@@ -962,23 +815,8 @@
   "onboardingFewerInterests": "Show fewer interests",
   "onboardingTextLimit": "Use no more than {limit} characters.",
   "onboardingSaving": "Saving profile",
-  "@onboardingProgress": {
-    "placeholders": {
-      "step": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "@onboardingTextLimit": {
-    "placeholders": {
-      "limit": {
-        "type": "int"
-      }
-    }
-  },
+  "@onboardingProgress": {"placeholders": {"step": {"type": "int"}, "total": {"type": "int"}}},
+  "@onboardingTextLimit": {"placeholders": {"limit": {"type": "int"}}},
   "roomRecommendationLearningLanguage": "Your learning language",
   "alertLiveNow": "Live now",
   "profileNewFollowers": "New followers",
@@ -996,33 +834,9 @@
   "alertGroupedRooms": "{actor} started {count} rooms",
   "alertGroupedComments": "{count} room alerts from {actor}",
   "alertViewLiveRooms": "View live rooms",
-  "@alertGroupedFollowers": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "@alertGroupedRooms": {
-    "placeholders": {
-      "actor": {
-        "type": "String"
-      },
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "@alertGroupedComments": {
-    "placeholders": {
-      "actor": {
-        "type": "String"
-      },
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@alertGroupedFollowers": {"placeholders": {"count": {"type": "int"}}},
+  "@alertGroupedRooms": {"placeholders": {"actor": {"type": "String"}, "count": {"type": "int"}}},
+  "@alertGroupedComments": {"placeholders": {"actor": {"type": "String"}, "count": {"type": "int"}}},
   "roomRecommendationFollowedHost": "Someone you follow",
   "discoveryExpressionOfDay": "Expression of the day",
   "lastRoomRecap": "Last conversation",
@@ -1119,23 +933,8 @@
   "quizPack": "Quiz pack",
   "quizPackQuestionCount": "{count} questions",
   "quizRoundProgress": "Question {current} of {total}",
-  "@quizPackQuestionCount": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "@quizRoundProgress": {
-    "placeholders": {
-      "current": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
+  "@quizPackQuestionCount": {"placeholders": {"count": {"type": "int"}}},
+  "@quizRoundProgress": {"placeholders": {"current": {"type": "int"}, "total": {"type": "int"}}},
   "quizFlagClue": "Flag to identify",
   "quizFlagUnavailable": "Flag unavailable for this question.",
   "quizFlagClueUs": "Red and white stripes with a blue rectangle full of white stars in the top left.",
@@ -1242,20 +1041,8 @@
   "quizQuestionNumber": "Question {number}",
   "quizRemoveQuestion": "Remove question {number}",
   "quizDifferentOptions": "Enter two different answers.",
-  "@quizQuestionNumber": {
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
-  "@quizRemoveQuestion": {
-    "placeholders": {
-      "number": {
-        "type": "int"
-      }
-    }
-  },
+  "@quizQuestionNumber": {"placeholders": {"number": {"type": "int"}}},
+  "@quizRemoveQuestion": {"placeholders": {"number": {"type": "int"}}},
   "roomOriginalUnavailable": "Original comment unavailable",
   "publicPrivacyPolicy": "Privacy policy",
   "publicAboutSada": "About SadaFM",
@@ -1273,11 +1060,11 @@
   "roomBannerMicWaiting": "Updating microphone availability…",
   "roomBannerHostProfile": "Open {name}’s profile",
   "@roomBannerHostProfile": {"placeholders": {"name": {"type": "String"}}},
-  "notebook": "Notebook",
-  "myNotebook": "My notebook",
+  "notebook": "Saved words",
+  "myNotebook": "My saved words",
   "notebookEmpty": "Nothing saved yet",
   "notebookEmptyHint": "Save a revealed word in Word Clue to find it here.",
-  "notebookSearch": "Search your notebook",
+  "notebookSearch": "Search your saved words",
   "notebookNoMatches": "No matches",
   "notebookTodayReview": "Today’s review",
   "notebookShowContext": "Show saved context",
@@ -1290,9 +1077,9 @@
   "notebookContext": "Context",
   "notebookNote": "My note (optional)",
   "notebookRemove": "Remove saved item?",
-  "notebookSave": "Save to Notebook",
-  "notebookSaved": "Saved to Notebook",
-  "notebookSaveFailed": "Couldn’t save to Notebook. Try again.",
+  "notebookSave": "Save word",
+  "notebookSaved": "Word saved",
+  "notebookSaveFailed": "Couldn’t save the word. Try again.",
   "settingsExperience": "Experience",
   "settingsYourAccount": "Your account",
   "searchConnections": "Search loaded connections",
@@ -1379,13 +1166,7 @@
   "roomAudioPreferSpeaker": "Prefer speaker",
   "roomAudioPreferEarpiece": "Prefer earpiece",
   "roomAudioAccessoryPriority": "Headphones may take priority.",
-  "@roomAudioPlayingOn": {
-    "placeholders": {
-      "device": {
-        "type": "String"
-      }
-    }
-  },
+  "@roomAudioPlayingOn": {"placeholders": {"device": {"type": "String"}}},
   "microMicInviteDetails": "Invitation details",
   "activityStudio": "Activity studio",
   "activityRecommended": "For this room",
@@ -1444,5 +1225,104 @@
   "wordClueRound": "Clue {current}/{total}",
   "@wordClueRound": {"placeholders": {"current": {"type": "int"}, "total": {"type": "int"}}},
   "wordClueHintAction": "Letter hint",
-  "wordClueRevealAction": "Reveal answer"
+  "wordClueRevealAction": "Reveal answer",
+  "soloRoomClosingIn": "This room closes in {seconds}s if no one joins.",
+  "@soloRoomClosingIn": {"placeholders": {"seconds": {"type": "int"}}},
+  "soloRoomExtensionOffer": "Stay live adds {minutes} min. The room closes in {seconds}s if no one joins.",
+  "@soloRoomExtensionOffer": {"placeholders": {"minutes": {"type": "int"}, "seconds": {"type": "int"}}},
+  "soloRoomNoExtensionsLeft": "No extensions left. The room closes in {seconds}s if no one joins.",
+  "@soloRoomNoExtensionsLeft": {"placeholders": {"seconds": {"type": "int"}}},
+  "roomInviteFollowingSuggestions": "People you follow",
+  "roomInviteNoFollowing": "No followed people available to invite. Search by name or username.",
+  "audienceLoadedOnlyHint": "Searches loaded listeners only. Load more to include the rest.",
+  "roomMentionLoadedOnly": "Matches from loaded participants only",
+  "roomMentionNoLoadedMatches": "No matches in loaded participants",
+  "discoveryStaleRooms": "Showing rooms saved at {time} while refreshing.",
+  "@discoveryStaleRooms": {"placeholders": {"time": {"type": "String"}}},
+  "roomHandRaiseCount": "{count} hand(s) raised",
+  "@roomHandRaiseCount": {"placeholders": {"count": {"type": "int"}}},
+  "pageNotFound": "This page doesn't exist",
+  "pageNotFoundBody": "The link may be old or mistyped. Head back to the rooms to keep going.",
+  "backToRooms": "Back to rooms",
+  "chatsStaleSaved": "Showing chats saved at {time} while refreshing.",
+  "@chatsStaleSaved": {"placeholders": {"time": {"type": "String"}}},
+  "roomTopicPresetJustChatting": "Just chatting",
+  "roomTopicPresetDailyLife": "Daily life",
+  "roomTopicPresetTravelCulture": "Travel & culture",
+  "roomTopicPresetFoodCooking": "Food & cooking",
+  "roomTopicPresetMoviesBooks": "Movies & books",
+  "roomTopicPresetMusicHobbies": "Music & hobbies",
+  "roomTopicPresetPronunciation": "Pronunciation",
+  "roomTopicPresetGrammarVocabulary": "Grammar & vocabulary",
+  "roomTopicPresetWorkStudy": "Work & study",
+  "roomTopicPresetNewsIdeas": "News & ideas",
+  "discoveryShowingLanguage": "Showing {language} rooms",
+  "@discoveryShowingLanguage": {"placeholders": {"language": {"type": "String"}}},
+  "preJoinRoomDetails": "Before you join",
+  "messageCopied": "Message copied",
+  "messageSending": "Sending…",
+  "messageSendFailed": "Couldn't send",
+  "showOriginal": "Show original",
+  "showTranslation": "Show translation",
+  "translating": "Translating…",
+  "sendGif": "Send GIF",
+  "activityListenerStageOnly": "Speaking turns are for people on stage. Raise your hand to join in — you can still follow along here.",
+  "activityStarting": "Starting activity…",
+  "dmSearchLoadedOnlyHint": "Searching loaded chats only. Show more to include older chats.",
+  "dmNoLoadedMatches": "No matches in loaded chats",
+  "peopleSearchLoadedOnlyHint": "Searching loaded connections only. Show more to include the rest.",
+  "peopleSearchFirstResults": "Showing the first {count} matches. Try a longer search to narrow them.",
+  "@peopleSearchFirstResults": {"placeholders": {"count": {"type": "int"}}},
+  "peopleFiltersApplyAfterSearch": "Language filters apply to browsing, not search. They stay saved for when you clear the search.",
+  "settingsSaved": "Saved",
+  "chatSavedMuted": "Saved · Muted for 24 hours",
+  "chatSavedUnmuted": "Saved · Unmuted",
+  "chatSavedArchived": "Saved · Archived",
+  "chatSavedUnarchived": "Saved · Unarchived",
+  "chatSavedPinned": "Saved · Pinned",
+  "chatSavedUnpinned": "Saved · Unpinned",
+  "blockedPersonSaved": "{name} blocked",
+  "@blockedPersonSaved": {"placeholders": {"name": {"type": "String"}}},
+  "unblockedPersonSaved": "{name} unblocked",
+  "@unblockedPersonSaved": {"placeholders": {"name": {"type": "String"}}},
+  "unfollowedPersonSaved": "Unfollowed {name}",
+  "@unfollowedPersonSaved": {"placeholders": {"name": {"type": "String"}}},
+  "dmDeclineConfirm": "Decline this message request?",
+  "dmDeclineHint": "This request will be removed. This can't be undone here.",
+  "dmReplyUnavailableDraft": "Finish or discard your current draft first",
+  "dmCorrectUnavailableOwn": "You can't correct your own message",
+  "dmCorrectUnavailableKind": "Only text messages can be corrected",
+  "dmUnavailableReason": "This chat isn't active",
+  "dmActionUnavailableReason": "{action} unavailable: {reason}",
+  "@dmActionUnavailableReason": {"placeholders": {"action": {"type": "String"}, "reason": {"type": "String"}}},
+  "dmCorrectionNoResolution": "Chat corrections are suggestions only — there is no accept or dismiss here. Reply if you want to discuss it.",
+  "dmVoiceDiscardConfirm": "Discard this voice note?",
+  "dmVoiceDiscardHint": "The recording will be deleted and not sent.",
+  "dmVoiceSecondsLeft": "{seconds}s left",
+  "@dmVoiceSecondsLeft": {"placeholders": {"seconds": {"type": "int"}}},
+  "dmPausePlayback": "Pause voice note",
+  "dmResumePlayback": "Resume voice note",
+  "dmGifPreview": "Preview GIF",
+  "alertMarkAllReadCount": "Mark all read ({count})",
+  "@alertMarkAllReadCount": {"placeholders": {"count": {"type": "int"}}},
+  "alertGroupedFollowersNamed": "{names} and {count} others followed you",
+  "@alertGroupedFollowersNamed": {"placeholders": {"names": {"type": "String"}, "count": {"type": "int"}}},
+  "alertGroupedMentions": "{count} mentions from {actor}",
+  "@alertGroupedMentions": {"placeholders": {"count": {"type": "int"}, "actor": {"type": "String"}}},
+  "alertGroupedReplies": "{count} replies from {actor}",
+  "@alertGroupedReplies": {"placeholders": {"count": {"type": "int"}, "actor": {"type": "String"}}},
+  "dmReportNoMessage": "No message from them to report yet",
+  "welcomeExamplePhotos": "Illustrative photos",
+  "signOutConfirmTitle": "Sign out?",
+  "signOutConfirmBody": "You can sign in again anytime.",
+  "onboardingSkip": "Skip for now",
+  "profileChangesSaved": "Profile saved.",
+  "unsavedChangesTitle": "Discard changes?",
+  "unsavedChangesBody": "You have unsaved profile changes.",
+  "keepEditing": "Keep editing",
+  "achievementHowToEarn": "How to earn it",
+  "achievementNextStep": "Next step: {title} — {remaining, plural, one{1 to go} other{{remaining} to go}}",
+  "achievementAllEarned": "Every achievement earned. Nice work.",
+  "settingsUnavailableHere": "Not available for your account right now.",
+  "@achievementNextStep": {"placeholders": {"title": {"type": "String"}, "remaining": {"type": "int"}}}
 }

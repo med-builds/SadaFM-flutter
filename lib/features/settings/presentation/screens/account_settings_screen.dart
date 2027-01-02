@@ -33,7 +33,17 @@ class _SettingsState extends ConsumerState<AccountSettingsScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            requestMessage(
+              context,
+              error,
+              contextMessage: context.l.settingsFeatureUnavailable,
+            ),
+          ),
+        ),
+      );
   }
 
   Future<void> update({
@@ -142,34 +152,40 @@ class _SettingsState extends ConsumerState<AccountSettingsScreen> {
         body: SafeArea(
           child: PageBody(
             children: [
-              if (preferencesState.isLoading) const LinearProgressIndicator(),
-              if (preferencesState.hasError)
-                RequestFeedback(
-                  preferencesState.error!,
-                  () => ref.invalidate(accountPreferencesProvider),
-                ),
-              SettingsIndex(
-                appearance: preferences == null
-                    ? null
-                    : appearanceSummary(
-                        context,
-                        preferences.theme,
-                        preferences.locale,
-                      ),
-                categories: [
-                  SettingsCategory.appearance,
-                  SettingsCategory.notifications,
-                  if (preferences?.stageHandRaiseSound != null ||
-                      preferences?.stageHandRaiseVibration != null)
+              // First load: reserve the index shape instead of showing a
+              // partial category list that grows (Voice/Activities and the
+              // appearance summary only exist once preferences arrive).
+              if (preferencesState.isLoading && preferences == null)
+                const _SettingsIndexSkeleton()
+              else ...[
+                if (preferencesState.hasError)
+                  RequestFeedback(
+                    preferencesState.error!,
+                    () => ref.invalidate(accountPreferencesProvider),
+                    contextMessage: context.l.settingsFeatureUnavailable,
+                  ),
+                SettingsIndex(
+                  appearance: preferences == null
+                      ? null
+                      : appearanceSummary(
+                          context,
+                          preferences.theme,
+                          preferences.locale,
+                        ),
+                  categories: [
+                    SettingsCategory.appearance,
+                    SettingsCategory.notifications,
+                    // Always listed: a null server field opens a framed
+                    // unavailable state, not a missing category.
                     SettingsCategory.voice,
-                  if (preferences?.engagement != null)
                     SettingsCategory.activities,
-                  SettingsCategory.privacy,
-                  SettingsCategory.account,
-                ],
-                onOpen: (category) =>
-                    context.push('/settings/${category.name}'),
-              ),
+                    SettingsCategory.privacy,
+                    SettingsCategory.account,
+                  ],
+                  onOpen: (category) =>
+                      context.push('/settings/${category.name}'),
+                ),
+              ],
             ],
           ),
         ),
@@ -182,23 +198,13 @@ class _SettingsState extends ConsumerState<AccountSettingsScreen> {
       appBar: settingsAppBar(
         context,
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(Space.xxs),
-          child: saving
-              ? SadaMotion.shouldReduceMotion(context)
-                    ? Semantics(
-                        liveRegion: true,
-                        label: context.l.loading,
-                        child: SizedBox(
-                          height: Space.xxs,
-                          width: double.infinity,
-                          child: ColoredBox(color: context.colors.primary),
-                        ),
-                      )
-                    : LinearProgressIndicator(
-                        minHeight: Space.xxs,
-                        semanticsLabel: context.l.loading,
-                      )
-              : const SizedBox(height: Space.xxs),
+          preferredSize: const Size.fromHeight(Space.xl),
+          child: SizedBox(
+            height: Space.xl,
+            child: saving
+                ? const Center(child: SadaLoadingIndicator(strokeWidth: 2))
+                : null,
+          ),
         ),
         title: category == SettingsCategory.notifications
             ? context.l.notificationSettings
@@ -218,6 +224,7 @@ class _SettingsState extends ConsumerState<AccountSettingsScreen> {
                 error: (e, _) => RequestFeedback(
                   e,
                   () => ref.invalidate(accountPreferencesProvider),
+                  contextMessage: context.l.settingsFeatureUnavailable,
                 ),
                 data: (preferences) => AccountPreferencesForm(
                   preferences: preferences,
@@ -313,4 +320,89 @@ class _SettingsState extends ConsumerState<AccountSettingsScreen> {
       );
     },
   );
+}
+
+/// Static placeholder for the compact settings index while preferences load,
+/// so categories do not pop in one by one. No shimmer (Reduce Motion safe).
+class _SettingsIndexSkeleton extends StatelessWidget {
+  const _SettingsIndexSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      liveRegion: true,
+      label: context.l.loading,
+      child: ExcludeSemantics(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Space.sm,
+              children: [
+                for (var row = 0; row < 6; row++)
+                  DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: colors.surfaceContainerLow,
+                      shape: SadaShapes.surface,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(Space.md),
+                      child: Row(
+                        children: [
+                          DecoratedBox(
+                            decoration: ShapeDecoration(
+                              color: colors.surfaceContainerHighest,
+                              shape: SadaShapes.large,
+                            ),
+                            child: const SizedBox.square(dimension: 40),
+                          ),
+                          const SizedBox(width: Space.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: Space.sm,
+                              children: [
+                                DecoratedBox(
+                                  decoration: ShapeDecoration(
+                                    color: colors.surfaceContainerHighest,
+                                    shape: SadaShapes.pill,
+                                  ),
+                                  child: const SizedBox(
+                                    width: 140,
+                                    height: Space.sm,
+                                  ),
+                                ),
+                                DecoratedBox(
+                                  decoration: ShapeDecoration(
+                                    color: colors.surfaceContainerHighest,
+                                    shape: SadaShapes.pill,
+                                  ),
+                                  child: const SizedBox(
+                                    width: 200,
+                                    height: Space.sm,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Text(
+                  context.l.loading,
+                  textAlign: TextAlign.center,
+                  style: context.text.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

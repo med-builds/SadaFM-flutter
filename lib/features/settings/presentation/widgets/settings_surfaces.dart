@@ -240,7 +240,7 @@ class SettingsSelection extends StatelessWidget {
       color: selected
           ? accent.colors(context.colors).container
           : Colors.transparent,
-      shape: selected ? SadaShapes.extraLarge : SadaShapes.small,
+      shape: SadaShapes.extraLarge,
     ),
     child: Material(
       type: MaterialType.transparency,
@@ -300,5 +300,31 @@ class SettingsDestinationTile extends StatelessWidget {
     iconColor: destructive ? context.colors.error : context.colors.primary,
     textColor: destructive ? context.colors.error : null,
     onTap: onTap,
+  );
+}
+
+/// Framed empty state for a preference the server did not advertise
+/// (null field): the section stays visible and says so, instead of the
+/// row silently vanishing or leaving a blank surface.
+class SettingsUnavailable extends StatelessWidget {
+  const SettingsUnavailable({this.title, super.key});
+
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: Space.sm),
+    minTileHeight: Space.xxxxl,
+    minLeadingWidth: Space.lg,
+    horizontalTitleGap: Space.sm,
+    leading: ExcludeSemantics(
+      child: Icon(
+        Icons.info_outline,
+        size: 20,
+        color: context.colors.onSurfaceVariant,
+      ),
+    ),
+    title: Text(title ?? context.l.settingsUnavailableHere),
+    subtitle: title == null ? null : Text(context.l.settingsUnavailableHere),
   );
 }

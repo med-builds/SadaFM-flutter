@@ -126,23 +126,18 @@ class AccountPreferencesForm extends StatelessWidget {
         children: [_buildNotificationSection(context)],
       ),
       const SizedBox(height: Space.xxs),
-      if (preferences.stageHandRaiseSound != null ||
-          preferences.stageHandRaiseVibration != null) ...[
-        _settingsExtra(
-          context,
-          SettingsCategory.voice,
-          _buildVoiceSection(context),
-        ),
-        const SizedBox(height: Space.xxs),
-      ],
-      if (preferences.engagement != null) ...[
-        _settingsExtra(
-          context,
-          SettingsCategory.activities,
-          _buildActivitiesSection(context),
-        ),
-        const SizedBox(height: Space.xxs),
-      ],
+      _settingsExtra(
+        context,
+        SettingsCategory.voice,
+        _buildVoiceSection(context),
+      ),
+      const SizedBox(height: Space.xxs),
+      _settingsExtra(
+        context,
+        SettingsCategory.activities,
+        _buildActivitiesSection(context),
+      ),
+      const SizedBox(height: Space.xxs),
       SettingsSection(
         key: const PageStorageKey('settings-privacy'),
         title: context.l.privacy,
@@ -189,13 +184,12 @@ class AccountPreferencesForm extends StatelessWidget {
         Icons.vibration,
       ),
     ];
-    if (options.every((option) => option.$2 == null)) {
-      return Text(l.settingsFeatureUnavailable);
-    }
     return SettingsSurface(
       children: [
         for (final (key, value, label, summary, icon) in options)
-          if (value != null)
+          if (value == null)
+            SettingsUnavailable(title: label)
+          else
             SettingsToggle(
               icon: icon,
               title: label,
@@ -212,7 +206,9 @@ class AccountPreferencesForm extends StatelessWidget {
   Widget _buildActivitiesSection(BuildContext context) {
     final l = context.l;
     final engagement = preferences.engagement;
-    if (engagement == null) return Text(l.settingsFeatureUnavailable);
+    if (engagement == null) {
+      return const SettingsSurface(children: [SettingsUnavailable()]);
+    }
     final topics = engagement.preferredCategories;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -263,18 +259,15 @@ class AccountPreferencesForm extends StatelessWidget {
                       label: Text(label),
                       labelStyle: topics.contains(id)
                           ? TextStyle(
-                              color: context.colors.onTertiaryContainer,
+                              color: context.colors.onPrimaryContainer,
                               fontWeight: FontWeight.w600,
                             )
                           : null,
                       selected: topics.contains(id),
-                      selectedColor: context.colors.tertiaryContainer,
-                      checkmarkColor: context.colors.onTertiaryContainer,
+                      selectedColor: context.colors.primaryContainer,
+                      checkmarkColor: context.colors.onPrimaryContainer,
                       materialTapTargetSize: MaterialTapTargetSize.padded,
                       visualDensity: VisualDensity.standard,
-                      shape: topics.contains(id)
-                          ? SadaShapes.pill
-                          : SadaShapes.small,
                       showCheckmark: true,
                       chipAnimationStyle: settingsChipMotion(context),
                       onSelected: isSaving
@@ -406,7 +399,9 @@ class AccountPreferencesForm extends StatelessWidget {
                 ? null
                 : (value) => onUpdate(showOnlineStatus: value),
           ),
-          if (preferences.showReadReceipts case final sharing?)
+          if (preferences.showReadReceipts == null)
+            SettingsUnavailable(title: context.l.settingsReadReceipts)
+          else if (preferences.showReadReceipts case final sharing?)
             SettingsToggle(
               icon: Icons.done_all,
               title: context.l.settingsReadReceipts,
@@ -423,10 +418,14 @@ class AccountPreferencesForm extends StatelessWidget {
           ),
         ],
       ),
-      if (preferences.messagingPreference case final messaging?)
-        SettingsSurface(
-          children: [_buildMessagingPreference(context, messaging)],
-        ),
+      SettingsSurface(
+        children: [
+          if (preferences.messagingPreference case final messaging?)
+            _buildMessagingPreference(context, messaging)
+          else
+            SettingsUnavailable(title: context.l.settingsMessagingAccess),
+        ],
+      ),
     ],
   );
 
@@ -514,13 +513,14 @@ class AccountPreferencesForm extends StatelessWidget {
             ),
         ],
       ),
-      if (devicePush != null || quietHours != null)
-        SettingsSurface(
-          title: context.l.settingsAlertDelivery,
-          icon: Icons.notifications_active_outlined,
-          accent: SadaAccent.lavender,
-          children: [?devicePush, ?quietHours],
-        ),
+      SettingsSurface(
+        title: context.l.settingsAlertDelivery,
+        icon: Icons.notifications_active_outlined,
+        accent: SadaAccent.lavender,
+        children: devicePush == null && quietHours == null
+            ? const [SettingsUnavailable()]
+            : [?devicePush, ?quietHours],
+      ),
     ],
   );
 }

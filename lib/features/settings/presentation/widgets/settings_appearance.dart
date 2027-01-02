@@ -138,10 +138,10 @@ class SettingsAppearance extends StatelessWidget {
   Widget _languageRadio(BuildContext context, String code, String label) =>
       SettingsSelection(
         selected: (locale?.languageCode ?? '') == code,
-        accent: SadaAccent.lavender,
+        accent: SadaAccent.ocean,
         child: RadioListTile<String>.adaptive(
           key: ValueKey('settings-language-$code'),
-          activeColor: context.colors.tertiary,
+          activeColor: context.colors.primary,
           useCupertinoCheckmarkStyle: true,
           minTileHeight: 48,
           value: code,
@@ -153,16 +153,13 @@ class SettingsAppearance extends StatelessWidget {
   Widget _language(BuildContext context, Locale? value, String label) =>
       ChoiceChip(
         label: Text(label),
-        shape: locale?.languageCode == value?.languageCode
-            ? SadaShapes.pill
-            : SadaShapes.small,
         showCheckmark: true,
         chipAnimationStyle: settingsChipMotion(context),
         labelStyle: locale?.languageCode == value?.languageCode
-            ? TextStyle(color: context.colors.onTertiaryContainer)
+            ? TextStyle(color: context.colors.onPrimaryContainer)
             : null,
-        selectedColor: context.colors.tertiaryContainer,
-        checkmarkColor: context.colors.onTertiaryContainer,
+        selectedColor: context.colors.primaryContainer,
+        checkmarkColor: context.colors.onPrimaryContainer,
         materialTapTargetSize: MaterialTapTargetSize.padded,
         visualDensity: VisualDensity.standard,
         selected: locale?.languageCode == value?.languageCode,

@@ -16,7 +16,7 @@ class _RecordingLogin extends TestLogin {
   Completer<String>? pending;
 
   @override
-  Future<String> signIn({bool createAccount = false}) {
+  Future<String> signIn({bool createAccount = false, String? uiLocale}) {
     requests.add(createAccount);
     return (pending = Completer<String>()).future;
   }

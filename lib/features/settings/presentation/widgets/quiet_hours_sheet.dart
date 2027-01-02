@@ -222,15 +222,9 @@ class _QuietHoursSheetState extends ConsumerState<_QuietHoursSheet> {
                   ])
                     ChoiceChip(
                       label: Text(label),
-                      shape: _start == start && _end == end
-                          ? SadaShapes.pill
-                          : SadaShapes.small,
                       selectedColor: context.colors.primaryContainer,
                       checkmarkColor: context.colors.onPrimaryContainer,
-                      backgroundColor: Colors.transparent,
-                      side: _start == start && _end == end
-                          ? BorderSide.none
-                          : BorderSide(color: context.colors.outline),
+                      backgroundColor: context.colors.surfaceContainerHigh,
                       showCheckmark: true,
                       chipAnimationStyle: SadaMotion.shouldReduceMotion(context)
                           ? ChipAnimationStyle(
@@ -240,6 +234,7 @@ class _QuietHoursSheetState extends ConsumerState<_QuietHoursSheet> {
                             )
                           : null,
                       materialTapTargetSize: MaterialTapTargetSize.padded,
+                      visualDensity: VisualDensity.standard,
                       selected: _start == start && _end == end,
                       onSelected: _saving
                           ? null
@@ -317,7 +312,7 @@ class _QuietHoursSheetState extends ConsumerState<_QuietHoursSheet> {
                         Semantics(
                           liveRegion: true,
                           child: Text(
-                            requestMessage(context, error),
+                            requestMessage(context, error, isForm: true),
                             style: context.text.bodyMedium?.copyWith(
                               color: context.colors.error,
                             ),
@@ -371,9 +366,7 @@ class _QuietHoursSheetState extends ConsumerState<_QuietHoursSheet> {
   }
 
   Widget _progress(BuildContext context) =>
-      SadaMotion.shouldReduceMotion(context)
-      ? const SadaLoadingIndicator(showLabel: true)
-      : LinearProgressIndicator(semanticsLabel: context.l.loading);
+      const Center(child: SadaLoadingIndicator(showLabel: true));
 
   Widget _timeControl(
     BuildContext context, {
