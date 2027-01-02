@@ -13,7 +13,6 @@ import UIKit
 
         if let controller = window?.rootViewController as? FlutterViewController {
             let messenger = controller.binaryMessenger
-            DpopSignerHostApiSetup.setUp(binaryMessenger: messenger, api: IosDpopSigner())
             let flutterApi = RoomAudioFlutterApi(binaryMessenger: messenger)
             let audioController = IosRoomAudioController(flutterApi: flutterApi)
             roomAudioController = audioController

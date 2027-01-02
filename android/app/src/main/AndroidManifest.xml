@@ -15,7 +15,8 @@
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:allowBackup="false">
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"
@@ -50,13 +51,6 @@
                 <data android:scheme="https" android:host="www.sadafm.com" />
             </intent-filter>
 
-            <!-- Auth0 PKCE callback scheme -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="sadafm" android:host="auth-callback" />
-            </intent-filter>
         </activity>
 
         <!-- Android 14+ Foreground Service for live voice room audio -->

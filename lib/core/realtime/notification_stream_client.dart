@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../auth/dpop_auth_service.dart';
 import '../config/app_config.dart';
 import 'sse_parser.dart';
@@ -52,9 +54,9 @@ final class NotificationStreamClient {
     required AppConfig config,
     required DpopAuthService authService,
     Dio? streamDio,
-  })  : _config = config,
-        _authService = authService,
-        _dio = streamDio ?? Dio();
+  }) : _config = config,
+       _authService = authService,
+       _dio = streamDio ?? Dio();
 
   static const _streamPath = '/v1/notifications/stream';
   static const _baseRetry = Duration(seconds: 2);
@@ -123,6 +125,7 @@ final class NotificationStreamClient {
         cancelToken: cancelToken,
         options: Options(
           responseType: ResponseType.stream,
+          followRedirects: false,
           headers: {
             ...authHeaders.toHeaderMap(),
             'Accept': 'text/event-stream',
@@ -202,22 +205,24 @@ final class NotificationStreamClient {
     final eventName = frame.event ?? '';
     return switch (eventName) {
       'relationship' => SseRelationshipEvent(
-          userId: (jsonMap['userId'] as String?) ?? '',
-          following: jsonMap['following'] == true,
-          followsMe: jsonMap['followsMe'] == true,
-        ),
+        userId: (jsonMap['userId'] as String?) ?? '',
+        following: jsonMap['following'] == true,
+        followsMe: jsonMap['followsMe'] == true,
+      ),
       final name when name.startsWith('dm.') || name.startsWith('messaging.') =>
         SseDmEvent(eventName: name, payload: jsonMap),
       '' || 'notification' => SseNotificationEvent(
-          payload: jsonMap,
-          eventId: frame.id,
-        ),
+        payload: jsonMap,
+        eventId: frame.id,
+      ),
       _ => SseUnknownEvent(eventName: frame.event, rawData: frame.data),
     };
   }
 }
 
-final notificationStreamClientProvider = Provider<NotificationStreamClient>((ref) {
+final notificationStreamClientProvider = Provider<NotificationStreamClient>((
+  ref,
+) {
   final client = NotificationStreamClient(
     config: ref.watch(appConfigProvider),
     authService: ref.watch(dpopAuthServiceProvider),

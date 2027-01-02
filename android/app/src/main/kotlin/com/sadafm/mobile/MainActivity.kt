@@ -7,7 +7,6 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        DpopSignerHostApi.setUp(messenger, AndroidDpopSigner())
         RoomAudioHostApi.setUp(messenger, AndroidRoomAudioController(applicationContext))
         RoomAudioForegroundService.flutterApi = RoomAudioFlutterApi(messenger)
     }

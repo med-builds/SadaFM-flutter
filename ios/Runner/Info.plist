@@ -35,7 +35,7 @@
 			<string>com.sadafm.mobile.auth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>sadafm</string>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			</array>
 		</dict>
 	</array>

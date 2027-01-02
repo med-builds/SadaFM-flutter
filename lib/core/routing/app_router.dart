@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../auth/dpop_auth_service.dart';
 import '../config/app_config.dart';
 import '../../features/auth/presentation/screens/sign_in_screen.dart';
@@ -68,7 +69,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       if (!session.isAuthenticated && !isAuthRoute && !isPublicRoute) {
         return '/sign-in?redirect=${Uri.encodeComponent(state.uri.toString())}';
       }
-      if (session.isAuthenticated && needsOnboarding && !isOnboardingRoute && !isPublicRoute) {
+      if (session.isAuthenticated &&
+          needsOnboarding &&
+          !isOnboardingRoute &&
+          !isPublicRoute) {
         return '/onboarding';
       }
       if (session.isAuthenticated && !needsOnboarding && isOnboardingRoute) {
@@ -76,7 +80,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       }
       if (session.isAuthenticated && isAuthRoute) {
         final target = state.uri.queryParameters['redirect'];
-        return (target != null && target.startsWith('/')) ? target : '/rooms';
+        final uri = target == null ? null : Uri.tryParse(target);
+        return (uri != null &&
+                !uri.hasScheme &&
+                !uri.hasAuthority &&
+                uri.path.startsWith('/') &&
+                uri.path != '/sign-in')
+            ? target!
+            : '/rooms';
       }
       if (!config.messagingEnabled && path.startsWith('/chats')) {
         return '/rooms';
@@ -88,10 +99,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/sign-in',
         builder: (context, state) => const SignInScreen(),
       ),
-      GoRoute(
-        path: '/about',
-        builder: (context, state) => const AboutScreen(),
-      ),
+      GoRoute(path: '/about', builder: (context, state) => const AboutScreen()),
       GoRoute(
         path: '/privacy',
         builder: (context, state) => const PrivacyPolicyScreen(),
@@ -113,9 +121,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/room/:id',
-        builder: (context, state) => LiveRoomScreen(
-          roomId: state.pathParameters['id']!,
-        ),
+        builder: (context, state) =>
+            LiveRoomScreen(roomId: state.pathParameters['id']!),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {

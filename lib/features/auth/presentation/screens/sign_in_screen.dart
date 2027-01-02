@@ -1,7 +1,9 @@
+import 'package:auth0_flutter/auth0_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../../core/auth/session_coordinator.dart';
 import '../../../../core/http/api_error.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -23,9 +25,14 @@ final class _SignInScreenState extends ConsumerState<SignInScreen> {
     if (_signingIn) return;
     HapticFeedback.mediumImpact();
     setState(() => _signingIn = true);
+    final locale = Localizations.localeOf(context).languageCode;
     try {
-      await ref.read(sessionCoordinatorProvider).signIn();
+      await ref.read(sessionCoordinatorProvider).signIn(uiLocale: locale);
     } catch (error) {
+      if ((error is WebAuthenticationException &&
+              error.isUserCancelledException) ||
+          (error is PlatformException && error.code == 'USER_CANCELLED'))
+        return;
       if (!mounted) return;
       final l10n = AppLocalizations.of(context);
       final failure = describeHttpFailure(error, l10n.signInError);

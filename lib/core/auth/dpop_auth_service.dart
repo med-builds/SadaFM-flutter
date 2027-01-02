@@ -1,20 +1,10 @@
-import 'dart:convert';
 import 'package:auth0_flutter/auth0_flutter.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import '../config/app_config.dart';
 
-/// Interface implemented by the Pigeon-generated `DpopSignerHostApi`.
-abstract interface class DpopSigner {
-  Future<String> ensureKeyPair();
-  Future<String> signDpopProof({
-    required String method,
-    required String url,
-    required String accessToken,
-    String? nonce,
-  });
-  Future<void> clearKeyPair();
-}
+import '../config/app_config.dart';
+import 'auth_token.dart';
 
 final class DpopAuthHeaders {
   const DpopAuthHeaders({required this.authorization, required this.dpop});
@@ -23,156 +13,174 @@ final class DpopAuthHeaders {
   final String dpop;
 
   Map<String, String> toHeaderMap() => {
-        'Authorization': authorization,
-        'DPoP': dpop,
-      };
+    'Authorization': authorization,
+    'DPoP': dpop,
+  };
 }
 
 final class AuthSessionState {
   const AuthSessionState({
     required this.isAuthenticated,
     this.userId,
+    this.isRestoring = false,
   });
 
-  const AuthSessionState.unauthenticated()
-      : isAuthenticated = false,
-        userId = null;
+  const AuthSessionState.unauthenticated() : this(isAuthenticated: false);
+  const AuthSessionState.restoring()
+    : this(isAuthenticated: false, isRestoring: true);
 
   final bool isAuthenticated;
   final String? userId;
+  final bool isRestoring;
 }
 
-/// Manages Auth0 PKCE credentials + hardware-backed RFC 9449 DPoP proof signing.
+/// Auth0 owns PKCE, token renewal, credential storage, and the DPoP key pair.
+/// The same key used at the token endpoint must sign every resource request.
 final class DpopAuthService {
-  DpopAuthService({
-    required AppConfig config,
-    required DpopSigner signer,
-    FlutterSecureStorage? secureStorage,
-  })  : _config = config,
-        _signer = signer,
-        _auth0 = Auth0(config.auth0Domain, config.auth0ClientId),
-        _storage = secureStorage ??
-            const FlutterSecureStorage(
-              iOptions: IOSOptions(
-                accessibility: KeychainAccessibility.first_unlock_this_device,
-              ),
-              aOptions: AndroidOptions(migrateWithBackup: true),
-            );
+  DpopAuthService({required AppConfig config, Auth0? auth0})
+    : _config = config,
+      _auth0 =
+          auth0 ??
+          Auth0(config.auth0Domain, config.auth0ClientId, useDPoP: true);
 
   final AppConfig _config;
-  final DpopSigner _signer;
   final Auth0 _auth0;
-  final FlutterSecureStorage _storage;
+  String? _userId;
+  String? get userId => _userId;
 
-  String? _cachedAccessToken;
-  String? _lastServerNonce;
+  static const _dpopChannel = MethodChannel('auth0.com/auth0_flutter/dpop');
 
-  Future<bool> hasValidSession() => _auth0.credentialsManager.hasValidCredentials();
+  Future<String?> restore() async {
+    if (!await _auth0.credentialsManager.hasValidCredentials()) return null;
+    final credentials = await _auth0.credentialsManager.credentials();
+    try {
+      return _userId = requireSadaUserId(
+        credentials.tokenType,
+        credentials.accessToken,
+        SadaAuthConstants.userIdClaim,
+      );
+    } on StateError {
+      await clearLocalSession();
+      return null;
+    }
+  }
 
-  Future<String?> login() async {
-    await _signer.ensureKeyPair();
-    final credentials = await _auth0.webAuthentication().login(
-      audience: _config.auth0Audience,
-      scopes: SadaAuthConstants.apiScopes.split(' ').toSet(),
-    );
-    _cachedAccessToken = credentials.accessToken;
-    return _extractUserId(credentials);
+  Future<String> login({String? uiLocale}) async {
+    final credentials = await _auth0
+        .webAuthentication(scheme: SadaAuthConstants.auth0Scheme)
+        .login(
+          audience: _config.auth0Audience,
+          scopes: SadaAuthConstants.apiScopes.split(' ').toSet(),
+          parameters: {if (uiLocale != null) 'ui_locales': uiLocale},
+        );
+    try {
+      return _userId = requireSadaUserId(
+        credentials.tokenType,
+        credentials.accessToken,
+        SadaAuthConstants.userIdClaim,
+      );
+    } on StateError {
+      await clearLocalSession();
+      rethrow;
+    }
   }
 
   Future<DpopAuthHeaders> buildAuthHeaders({
     required String method,
     required String url,
     bool forceRefresh = false,
-    String? nonceOverride,
+    String? expectedUserId,
   }) async {
-    final token = await _resolveDpopBoundToken(forceRefresh: forceRefresh);
-    final nonce = nonceOverride ?? _lastServerNonce;
-    final proof = await _signer.signDpopProof(
-      method: method.toUpperCase(),
-      url: url,
-      accessToken: token,
-      nonce: nonce,
+    final userId = expectedUserId ?? _userId;
+    if (userId == null || userId != _userId) {
+      throw StateError('Sign in required.');
+    }
+    if (!_config.isTrustedApiUri(Uri.parse(url))) {
+      throw StateError('Untrusted API URL.');
+    }
+    final credentials = forceRefresh
+        ? await _auth0.credentialsManager.renewCredentials()
+        : await _auth0.credentialsManager.credentials();
+    if (requireSadaUserId(
+              credentials.tokenType,
+              credentials.accessToken,
+              SadaAuthConstants.userIdClaim,
+            ) !=
+            userId ||
+        _userId != userId) {
+      throw StateError('Account changed.');
+    }
+
+    final Map<String, String> headers;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      // auth0_flutter 3.2.0's Android handler requires account/user-agent
+      // metadata that its public DPoP channel currently omits. Keep the
+      // workaround at this boundary, as in the verified backend branch.
+      final result = await _dpopChannel.invokeMapMethod<String, String>(
+        'dpop#getDPoPHeaders',
+        {
+          '_account': {
+            'domain': _config.auth0Domain,
+            'clientId': _config.auth0ClientId,
+          },
+          '_userAgent': {'name': 'auth0-flutter', 'version': '3.2.0'},
+          'url': url,
+          'method': method.toUpperCase(),
+          'accessToken': credentials.accessToken,
+          'tokenType': credentials.tokenType,
+        },
+      );
+      headers = result ?? const {};
+    } else {
+      headers = await _auth0.getDPoPHeaders(
+        url: url,
+        method: method.toUpperCase(),
+        accessToken: credentials.accessToken,
+        tokenType: credentials.tokenType,
+      );
+    }
+    final normalized = headers.map(
+      (key, value) => MapEntry(key.toLowerCase(), value),
     );
-    return DpopAuthHeaders(
-      authorization: 'DPoP $token',
-      dpop: proof,
-    );
+    final authorization = normalized['authorization'];
+    final proof = normalized['dpop'];
+    if (_userId != userId ||
+        authorization == null ||
+        authorization != 'DPoP ${credentials.accessToken}' ||
+        proof == null ||
+        proof.isEmpty) {
+      throw StateError('A DPoP-bound account session is required.');
+    }
+    return DpopAuthHeaders(authorization: authorization, dpop: proof);
   }
 
-  void updateServerNonce(String? nonce) {
-    if (nonce != null && nonce.isNotEmpty) {
-      _lastServerNonce = nonce;
-    }
+  Future<void> clearLocalSession() async {
+    _userId = null;
+    // SDK 3.2.0 clears credentials and the underlying DPoP key together.
+    await _auth0.credentialsManager.clearAll();
   }
 
   Future<void> logout() async {
-    _cachedAccessToken = null;
-    _lastServerNonce = null;
-    await _auth0.credentialsManager.clearCredentials();
-    await _signer.clearKeyPair();
-    await _storage.deleteAll();
-  }
-
-  Future<String> _resolveDpopBoundToken({required bool forceRefresh}) async {
-    if (!forceRefresh &&
-        _cachedAccessToken != null &&
-        _hasCnfJkt(_cachedAccessToken!)) {
-      return _cachedAccessToken!;
-    }
-
-    final credentials = await _auth0.credentialsManager.credentials(
-      minTtl: forceRefresh ? 3600 : 60,
-    );
-    final token = credentials.accessToken;
-    if (token.isEmpty || !_hasCnfJkt(token)) {
-      throw StateError(
-        'Auth0 did not return a DPoP-bound token (missing cnf.jkt). Sign in again.',
-      );
-    }
-    _cachedAccessToken = token;
-    return token;
-  }
-
-  /// Mirrors `hasCnfJkt()` in `src/app/core/auth/dpop-headers.ts`.
-  bool _hasCnfJkt(String accessToken) {
+    _userId = null;
     try {
-      final parts = accessToken.split('.');
-      if (parts.length < 2) return false;
-      final normalized = base64Url.normalize(parts[1]);
-      final claims = jsonDecode(utf8.decode(base64Url.decode(normalized)));
-      if (claims is! Map) return false;
-      final cnf = claims['cnf'];
-      return cnf is Map && cnf['jkt'] is String && (cnf['jkt'] as String).isNotEmpty;
-    } catch (_) {
-      return false;
+      await _auth0
+          .webAuthentication(scheme: SadaAuthConstants.auth0Scheme)
+          .logout();
+    } finally {
+      await clearLocalSession();
     }
-  }
-
-  String? _extractUserId(Credentials credentials) {
-    final custom = credentials.user.customClaims?[SadaAuthConstants.userIdClaim];
-    return custom is String && custom.isNotEmpty ? custom : credentials.user.sub;
   }
 }
 
-/// Override this provider in `ProviderScope` with the Pigeon-generated `DpopSignerHostApi` adapter.
-final dpopSignerProvider = Provider<DpopSigner>((ref) {
-  throw UnimplementedError(
-    'Provide a DpopSigner backed by the Pigeon-generated DpopSignerHostApi.',
-  );
-});
-
 final dpopAuthServiceProvider = Provider<DpopAuthService>((ref) {
-  return DpopAuthService(
-    config: ref.watch(appConfigProvider),
-    signer: ref.watch(dpopSignerProvider),
-  );
+  return DpopAuthService(config: ref.watch(appConfigProvider));
 });
 
 final class AuthSessionNotifier extends Notifier<AuthSessionState> {
   @override
-  AuthSessionState build() => const AuthSessionState.unauthenticated();
+  AuthSessionState build() => const AuthSessionState.restoring();
 
-  void setAuthenticated(String? userId) {
+  void setAuthenticated(String userId) {
     state = AuthSessionState(isAuthenticated: true, userId: userId);
   }
 
@@ -183,5 +191,5 @@ final class AuthSessionNotifier extends Notifier<AuthSessionState> {
 
 final authSessionProvider =
     NotifierProvider<AuthSessionNotifier, AuthSessionState>(
-  AuthSessionNotifier.new,
-);
+      AuthSessionNotifier.new,
+    );
