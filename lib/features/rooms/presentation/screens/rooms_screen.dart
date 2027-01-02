@@ -8,6 +8,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../../core/theme/sada_colors.dart';
 import '../../models/voice_room_models.dart';
 import '../providers/rooms_controller.dart';
+import '../widgets/start_room_sheet.dart';
 
 const _quickLanguages = <(String?, String)>[
   (null, 'All'),
@@ -158,143 +159,7 @@ final class _RoomsScreenState extends ConsumerState<RoomsScreen> {
   }
 
   Future<void> _openStartRoomSheet(BuildContext context) async {
-    final titleController = TextEditingController();
-    final topicController = TextEditingController();
-    var targetLang = 'en';
-    var submitting = false;
-    String? titleError;
-    String? submitError;
-
-    final createdId = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        final bottomInset = MediaQuery.viewInsetsOf(sheetContext).bottom;
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return SafeArea(
-              child: SingleChildScrollView(
-                padding: EdgeInsetsDirectional.fromSTEB(20, 8, 20, bottomInset + 24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Start a live room',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: titleController,
-                      enabled: !submitting,
-                      textCapitalization: TextCapitalization.sentences,
-                      textInputAction: TextInputAction.next,
-                      onChanged: (_) {
-                        if (titleError != null) {
-                          setSheetState(() => titleError = null);
-                        }
-                      },
-                      decoration: InputDecoration(
-                        labelText: 'Room title',
-                        errorText: titleError,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: topicController,
-                      enabled: !submitting,
-                      textCapitalization: TextCapitalization.sentences,
-                      textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(
-                        labelText: 'Discussion topic (optional)',
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final code in const ['en', 'fr', 'ar', 'es'])
-                          ChoiceChip(
-                            label: Text(code.toUpperCase()),
-                            selected: targetLang == code,
-                            onSelected: submitting
-                                ? null
-                                : (_) => setSheetState(() => targetLang = code),
-                          ),
-                      ],
-                    ),
-                    if (submitError != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        submitError!,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                      ),
-                    ],
-                    const SizedBox(height: 20),
-                    FilledButton(
-                      onPressed: submitting
-                          ? null
-                          : () async {
-                              final title = titleController.text.trim();
-                              if (title.isEmpty) {
-                                setSheetState(
-                                  () => titleError = 'Enter a room title.',
-                                );
-                                return;
-                              }
-                              setSheetState(() {
-                                submitting = true;
-                                titleError = null;
-                                submitError = null;
-                              });
-                              try {
-                                final id = await ref
-                                    .read(roomsControllerProvider.notifier)
-                                    .createAndJoinRoom(
-                                      title: title,
-                                      targetLanguage: targetLang,
-                                      nativeLanguage: 'en',
-                                      topic: topicController.text,
-                                    );
-                                if (sheetContext.mounted) {
-                                  Navigator.of(sheetContext).pop(id);
-                                }
-                              } catch (error) {
-                                if (sheetContext.mounted) {
-                                  final failure = describeHttpFailure(
-                                    error,
-                                    "Couldn't create room.",
-                                  );
-                                  setSheetState(() {
-                                    submitting = false;
-                                    submitError = failure.message;
-                                  });
-                                }
-                              }
-                            },
-                      child: submitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Go live'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    titleController.dispose();
-    topicController.dispose();
-
+    final createdId = await showStartRoomSheet(context);
     if (createdId != null && context.mounted) {
       context.push('/room/$createdId');
     }

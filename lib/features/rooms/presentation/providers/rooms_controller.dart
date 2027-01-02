@@ -63,12 +63,14 @@ final class RoomsController extends AsyncNotifier<List<VoiceRoomDto>> {
     required String targetLanguage,
     required String nativeLanguage,
     String? topic,
+    int maxStageSeats = 8,
   }) async {
     final session = await ref.read(roomsApiProvider).createRoom(
           title: title,
           targetLanguage: targetLanguage,
           nativeLanguage: nativeLanguage,
           topic: topic,
+          maxStageSeats: maxStageSeats,
         );
     await ref.read(liveKitRoomEngineProvider.notifier).join(
           roomId: session.roomId,

@@ -132,7 +132,7 @@ final class LiveKitRoomEngine extends Notifier<LiveRoomConnectionState> {
         defaultAudioPublishOptions: AudioPublishOptions(
           dtx: true,
           red: true,
-          audioBitrate: AudioPreset.speech,
+          encoding: AudioEncoding.presetSpeech,
         ),
       ),
     );

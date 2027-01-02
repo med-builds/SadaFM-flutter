@@ -15,6 +15,11 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 
@@ -38,6 +43,7 @@ class RoomAudioForegroundService : Service() {
         private var currentMuted: Boolean = true
     }
 
+    private val apiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -45,8 +51,9 @@ class RoomAudioForegroundService : Service() {
             AudioManager.AUDIOFOCUS_LOSS,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
-            -> flutterApi?.onAudioInterruptionChanged(true) {}
-            AudioManager.AUDIOFOCUS_GAIN -> flutterApi?.onAudioInterruptionChanged(false) {}
+            -> apiScope.launch { flutterApi?.onAudioInterruptionChanged(true) }
+            AudioManager.AUDIOFOCUS_GAIN ->
+                apiScope.launch { flutterApi?.onAudioInterruptionChanged(false) }
         }
     }
 
@@ -57,6 +64,7 @@ class RoomAudioForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        apiScope.cancel()
         abandonFocus()
         super.onDestroy()
     }
@@ -102,12 +110,13 @@ class RoomAudioForegroundService : Service() {
         when (intent?.action) {
             ACTION_TOGGLE_MUTE -> {
                 currentMuted = !currentMuted
-                flutterApi?.onOsMuteToggled(currentMuted) {}
+                val muted = currentMuted
+                apiScope.launch { flutterApi?.onOsMuteToggled(muted) }
                 return START_NOT_STICKY
             }
             ACTION_LEAVE -> {
                 abandonFocus()
-                flutterApi?.onOsLeaveRequested {}
+                apiScope.launch { flutterApi?.onOsLeaveRequested() }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY

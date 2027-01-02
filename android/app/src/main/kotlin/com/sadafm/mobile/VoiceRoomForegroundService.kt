@@ -17,6 +17,11 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 
 /**
@@ -67,11 +72,11 @@ class VoiceRoomForegroundService : Service() {
       ACTION_TOGGLE_MUTE -> {
         isMuted = !isMuted
         val mutedNow = isMuted
-        mainHandler.post { flutterCallback?.onOsMuteToggled(mutedNow) {} }
+        apiScope.launch { flutterCallback?.onOsMuteToggled(mutedNow) }
         promoteForeground()
       }
       ACTION_LEAVE -> {
-        mainHandler.post { flutterCallback?.onOsLeaveRequested {} }
+        apiScope.launch { flutterCallback?.onOsLeaveRequested() }
         stopSelfCleanly()
       }
       ACTION_STOP -> stopSelfCleanly()
@@ -79,7 +84,10 @@ class VoiceRoomForegroundService : Service() {
     return START_NOT_STICKY
   }
 
+  private val apiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
   override fun onDestroy() {
+    apiScope.cancel()
     abandonAudioFocus()
     super.onDestroy()
   }
@@ -157,7 +165,7 @@ class VoiceRoomForegroundService : Service() {
         .setOnAudioFocusChangeListener { change ->
           val interrupted = change == AudioManager.AUDIOFOCUS_LOSS ||
             change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-          mainHandler.post { flutterCallback?.onAudioInterruptionChanged(interrupted) {} }
+          mainHandler.post { apiScope.launch { flutterCallback?.onAudioInterruptionChanged(interrupted) } }
         }
         .build()
       focusRequest = req

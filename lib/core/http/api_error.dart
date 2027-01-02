@@ -78,7 +78,7 @@ final class ApiError implements Exception {
 
     final body =
         (isProblemDoc || status == 403) ? _parseBody(response?.data) : null;
-    final rawType = isProblemDoc ? body?['type'] : null;
+    final rawType = isProblemDoc ? (body?['type']) : null;
     final type = redactPrivateDm
         ? _sanitizePrivateProblemType(rawType)
         : (rawType is String ? rawType : 'about:blank');
