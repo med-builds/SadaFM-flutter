@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:sadafm_mobile/app/local_store.dart';
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -51,8 +55,154 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
   bool _moreInterests = false;
   Object? _error;
 
+  /// Draft persistence, keyed by the signed-in subject so one account's
+  /// half-finished onboarding never prefills another's on a shared device.
+  /// The avatar photo is not persisted (bytes, privacy); everything else is.
+  String? _draftKey;
+  Timer? _draftTimer;
+  bool _draftReady = false;
+  bool _completed = false;
+
+  static String _subjectHash(String subject) {
+    var hash = 0x811c9dc5;
+    for (final unit in subject.codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final subject = ref.read(sessionProvider).asData?.value;
+    if (subject != null) {
+      _draftKey = 'onboarding_draft_v1_${_subjectHash(subject)}';
+      _restoreDraft(subject);
+    }
+    if (_name.text.trim().isEmpty) {
+      final authName = ref.read(nativeAuthProvider).displayName;
+      if (authName != null && ProfileCreation.validName(authName)) {
+        _name.text = authName.trim();
+      }
+    }
+    _draftReady = true;
+    _name.addListener(_scheduleDraftSave);
+    _bio.addListener(_scheduleDraftSave);
+  }
+
+  void _restoreDraft(String subject) {
+    try {
+      final raw = ref.read(localStoreProvider).readSync(_draftKey!);
+      if (raw == null) return;
+      final data = jsonDecode(raw);
+      if (data is! Map<String, dynamic> ||
+          data['subject'] != _subjectHash(subject)) {
+        return;
+      }
+      final savedAt = data['savedAt'];
+      if (savedAt is int &&
+          DateTime.now().millisecondsSinceEpoch - savedAt >
+              const Duration(days: 30).inMilliseconds) {
+        return;
+      }
+      String? text(String key) =>
+          data[key] is String ? data[key] as String : null;
+      _name.text = text('name') ?? '';
+      _bio.text = text('bio') ?? '';
+      _gender = const {'FEMALE', 'MALE'}.contains(data['gender'])
+          ? data['gender'] as String
+          : null;
+      _country = text('country');
+      final native = text('native');
+      _native = native != null && languageCodes.contains(native)
+          ? native
+          : null;
+      final learning = data['learning'];
+      if (learning is Map<String, dynamic>) {
+        for (final entry in learning.entries) {
+          if (_learning.length >= ProfileCreation.maxLearning) break;
+          if (languageCodes.contains(entry.key) &&
+              entry.key != _native &&
+              _levels.contains(entry.value)) {
+            _learning[entry.key] = entry.value as String;
+          }
+        }
+      }
+      void restoreSet(String key, Set<String> target, List<String> codes) {
+        final values = data[key];
+        if (values is List) {
+          target.addAll(values.whereType<String>().where(codes.contains));
+        }
+      }
+
+      restoreSet('interests', _interests, profileInterestCodes);
+      restoreSet('objectives', _objectives, profileObjectiveCodes);
+      _moreInterests = data['moreInterests'] == true;
+      var step = data['step'] is int ? data['step'] as int : 0;
+      // Never restore past a step whose required fields are missing.
+      if (step > 0 &&
+          (!ProfileCreation.validName(_name.text) || _gender == null)) {
+        step = 0;
+      } else if (step > 1 && _native == null) {
+        step = 1;
+      }
+      _step = step.clamp(0, _steps - 1);
+    } catch (_) {
+      // A corrupt draft is a cache miss, never a blocker.
+    }
+  }
+
+  void _scheduleDraftSave() {
+    if (!_draftReady || _draftKey == null || _busy || _completed) return;
+    _draftTimer?.cancel();
+    _draftTimer = Timer(const Duration(milliseconds: 400), _saveDraft);
+  }
+
+  void _saveDraft() {
+    final key = _draftKey;
+    if (key == null) return;
+    final subject = ref.read(sessionProvider).asData?.value;
+    if (subject == null ||
+        key != 'onboarding_draft_v1_${_subjectHash(subject)}') {
+      return;
+    }
+    unawaited(
+      ref
+          .read(localStoreProvider)
+          .write(
+            key,
+            jsonEncode({
+              'subject': _subjectHash(subject),
+              'savedAt': DateTime.now().millisecondsSinceEpoch,
+              'step': _step,
+              'name': _name.text,
+              'bio': _bio.text,
+              'gender': _gender,
+              'country': _country,
+              'native': _native,
+              'learning': _learning,
+              'interests': _interests.toList(),
+              'objectives': _objectives.toList(),
+              'moreInterests': _moreInterests,
+            }),
+          ),
+    );
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _scheduleDraftSave();
+  }
+
   @override
   void dispose() {
+    _draftTimer?.cancel();
+    if (_draftReady && !_completed) {
+      try {
+        _saveDraft();
+      } catch (_) {}
+    }
     _name.dispose();
     _bio.dispose();
     _scroll.dispose();
@@ -86,6 +236,9 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
         !ProfileCreation.validBio(_bio.text)) {
       setState(() => _validateAbout = true);
       _goTo(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _about.currentState?.validate();
+      });
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
@@ -117,6 +270,11 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
                 ? null
                 : (bytes: avatar.bytes, contentType: avatar.contentType),
           );
+      _completed = true;
+      _draftTimer?.cancel();
+      if (_draftKey case final key?) {
+        unawaited(ref.read(localStoreProvider).delete(key));
+      }
       if (mounted && messenger.mounted && !photoSaved && avatar != null) {
         messenger.showSnackBar(SnackBar(content: Text(photoWarning)));
       }
@@ -196,6 +354,7 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
               : 'assets/brand/mark.png',
           width: 28,
           height: 24,
+          cacheWidth: (28 * MediaQuery.devicePixelRatioOf(context)).round(),
           excludeFromSemantics: true,
         ),
         Flexible(
@@ -208,7 +367,20 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
         ),
       ],
     );
-    final signOut = _busy ? null : ref.read(sessionProvider.notifier).signOut;
+    Future<void> confirmSignOut() async {
+      final confirmed = await confirmAction(
+        context,
+        context.l.signOutConfirmTitle,
+        description: context.l.signOutConfirmBody,
+        action: context.l.signOut,
+        icon: Icons.logout,
+      );
+      if (confirmed && mounted) {
+        await ref.read(sessionProvider.notifier).signOut();
+      }
+    }
+
+    final signOut = _busy ? null : confirmSignOut;
     // On compact windows at large system text, keep the same action available
     // without letting an unbounded localized toolbar label overflow.
     final compactSignOut =
@@ -441,7 +613,7 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
         Semantics(
           liveRegion: true,
           child: Text(
-            requestMessage(context, error),
+            requestMessage(context, error, isForm: true),
             style: TextStyle(color: context.colors.error),
           ),
         ),
@@ -461,6 +633,21 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
                 minimumSize: const Size.square(48),
               ),
               onPressed: _busy ? null : () => _goTo(_step - 1),
+            ),
+          if (_step == 2)
+            TextButton(
+              key: const ValueKey('onboarding-skip'),
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+              onPressed: _busy
+                  ? null
+                  : () {
+                      setState(() {
+                        _interests.clear();
+                        _objectives.clear();
+                      });
+                      _save();
+                    },
+              child: Text(context.l.onboardingSkip),
             ),
           if (expanded) ...[
             const Spacer(),
@@ -503,6 +690,11 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
 
   Widget _aboutStep(BuildContext context) => Form(
     key: _about,
+    // Errors appear inline on the first Continue attempt, then clear as
+    // each field is fixed instead of waiting for the next attempt.
+    autovalidateMode: _validateAbout
+        ? AutovalidateMode.always
+        : AutovalidateMode.disabled,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -552,6 +744,7 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
                   onChanged: (code) {
                     if (_busy || code == null || code == _gender) return;
                     field.didChange(code);
+                    if (_validateAbout) field.validate();
                     setState(() => _gender = code);
                   },
                   child: Column(
@@ -602,6 +795,7 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
                               ),
                         label: Text(title),
                         materialTapTargetSize: MaterialTapTargetSize.padded,
+                        visualDensity: VisualDensity.standard,
                         showCheckmark: true,
                         shape: _gender == code
                             ? SadaShapes.pill
@@ -620,6 +814,7 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
                             : (selected) {
                                 if (!selected) return;
                                 field.didChange(code);
+                                if (_validateAbout) field.validate();
                                 setState(() => _gender = code);
                               },
                       ),
@@ -667,6 +862,9 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
                             photo.bytes,
                             width: 52,
                             height: 52,
+                            cacheWidth:
+                                (52 * MediaQuery.devicePixelRatioOf(context))
+                                    .round(),
                             fit: BoxFit.cover,
                             excludeFromSemantics: true,
                             errorBuilder: (_, _, _) =>
@@ -907,10 +1105,10 @@ class _OnboardingFormState extends ConsumerState<OnboardingForm> {
                   materialTapTargetSize: MaterialTapTargetSize.padded,
                   visualDensity: VisualDensity.standard,
                   showCheckmark: true,
-                  selectedColor: context.colors.tertiaryContainer,
-                  checkmarkColor: context.colors.onTertiaryContainer,
+                  selectedColor: context.colors.primaryContainer,
+                  checkmarkColor: context.colors.onPrimaryContainer,
                   labelStyle: selection.contains(code)
-                      ? TextStyle(color: context.colors.onTertiaryContainer)
+                      ? TextStyle(color: context.colors.onPrimaryContainer)
                       : null,
                   shape: selection.contains(code)
                       ? SadaShapes.pill
@@ -1014,7 +1212,9 @@ class _OnboardingStepHeader extends StatelessWidget {
                   value: (step + 1) / steps,
                   minHeight: Space.xs,
                   color: tone.ink,
-                  backgroundColor: tone.onContainer.withValues(alpha: .17),
+                  backgroundColor: MediaQuery.highContrastOf(context)
+                      ? context.colors.surfaceContainerHighest
+                      : tone.onContainer.withValues(alpha: .17),
                   borderRadius: BorderRadius.circular(SadaRadii.medium),
                   trackGap: 4,
                 ),

@@ -1,3 +1,4 @@
+import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:sadafm_mobile/features/profile/models/language_matrix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -134,7 +135,10 @@ class _LanguageMatrixSectionState extends ConsumerState<LanguageMatrixSection> {
               ? ref.watch(profileLanguagesProvider(widget.userId))
               : AsyncData(widget.readOnlyMatrix!))
           .when(
-            loading: () => const LinearProgressIndicator(),
+            loading: () => const Padding(
+              padding: EdgeInsets.symmetric(vertical: Space.md),
+              child: Center(child: SadaLoadingIndicator(showLabel: true)),
+            ),
             error: (error, _) => RequestFeedback(
               error,
               () => ref.invalidate(profileLanguagesProvider(widget.userId)),

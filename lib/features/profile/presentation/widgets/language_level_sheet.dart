@@ -64,15 +64,15 @@ Future<String?> showLanguageLevelSheet(
                     : SadaShapes.small,
                 minTileHeight: 56,
                 tileColor: sheet.colors.surfaceContainerLow,
-                selectedTileColor: sheet.colors.tertiaryContainer,
-                activeColor: sheet.colors.tertiary,
+                // Selected tile/radio colors come from the theme
+                // (primaryContainer / primary), never a decorative accent.
                 selected: current == level,
                 useCupertinoCheckmarkStyle: true,
                 title: Text(
                   levelLabel(sheet, level),
                   style: sheet.text.bodyLarge?.copyWith(
                     color: current == level
-                        ? sheet.colors.onTertiaryContainer
+                        ? sheet.colors.onPrimaryContainer
                         : sheet.colors.onSurface,
                   ),
                 ),

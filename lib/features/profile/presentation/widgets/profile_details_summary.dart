@@ -56,7 +56,6 @@ class ProfileDetailsSummary extends StatelessWidget {
                     for (final code in details.interests)
                       Chip(
                         label: Text(profileInterestLabel(context, code)),
-                        side: BorderSide.none,
                         backgroundColor: context.colors.surfaceContainer,
                       ),
                   ],

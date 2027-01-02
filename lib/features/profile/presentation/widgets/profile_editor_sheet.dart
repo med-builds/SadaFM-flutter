@@ -19,6 +19,10 @@ import 'package:sadafm_mobile/features/profile/presentation/providers/member_pro
 import 'package:sadafm_mobile/features/profile/presentation/widgets/profile_details_editor.dart';
 import 'package:sadafm_mobile/features/profile/presentation/widgets/profile_edit_controls.dart';
 import 'package:sadafm_mobile/features/profile/presentation/widgets/profile_editor_form.dart';
+import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
+import 'package:sadafm_mobile/features/profile/presentation/widgets/avatar_upload_control.dart';
+import 'package:sadafm_mobile/features/profile/presentation/widgets/language_matrix_section.dart';
+import 'package:sadafm_mobile/features/profile/presentation/widgets/onboarding_country_picker.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 
 class ProfileEditorSheet extends ConsumerStatefulWidget {
@@ -50,6 +54,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
   late final _learningObjectives = widget.member.details.learningObjectives
       .toSet();
   late final _availability = widget.member.details.availability.toSet();
+  late String _country = _baseline.countryCode;
   String? _timezone;
   String? _deviceTimezone;
   bool _timezoneLoading = true;
@@ -92,6 +97,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
       _bio.value.text = _baseline.bio;
       _username.value.text = _baseline.username;
       _detailsDraft.value = jsonEncode(_baseline.details.toJson());
+      _country = _baseline.countryCode;
     }
     final details = ProfileDetails.fromJson(
       jsonDecode(_detailsDraft.value) as Map<String, dynamic>,
@@ -125,6 +131,17 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
   );
 
   bool get _detailsChanged => !_editedDetails.matches(_baseline.details);
+
+  bool get _countryChanged => _country != _baseline.countryCode;
+
+  /// Draft fields only: avatar and language edits save immediately through
+  /// their own controls, so they never make the sheet "unsaved".
+  bool get _isDirty =>
+      _name.value.text.trim() != _baseline.name.trim() ||
+      _bio.value.text.trim() != _baseline.bio.trim() ||
+      _usernameChanged ||
+      _countryChanged ||
+      _detailsChanged;
 
   bool get _canSave =>
       !_isSaving &&
@@ -274,9 +291,15 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
             _bio.value.text.trim(),
             username: _usernameChanged ? _username.value.text.trim() : null,
             details: _detailsChanged ? _editedDetails : null,
+            countryCode: _countryChanged ? _country : null,
             baseline: _baseline,
           );
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      // Capture before popping so the confirmation survives the sheet.
+      final messenger = ScaffoldMessenger.of(context);
+      final saved = context.l.profileChangesSaved;
+      Navigator.pop(context);
+      messenger.showSnackBar(SnackBar(content: Text(saved)));
     } catch (error) {
       if (mounted) {
         final message = switch (error) {
@@ -305,6 +328,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
       _bio.value.text,
       _username.value.text,
       _editedDetails,
+      countryCode: _country,
     );
     final changes = draft.changesFrom(_baseline);
     if (!keepMine) {
@@ -320,6 +344,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
       _name.value.text = rebased.name;
       _bio.value.text = rebased.bio;
       _username.value.text = rebased.username;
+      _country = rebased.countryCode;
       _interests
         ..clear()
         ..addAll(rebased.details.interests);
@@ -362,11 +387,30 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
     ],
   );
 
+  Future<void> _requestClose() async {
+    if (_isSaving) return;
+    if (_isDirty) {
+      final discard = await confirmAction(
+        context,
+        context.l.unsavedChangesTitle,
+        description: context.l.unsavedChangesBody,
+        action: context.l.discard,
+        cancelLabel: context.l.keepEditing,
+        isDestructive: true,
+      );
+      if (!discard || !mounted) return;
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
   @override
   Widget build(BuildContext context) {
     final appleSheet = ModalRoute.of(context) is CupertinoSheetRoute;
     return PopScope(
-      canPop: !_isSaving,
+      canPop: !_isSaving && !_isDirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_isSaving) _requestClose();
+      },
       child: Padding(
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
@@ -402,9 +446,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
                       ),
                       CupertinoButton(
                         minimumSize: const Size.square(48),
-                        onPressed: _isSaving
-                            ? null
-                            : () => Navigator.pop(context),
+                        onPressed: _isSaving ? null : _requestClose,
                         child: Text(context.l.cancel),
                       ),
                     ],
@@ -442,13 +484,19 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
                             IconButton(
                               tooltip: MaterialLocalizations.of(context)
                                   .closeButtonTooltip,
-                              onPressed: _isSaving
-                                  ? null
-                                  : () => Navigator.pop(context),
+                              onPressed: _isSaving ? null : _requestClose,
                               icon: const Icon(Icons.close),
                             ),
                           ],
                         ),
+                      _EditorIdentity(
+                        member: widget.member,
+                        countryCode: _country.isEmpty ? null : _country,
+                        enabled: !_isSaving,
+                        onCountryChanged: (code) =>
+                            setState(() => _country = code ?? ''),
+                      ),
+                      const SizedBox(height: Space.sm),
                       ProfileEditorForm(
                         nameController: _name.value,
                         bioController: _bio.value,
@@ -476,6 +524,14 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
                         onRetryUsernameCheck: () =>
                             _checkUsername(_username.value.text),
                       ),
+                      const SizedBox(height: Space.sm),
+                      // Same editable matrix as My profile; language edits
+                      // save immediately, outside the draft Save bar.
+                      LanguageMatrixSection(
+                        key: ValueKey('editor-languages-${widget.member.id}'),
+                        userId: 'me',
+                        editable: true,
+                      ),
                     ],
                   ),
                 ),
@@ -491,7 +547,7 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
                   final String text => _feedback(context, text),
                   final Object error => _feedback(
                     context,
-                    requestMessage(context, error),
+                    requestMessage(context, error, isForm: true),
                   ),
                   null => null,
                 },
@@ -510,4 +566,57 @@ class _ProfileEditorSheetState extends ConsumerState<ProfileEditorSheet>
       style: context.text.bodySmall?.copyWith(color: context.colors.error),
     ),
   );
+}
+
+/// Avatar (immediate upload, same control as My profile) and country
+/// (draft field, saved with the sheet's Save bar).
+class _EditorIdentity extends ConsumerWidget {
+  const _EditorIdentity({
+    required this.member,
+    required this.countryCode,
+    required this.enabled,
+    required this.onCountryChanged,
+  });
+
+  final MemberProfile member;
+  final String? countryCode;
+  final bool enabled;
+  final ValueChanged<String?> onCountryChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Watch so a finished avatar upload repaints here, not only behind
+    // the sheet on My profile.
+    final live = ref.watch(memberProfileProvider).asData?.value;
+    final current = live != null && live.id == member.id ? live : member;
+    final imageOrigin = Uri.tryParse(
+      ref.watch(configurationProvider).userOrigin,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Space.sm,
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: AvatarUploadControl(
+            enabled: enabled,
+            upload: (bytes, type) => ref
+                .read(memberProfileProvider.notifier)
+                .uploadAvatar(bytes, type),
+            ownerAvatar: PersonAvatar(
+              current.name,
+              radius: 36,
+              imageOrigin: imageOrigin,
+              imageUrl: current.avatarUrl,
+            ),
+          ),
+        ),
+        OnboardingCountryPicker(
+          countryCode: countryCode,
+          enabled: enabled,
+          onChanged: onCountryChanged,
+        ),
+      ],
+    );
+  }
 }

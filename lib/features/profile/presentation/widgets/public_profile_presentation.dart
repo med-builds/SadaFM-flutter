@@ -379,7 +379,8 @@ class PublicProfileRoomCard extends StatelessWidget {
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size(48, 48),
                           foregroundColor: tone.onContainer,
-                          side: BorderSide(color: tone.onContainer),
+                          // No side: the outlined theme renders tonal
+                          // (primaryContainer, BorderSide.none).
                           sizeVariant: ButtonSizeVariant.small,
                           shapeVariant: ButtonShapeVariant.round,
                           animationDuration: reduce ? Duration.zero : null,

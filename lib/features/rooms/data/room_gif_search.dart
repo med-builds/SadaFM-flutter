@@ -5,7 +5,13 @@ import 'package:http/http.dart' as http;
 import 'package:sadafm_mobile/features/rooms/models/room_gif.dart';
 
 class RoomGifSearch {
-  RoomGifSearch({required this.client, required this.apiKey});
+  RoomGifSearch({
+    required this.client,
+    required this.apiKey,
+    this.timeout = const Duration(seconds: 10),
+  });
+
+  final Duration timeout;
 
   static const _pageSize = 32;
 
@@ -36,10 +42,22 @@ class RoomGifSearch {
     });
 
     try {
-      final response = await client.send(
-        http.AbortableRequest('GET', uri, abortTrigger: abort.future),
+      final response = await client
+          .send(http.AbortableRequest('GET', uri, abortTrigger: abort.future))
+          .timeout(
+            timeout,
+            onTimeout: () {
+              _cancelPending();
+              throw TimeoutException('GIF search timed out', timeout);
+            },
+          );
+      final body = await http.Response.fromStream(response).timeout(
+        timeout,
+        onTimeout: () {
+          _cancelPending();
+          throw TimeoutException('GIF search timed out', timeout);
+        },
       );
-      final body = await http.Response.fromStream(response);
       if (body.statusCode < 200 || body.statusCode >= 300) {
         throw http.ClientException('GIF search returned ${body.statusCode}');
       }

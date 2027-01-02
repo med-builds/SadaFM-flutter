@@ -1,3 +1,4 @@
+import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
@@ -96,7 +97,8 @@ class ProfileEditSaveBar extends StatelessWidget {
               spacing: Space.xs,
               children: [
                 ?message,
-                if (saving) const LinearProgressIndicator(),
+                if (saving)
+                  const Center(child: SadaLoadingIndicator(strokeWidth: 2)),
                 FilledButton.icon(
                   key: const ValueKey('profile-editor-save'),
                   style: FilledButton.styleFrom(

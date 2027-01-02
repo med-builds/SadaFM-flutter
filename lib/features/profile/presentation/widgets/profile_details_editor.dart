@@ -163,17 +163,15 @@ class ProfileDetailsEditor extends StatelessWidget {
               label: Text(labelFor(code)),
               selected: selected.contains(code),
               showCheckmark: true,
-              selectedColor: context.colors.tertiaryContainer,
-              checkmarkColor: context.colors.onTertiaryContainer,
+              selectedColor: context.colors.primaryContainer,
+              checkmarkColor: context.colors.onPrimaryContainer,
               labelStyle: context.text.labelLarge?.copyWith(
                 color: selected.contains(code)
-                    ? context.colors.onTertiaryContainer
+                    ? context.colors.onPrimaryContainer
                     : context.colors.onSurfaceVariant,
               ),
-              shape: selected.contains(code)
-                  ? SadaShapes.pill
-                  : SadaShapes.small,
               materialTapTargetSize: MaterialTapTargetSize.padded,
+              visualDensity: VisualDensity.standard,
               chipAnimationStyle: _chipMotion(context),
               onSelected:
                   isSaving ||
@@ -224,17 +222,15 @@ class ProfileDetailsEditor extends StatelessWidget {
             label: Text(preset.label),
             selected: selectedPreset == preset.id,
             showCheckmark: true,
-            selectedColor: context.colors.tertiaryContainer,
-            checkmarkColor: context.colors.onTertiaryContainer,
+            selectedColor: context.colors.primaryContainer,
+            checkmarkColor: context.colors.onPrimaryContainer,
             labelStyle: context.text.labelLarge?.copyWith(
               color: selectedPreset == preset.id
-                  ? context.colors.onTertiaryContainer
+                  ? context.colors.onPrimaryContainer
                   : context.colors.onSurfaceVariant,
             ),
-            shape: selectedPreset == preset.id
-                ? SadaShapes.pill
-                : SadaShapes.small,
             materialTapTargetSize: MaterialTapTargetSize.padded,
+            visualDensity: VisualDensity.standard,
             chipAnimationStyle: _chipMotion(context),
             onSelected: isSaving
                 ? null
@@ -476,7 +472,7 @@ class _AvailabilityDayEditorState extends State<_AvailabilityDayEditor> {
   Widget _dayButton(BuildContext context, int day, {required bool hasSlots}) {
     final colors = context.colors;
     final selected = _day == day;
-    final ink = selected ? colors.onTertiary : colors.onSurface;
+    final ink = selected ? colors.onPrimaryContainer : colors.onSurface;
     final periods = _availabilitySlots
         .where(
           (slot) => widget.availability.contains((dayOfWeek: day, slot: slot)),
@@ -488,21 +484,15 @@ class _AvailabilityDayEditorState extends State<_AvailabilityDayEditor> {
       child: TextButton(
         key: ValueKey('profile-availability-day-$day'),
         onPressed: widget.enabled ? () => setState(() => _day = day) : null,
-        style:
-            TextButton.styleFrom(
-              minimumSize: const Size(Space.xxxxl, Space.xxxxl),
-              padding: const EdgeInsets.symmetric(horizontal: Space.xs),
-              backgroundColor: selected
-                  ? colors.tertiary
-                  : colors.surfaceContainer,
-              foregroundColor: ink,
-              animationDuration: SadaMotion.duration(context, SadaMotion.fast),
-            ).copyWith(
-              shape: SadaShapes.press(
-                context,
-                rest: selected ? SadaShapes.pill : SadaShapes.medium,
-              ),
-            ),
+        style: TextButton.styleFrom(
+          minimumSize: const Size(Space.xxxxl, Space.xxxxl),
+          padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+          backgroundColor: selected
+              ? colors.primaryContainer
+              : colors.surfaceContainer,
+          foregroundColor: ink,
+          animationDuration: SadaMotion.duration(context, SadaMotion.fast),
+        ).copyWith(shape: SadaShapes.press(context, rest: SadaShapes.pill)),
         child: ExcludeSemantics(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -556,21 +546,19 @@ class _AvailabilityDayEditorState extends State<_AvailabilityDayEditor> {
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 48),
           sizeVariant: ButtonSizeVariant.small,
-          shapeVariant: selected
-              ? ButtonShapeVariant.round
-              : ButtonShapeVariant.square,
+          shapeVariant: ButtonShapeVariant.round,
           padding: const EdgeInsets.symmetric(horizontal: Space.xs),
           backgroundColor: selected
-              ? colors.tertiaryContainer
+              ? colors.primaryContainer
               : colors.surfaceContainerLow,
           foregroundColor: selected
-              ? colors.onTertiaryContainer
+              ? colors.onPrimaryContainer
               : colors.onSurfaceVariant,
           animationDuration: SadaMotion.shouldReduceMotion(context)
               ? Duration.zero
               : null,
           shape: SadaMotion.shouldReduceMotion(context)
-              ? (selected ? SadaShapes.pill : SadaShapes.medium)
+              ? SadaShapes.pill
               : null,
         ),
         onPressed: widget.enabled ? () => widget.onToggle(entry) : null,

@@ -1,5 +1,19 @@
+import 'dart:math';
+
 import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
+
+/// UUIDv4 client id so a retried create/comment can be deduplicated by the
+/// server instead of producing a second room or message.
+String newRoomClientId() {
+  final random = Random.secure();
+  final bytes = List.generate(16, (_) => random.nextInt(256));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+      '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+}
 
 class RoomApi {
   const RoomApi(this.http);
@@ -37,6 +51,7 @@ class RoomApi {
     required String targetLanguage,
     required String nativeLanguage,
     required int maxStageSeats,
+    String? clientRequestId,
   }) => http.request(
     'POST',
     ['voice-rooms'],
@@ -46,6 +61,7 @@ class RoomApi {
       'targetLanguage': targetLanguage,
       'nativeLanguage': nativeLanguage,
       'maxStageSeats': maxStageSeats,
+      'clientRequestId': clientRequestId ?? newRoomClientId(),
     },
   );
   Future<ApiResponse> updateSettings(
@@ -106,10 +122,12 @@ class RoomApi {
     List<RoomCommentMention>? mentions,
     int? width,
     int? height,
+    String? clientMessageId,
   }) => http.request(
     'POST',
     _room(id, ['comments']),
     body: {
+      'clientMessageId': clientMessageId ?? newRoomClientId(),
       'type': type,
       'content': content,
       'correctedContent': ?correctedContent,
@@ -220,8 +238,6 @@ class RoomApi {
             ? null
             : {'cursor': ?cursor, 'query': ?query},
       );
-  Future<ApiResponse> comments(String id) =>
-      http.request('GET', _room(id, ['comments']));
   Future<ApiResponse> raiseHand(String id, bool enabled) => http.request(
     enabled ? 'POST' : 'DELETE',
     _room(id, ['stage', 'raise-hand']),
