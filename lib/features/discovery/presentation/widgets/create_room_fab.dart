@@ -24,18 +24,25 @@ class CreateRoomFab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    // Web mobile FAB: 56dp primary, 20dp radius, no elevation.
     final pressShape = SadaShapes.press(
       context,
-      rest: SadaShapes.expressiveSurface,
+      rest: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(20)),
+      ),
       pressed: SadaShapes.large,
     );
     return FloatingActionButton(
       key: const ValueKey('sada-nav-create'),
       heroTag: null,
-      tooltip: context.l.createRoom,
+      tooltip: context.l.startRoom,
       onPressed: onPressed,
       shape: WidgetStateOutlinedBorder.resolveWith(pressShape.resolve),
       clipBehavior: Clip.antiAlias,
+      elevation: 0,
+      focusElevation: 0,
+      hoverElevation: 0,
+      highlightElevation: 0,
       disabledElevation: 0,
       backgroundColor: onPressed == null
           ? colors.surfaceContainerHigh

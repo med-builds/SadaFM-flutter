@@ -32,7 +32,7 @@ class DiscoveryLanguageFilters extends StatelessWidget {
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              spacing: Space.sm,
+              spacing: Space.xs,
               children: [
                 _LanguageChoice(
                   label: context.l.all,
@@ -50,16 +50,33 @@ class DiscoveryLanguageFilters extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: Space.sm),
-        IconButton(
-          onPressed: onMore,
-          tooltip: context.l.moreLanguages,
-          constraints: const BoxConstraints(
-            minWidth: Space.xxxxl,
-            minHeight: Space.xxxxl,
+        const SizedBox(width: Space.md),
+        // Web: tonal pill "Languages" pinned outside the scroll row;
+        // icon-only below 416dp.
+        if (MediaQuery.sizeOf(context).width < 416)
+          IconButton.filledTonal(
+            onPressed: onMore,
+            tooltip: context.l.moreLanguages,
+            constraints: const BoxConstraints(
+              minWidth: Space.xxxxl,
+              minHeight: Space.xxxxl,
+            ),
+            icon: const Icon(Icons.translate),
+          )
+        else
+          Tooltip(
+            message: context.l.moreLanguages,
+            child: FilledButton.tonalIcon(
+              onPressed: onMore,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(Space.xxxxl, Space.xxxxl),
+                padding: const EdgeInsets.symmetric(horizontal: Space.md),
+                shape: SadaShapes.pill,
+              ),
+              icon: const Icon(Icons.translate),
+              label: Text(context.l.languages),
+            ),
           ),
-          icon: const Icon(Icons.translate),
-        ),
       ],
     );
   }
@@ -90,9 +107,9 @@ class _LanguageChoice extends StatelessWidget {
       onSelected: (_) => onSelected(),
       showCheckmark: true,
       // Material 3 Expressive uses distinct selected and unselected shapes.
-      shape: selected ? SadaShapes.pill : SadaShapes.small,
+      shape: SadaShapes.pill,
       materialTapTargetSize: MaterialTapTargetSize.padded,
-      avatar: flagCode == null || selected
+      avatar: flagCode == null
           ? null
           : ExcludeSemantics(
               child: Flag.fromString(

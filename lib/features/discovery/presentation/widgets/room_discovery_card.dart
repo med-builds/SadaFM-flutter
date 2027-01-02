@@ -1,6 +1,5 @@
 import 'package:sadafm_mobile/design_system/context_menu.dart';
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
-import 'package:flag/flag.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
@@ -137,7 +136,6 @@ class RoomDiscoveryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final ocean = SadaAccent.ocean.colors(colors);
     final foreground = colors.onSurfaceVariant;
     final titleColor = colors.onSurface;
     final canTapCard = !joining && !ended && !joinBlocked;
@@ -151,10 +149,10 @@ class RoomDiscoveryCard extends StatelessWidget {
     final largeText = SadaLayout.stacksForLargeText(context, at: 14);
     final host = room.host ?? context.l.host;
     final actionLabel = currentRoom
-        ? context.l.returnRoom
+        ? context.l.returnShort
         : availabilityUnknown
         ? context.l.tryAgain
-        : context.l.join;
+        : context.l.joinShort;
     final actionName = currentRoom
         ? context.l.roomReturnNamed(room.title)
         : availabilityUnknown
@@ -181,7 +179,7 @@ class RoomDiscoveryCard extends StatelessWidget {
     final attendance = context.l.roomAttendance(room.count);
     final avatar = PersonAvatar(
       host,
-      radius: 16,
+      radius: 18,
       imageUrl: room.hostAvatarUrl,
       imageOrigin: imageOrigin,
     );
@@ -191,8 +189,10 @@ class RoomDiscoveryCard extends StatelessWidget {
       for (final speaker in room.speakerProfiles)
         if (speaker.id != hostId && speaker.name != room.host)
           speaker.id: speaker,
-    }.values.take(5);
+    }.values.toList();
     final speakerAvatars = participants.take(3).toList();
+    final moreCount =
+        room.count - speakerAvatars.length - (hostId == null ? 0 : 1);
     final hostLine = room.host == null
         ? availabilityUnknown || ended
               ? const SizedBox.shrink()
@@ -227,8 +227,9 @@ class RoomDiscoveryCard extends StatelessWidget {
                     ),
                     if (!availabilityUnknown && !ended)
                       Text(
-                        context.l.host,
-                        semanticsLabel: '${context.l.host} · $attendance',
+                        room.count == 1
+                            ? context.l.host
+                            : '${context.l.host} · $attendance',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: context.text.bodySmall?.copyWith(
@@ -284,56 +285,40 @@ class RoomDiscoveryCard extends StatelessWidget {
             ],
           )
         : currentRoom
-        ? FilledButton(
-            onPressed: canTapCard ? onAction : null,
-            child: actionText,
-          )
-        : FilledButton.tonal(
+        ? FilledButton.tonalIcon(
             style: context.tonalActionStyle,
             onPressed: canTapCard ? onAction : null,
-            child: actionText,
+            iconAlignment: IconAlignment.end,
+            icon: const Icon(Icons.arrow_forward, size: 20),
+            label: actionText,
+          )
+        : availabilityUnknown
+        ? OutlinedButton.icon(
+            onPressed: canTapCard ? onAction : null,
+            icon: const Icon(Icons.refresh, size: 20),
+            label: actionText,
+          )
+        : FilledButton.icon(
+            onPressed: canTapCard ? onAction : null,
+            icon: const Icon(Icons.headphones, size: 20),
+            label: actionText,
           );
 
     final cardColor = currentRoom
         ? colors.surfaceContainerLowest
-        : ended
-        ? colors.surfaceContainerLow
-        : colors.surfaceContainer;
+        : colors.surfaceContainerLow;
     final cardShape = currentRoom
         ? SadaShapes.surface.copyWith(
             side: BorderSide(color: colors.primary, width: 1.5),
           )
         : SadaShapes.surface;
 
-    final flagCode = languageFlagCountryCodeFor(room.language);
     // Language and attendance describe the room; they aren't filter buttons.
-    final languageMetadata = Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: Space.xs,
-      children: [
-        ExcludeSemantics(
-          child: flagCode == null
-              ? Icon(Icons.language_rounded, size: 14, color: ocean.ink)
-              : Flag.fromString(
-                  flagCode.toLowerCase(),
-                  width: 16,
-                  height: 12,
-                  fit: BoxFit.fill,
-                  borderRadius: 2,
-                  replacement: Icon(
-                    Icons.language_rounded,
-                    size: 14,
-                    color: ocean.ink,
-                  ),
-                ),
-        ),
-        Flexible(
-          child: Text(
-            languageLabel(context, room.language),
-            style: context.text.labelMedium?.copyWith(color: foreground),
-          ),
-        ),
-      ],
+    final languageMetadata = Text(
+      languageLabel(context, room.language),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: context.text.labelLarge?.copyWith(color: foreground),
     );
 
     final card = currentRoom ? Card.outlined : Card.filled;
@@ -365,10 +350,11 @@ class RoomDiscoveryCard extends StatelessWidget {
                             room.title,
                             maxLines: largeText ? null : 2,
                             overflow: largeText ? null : TextOverflow.ellipsis,
-                            style: context.text.roomTitle?.copyWith(
+                            style: context.text.titleLarge?.copyWith(
                               color: titleColor,
-                              fontWeight: FontWeight.w600,
-                              height: 1.25,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w500,
+                              height: 1.35,
                             ),
                           ),
                         ),
@@ -415,23 +401,21 @@ class RoomDiscoveryCard extends StatelessWidget {
                                 !ended &&
                                 !currentRoom &&
                                 (followedHost || recommended))
-                              Text(
-                                followedHost
+                              _ReasonPill(
+                                label: followedHost
                                     ? context.l.roomRecommendationFollowedHost
                                     : context
                                           .l
                                           .roomRecommendationLearningLanguage,
-                                style: context.text.labelSmall?.copyWith(
-                                  color: foreground,
-                                ),
+                                followedHost: followedHost,
                               ),
                             if (pinned)
                               Tooltip(
                                 message: context.l.unpinRoom,
                                 child: Icon(
                                   Icons.push_pin_outlined,
-                                  color: foreground,
-                                  size: 16,
+                                  color: colors.primary,
+                                  size: 24,
                                 ),
                               ),
                           ],
@@ -584,16 +568,39 @@ class RoomDiscoveryCard extends StatelessWidget {
               if (hostProfile != null && participants.isNotEmpty && !ended) ...[
                 const SizedBox(height: Space.xs),
                 Wrap(
+                  spacing: Space.xxs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    for (final speaker in participants)
+                    for (final speaker in speakerAvatars)
                       IconButton(
                         tooltip: speaker.name ?? context.l.participant,
                         onPressed: () => hostProfile(speaker.id),
                         icon: PersonAvatar(
                           speaker.name ?? context.l.participant,
-                          radius: Space.md,
+                          radius: 16,
                           imageUrl: speaker.avatarUrl,
                           imageOrigin: imageOrigin,
+                        ),
+                      ),
+                    if (moreCount > 0)
+                      Container(
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: Space.xs,
+                        ),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '+$moreCount',
+                          style: context.text.labelMedium?.copyWith(
+                            color: foreground,
+                          ),
                         ),
                       ),
                   ],
@@ -748,6 +755,37 @@ class _ActivityBadge extends StatelessWidget {
       labelStyle: context.text.labelMedium?.copyWith(color: foreground),
       avatar: Icon(icon, color: foreground, size: 16),
       label: Text(label),
+    );
+  }
+}
+
+/// Web room-reason pill: spoken container, social container for followed host.
+class _ReasonPill extends StatelessWidget {
+  const _ReasonPill({required this.label, required this.followedHost});
+  final String label;
+  final bool followedHost;
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.sm,
+        vertical: Space.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: followedHost
+            ? colors.secondaryContainer
+            : colors.primaryContainer,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: context.text.labelMedium?.copyWith(
+          color: followedHost
+              ? colors.onSecondaryContainer
+              : colors.onPrimaryContainer,
+        ),
+      ),
     );
   }
 }

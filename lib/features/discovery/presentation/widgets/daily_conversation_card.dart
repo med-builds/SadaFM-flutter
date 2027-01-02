@@ -38,7 +38,9 @@ class DailyConversationCard extends StatelessWidget {
       margin: EdgeInsets.zero,
       elevation: 0,
       color: tone.container,
-      shape: SadaShapes.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(20)),
+      ),
       clipBehavior: Clip.antiAlias,
       child: DecoratedBox(
         decoration: BoxDecoration(gradient: accent.wash(context)),
@@ -79,7 +81,10 @@ class DailyConversationCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title,
-                      style: context.text.titleSmall?.copyWith(color: ink),
+                      style: context.text.bodyMedium?.copyWith(
+                        color: ink,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ],
@@ -106,8 +111,9 @@ class DailyConversationCard extends StatelessWidget {
                             : TextDirection.ltr,
                         style: context.text.titleLarge?.copyWith(
                           color: ink,
+                          fontSize: 18,
                           fontWeight: FontWeight.w600,
-                          height: 1.23,
+                          height: 1.25,
                         ),
                       ),
                     ),

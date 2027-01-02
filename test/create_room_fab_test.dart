@@ -31,14 +31,14 @@ void main() {
       );
       final bar = find.byType(NavigationBar);
       expect(fab, findsOneWidget);
-      expect(find.byTooltip('Create room'), findsOneWidget);
+      expect(find.byTooltip('Start a room'), findsOneWidget);
       final position = tester.getRect(fab);
       expect(position.center.dx, greaterThan(195));
       expect(position.bottom, lessThan(tester.getRect(bar).top));
       expect(tester.getRect(list).bottom, tester.getRect(bar).top);
       expect(tester.getRect(list).bottom, greaterThan(position.bottom));
 
-      expect(find.text('Join room').hitTestable(), findsWidgets);
+      expect(find.text('Join').hitTestable(), findsWidgets);
 
       final finalRoom = find.text('Server room 12');
       await tester.scrollUntilVisible(finalRoom, 300, scrollable: list);
@@ -51,7 +51,7 @@ void main() {
           of: finalRoom,
           matching: find.byType(RoomDiscoveryCard),
         ),
-        matching: find.text('Join room'),
+        matching: find.text('Join'),
       );
       expect(lastJoin.hitTestable(), findsOneWidget);
       expect(tester.getRect(lastJoin).bottom, lessThan(position.top));

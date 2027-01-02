@@ -509,13 +509,13 @@ void main() {
       expect(find.text('Room ended'), findsOneWidget);
       final join = find.descendant(
         of: original,
-        matching: find.widgetWithText(FilledButton, 'Try again'),
+        matching: find.widgetWithText(OutlinedButton, 'Try again'),
       );
       expect(join, findsNothing);
       expect(
         find.descendant(
           of: original,
-          matching: find.widgetWithText(FilledButton, 'Join room'),
+          matching: find.widgetWithText(FilledButton, 'Join'),
         ),
         findsNothing,
       );
@@ -1167,7 +1167,7 @@ void main() {
       find.byKey(const ValueKey('live-discovery-room-room-1')),
       findsOneWidget,
     );
-    expect(find.text('Return to room'), findsOneWidget);
+    expect(find.text('Return'), findsOneWidget);
     expect(find.text('Today\'s conversation · French'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -1272,9 +1272,9 @@ void main() {
     expect(find.bySemanticsLabel('Join A room to join'), findsOneWidget);
     semantics.dispose();
     expect(find.text('Nora'), findsNothing);
-    final action = find.widgetWithText(FilledButton, 'Join room');
+    final action = find.widgetWithText(FilledButton, 'Join');
     final host = find.text('Camille');
-    final hostDetails = find.text('Host');
+    final hostDetails = find.textContaining('Host ·');
     expect(hostDetails, findsOneWidget);
     expect(
       tester.getCenter(action).dy,
@@ -1372,7 +1372,7 @@ void main() {
     final title = find.text(room.title);
     final attendance = find.text(locale.roomAttendance(room.count));
     final host = find.text(locale.roomHostedBy(room.host!));
-    final action = find.widgetWithText(FilledButton, locale.tryAgain);
+    final action = find.widgetWithText(OutlinedButton, locale.tryAgain);
 
     expect(Directionality.of(tester.element(card)), TextDirection.rtl);
     expect(attendance, findsNothing);
