@@ -29,18 +29,27 @@ class ListedRoomEngagement {
 }
 
 class RoomSpeakerPreview {
-  const RoomSpeakerPreview(this.id, this.name, this.avatarUrl);
+  const RoomSpeakerPreview(this.id, this.name, this.avatarUrl, {this.username});
 
   factory RoomSpeakerPreview.fromJson(Map<String, dynamic> data) =>
       RoomSpeakerPreview(
-        data['id'] as String,
+        data['userId'] as String,
         data['displayName'] as String?,
         data['avatarUrl'] as String?,
+        username: data['username'] as String?,
       );
 
   final String id;
   final String? name;
   final String? avatarUrl;
+  final String? username;
+
+  Map<String, dynamic> toJson() => {
+    'userId': id,
+    'displayName': name,
+    'avatarUrl': avatarUrl,
+    'username': username,
+  };
 }
 
 class ListedRoom {
@@ -55,22 +64,40 @@ class ListedRoom {
     this.speakerProfiles = const [],
     this.hostId,
     this.engagement,
+    this.handRaiseCount = 0,
+  ]) : nativeLanguage = null;
+  const ListedRoom._withNative(
+    this.id,
+    this.title,
+    this.topic,
+    this.language,
+    this.host,
+    this.count, [
+    this.hostAvatarUrl,
+    this.speakerProfiles = const [],
+    this.hostId,
+    this.engagement,
+    this.handRaiseCount = 0,
+    this.nativeLanguage,
   ]);
-  factory ListedRoom.fromJson(Map<String, dynamic> data) => ListedRoom(
-    data['id'] as String,
-    data['title'] as String,
-    data['topic'] as String? ?? '',
-    data['targetLanguage'] as String,
-    data['host']?['displayName'] as String?,
-    data['participantCount'] as int,
-    data['host']?['avatarUrl'] as String?,
-    (data['speakerProfiles'] as List? ?? const [])
-        .cast<Map<String, dynamic>>()
-        .map(RoomSpeakerPreview.fromJson)
-        .toList(),
-    data['hostId'] as String?,
-    ListedRoomEngagement.tryParse(data['engagement']),
-  );
+  factory ListedRoom.fromJson(Map<String, dynamic> data) =>
+      ListedRoom._withNative(
+        data['id'] as String,
+        data['title'] as String,
+        data['topic'] as String? ?? '',
+        data['targetLanguage'] as String,
+        data['host']?['displayName'] as String?,
+        data['participantCount'] as int,
+        data['host']?['avatarUrl'] as String?,
+        (data['speakerProfiles'] as List? ?? const [])
+            .cast<Map<String, dynamic>>()
+            .map(RoomSpeakerPreview.fromJson)
+            .toList(),
+        data['hostId'] as String?,
+        ListedRoomEngagement.tryParse(data['engagement']),
+        data['handRaiseCount'] is int ? data['handRaiseCount'] as int : 0,
+        data['nativeLanguage'] as String?,
+      );
   final String id, title, topic, language;
   final String? host;
   final String? hostAvatarUrl;
@@ -78,7 +105,34 @@ class ListedRoom {
   final String? hostId;
   final ListedRoomEngagement? engagement;
   final int count;
+  final int handRaiseCount;
+  final String? nativeLanguage;
   ListedRoom withCount(int value) => _copy(count: value);
+
+  /// Applies a ROOM_STATS live payload. Absent fields keep current values;
+  /// a present (possibly empty) speakerProfiles list replaces the preview.
+  ListedRoom withLiveStats({
+    int? count,
+    List<RoomSpeakerPreview>? speakerProfiles,
+    int? handRaiseCount,
+  }) => _copy(
+    count: count,
+    speakerProfiles: speakerProfiles,
+    handRaiseCount: handRaiseCount,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'topic': topic,
+    'targetLanguage': language,
+    'nativeLanguage': nativeLanguage,
+    'host': {'displayName': host, 'avatarUrl': hostAvatarUrl},
+    'participantCount': count,
+    'speakerProfiles': speakerProfiles.map((s) => s.toJson()).toList(),
+    'hostId': hostId,
+    'handRaiseCount': handRaiseCount,
+  };
 
   ListedRoom withEngagement(ListedRoomEngagement? summary) =>
       summary == null ||
@@ -86,19 +140,25 @@ class ListedRoom {
       ? this
       : _copy(engagement: summary);
 
-  ListedRoom _copy({int? count, ListedRoomEngagement? engagement}) =>
-      ListedRoom(
-        id,
-        title,
-        topic,
-        language,
-        host,
-        count ?? this.count,
-        hostAvatarUrl,
-        speakerProfiles,
-        hostId,
-        engagement ?? this.engagement,
-      );
+  ListedRoom _copy({
+    int? count,
+    ListedRoomEngagement? engagement,
+    List<RoomSpeakerPreview>? speakerProfiles,
+    int? handRaiseCount,
+  }) => ListedRoom._withNative(
+    id,
+    title,
+    topic,
+    language,
+    host,
+    count ?? this.count,
+    hostAvatarUrl,
+    speakerProfiles ?? this.speakerProfiles,
+    hostId,
+    engagement ?? this.engagement,
+    handRaiseCount ?? this.handRaiseCount,
+    nativeLanguage,
+  );
 }
 
 class RoomDirectoryPage {
@@ -149,18 +209,24 @@ class LiveDirectoryUpdate {
     this.rooms,
     this.closedRoomIds, {
     this.participantCounts = const {},
+    this.speakerProfiles = const {},
+    this.handRaiseCounts = const {},
     this.isSnapshot = false,
   });
   final bool isSnapshot;
   final List<ListedRoom> rooms;
   final Set<String> closedRoomIds;
   final Map<String, int> participantCounts;
+  final Map<String, List<RoomSpeakerPreview>> speakerProfiles;
+  final Map<String, int> handRaiseCounts;
 }
 
 class RoomDirectory {
   Map<String, ListedRoom>? _rooms;
   final Set<String> _closedRoomIds = {};
   final Map<String, int> _participantCounts = {};
+  final Map<String, List<RoomSpeakerPreview>> _speakerProfiles = {};
+  final Map<String, int> _handRaiseCounts = {};
 
   LiveDirectoryUpdate? apply(Map<String, dynamic> event) {
     switch (event['type']) {
@@ -175,15 +241,21 @@ class RoomDirectory {
         };
         _closedRoomIds.clear();
         _participantCounts.clear();
+        _speakerProfiles.clear();
+        _handRaiseCounts.clear();
       case 'ROOM_OPENED' || 'ROOM_UPDATED':
         final room = ListedRoom.fromJson(event['room'] as Map<String, dynamic>);
         _closedRoomIds.remove(room.id);
         _participantCounts.remove(room.id);
+        _speakerProfiles.remove(room.id);
+        _handRaiseCounts.remove(room.id);
         _rooms?[room.id] = room.withEngagement(_rooms?[room.id]?.engagement);
       case 'ROOM_CLOSED':
         final id = event['roomId'] as String;
         _closedRoomIds.add(id);
         _participantCounts.remove(id);
+        _speakerProfiles.remove(id);
+        _handRaiseCounts.remove(id);
         _rooms?.remove(id);
       case 'ROOM_ENGAGEMENT':
         final room = _rooms?[event['roomId']];
@@ -194,11 +266,31 @@ class RoomDirectory {
         _rooms![room.id] = updated;
       case 'ROOM_STATS':
         final id = event['roomId'] as String;
-        final count = event['live']['participantCount'] as int;
+        final live = event['live'] as Map<String, dynamic>;
+        final count = live['participantCount'] as int;
         _participantCounts[id] = count;
+        final rawProfiles = live['speakerProfiles'];
+        final profiles = rawProfiles is List
+            ? rawProfiles
+                  .whereType<Map<String, dynamic>>()
+                  .where((row) => row['userId'] is String)
+                  .map(RoomSpeakerPreview.fromJson)
+                  .toList()
+            : null;
+        if (profiles != null) _speakerProfiles[id] = profiles;
+        final handRaises = live['handRaiseCount'];
+        if (handRaises is int && handRaises >= 0) {
+          _handRaiseCounts[id] = handRaises;
+        }
         final room = _rooms?[id];
         if (room != null) {
-          _rooms![id] = room.withCount(count);
+          _rooms![id] = room.withLiveStats(
+            count: count,
+            speakerProfiles: profiles,
+            handRaiseCount: handRaises is int && handRaises >= 0
+                ? handRaises
+                : null,
+          );
         }
       default:
         return null;
@@ -208,6 +300,8 @@ class RoomDirectory {
       List.unmodifiable(_rooms!.values),
       Set.unmodifiable(_closedRoomIds),
       participantCounts: Map.unmodifiable(_participantCounts),
+      speakerProfiles: Map.unmodifiable(_speakerProfiles),
+      handRaiseCounts: Map.unmodifiable(_handRaiseCounts),
       isSnapshot: event['type'] == 'SNAPSHOT',
     );
   }

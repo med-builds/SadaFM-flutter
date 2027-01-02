@@ -30,7 +30,9 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
     with RestorationMixin {
   int _pageLimit = 1;
   final RestorableString _filter = RestorableString('all');
-  bool _busy = false, _openingChat = false;
+  bool _busy = false;
+  String? _openingChatId;
+  final _itemBusy = <String>{};
   String? _openingRoom;
   AlertSwipe? _revealedAlert;
   final _relationshipBusy = <String>{};
@@ -75,15 +77,24 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
     }
   }
 
+  /// Whole-inbox operations set [_busy]; single-alert ones pass [itemId]
+  /// so only that row is busy and the rest of the list stays usable.
   Future<void> _change(
     Future<void> Function(LiveInboxActions) operation, {
     bool cleared = false,
+    String? itemId,
   }) async {
-    if (_busy) return;
+    if (_busy || (itemId != null && _itemBusy.contains(itemId))) return;
     final client = ref.read(userClientProvider);
     setState(() {
-      _busy = true;
-      _revealedAlert = null;
+      if (itemId == null) {
+        _busy = true;
+      } else {
+        _itemBusy.add(itemId);
+      }
+      if (_revealedAlert?.id == itemId || itemId == null) {
+        _revealedAlert = null;
+      }
     });
     try {
       await operation(ref.read(liveInboxActionsProvider));
@@ -101,12 +112,17 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
         ref.invalidate(inboxPageProvider);
         ref.invalidate(unreadCountProvider);
       }
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          if (itemId != null) _itemBusy.remove(itemId);
+        });
+      }
     }
   }
 
   Future<void> _remove(InboxItem item) async {
-    if (_busy) return;
+    if (_busy || _itemBusy.contains(item.id)) return;
     final client = ref.read(userClientProvider);
     final approved = await confirmAction(
       context,
@@ -115,7 +131,8 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
       isDestructive: true,
     );
     if (!approved || !_isCurrent(client)) return;
-    await _change((actions) => actions.remove(item.id));
+    // Notification delete has no restore endpoint: confirm above, no undo.
+    await _change((actions) => actions.remove(item.id), itemId: item.id);
   }
 
   Future<void> _clearHistory() async {
@@ -253,7 +270,9 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
     if (destination == null) return;
     if (action == AlertAction.profile && !_canOpenProfile(item)) return;
     if (action != AlertAction.profile && _openingRoom != null) return;
-    if (!item.read) unawaited(_change((actions) => actions.read(item.id)));
+    if (!item.read) {
+      unawaited(_change((actions) => actions.read(item.id), itemId: item.id));
+    }
     if (action == AlertAction.profile) {
       context.push(destination);
       return;
@@ -271,7 +290,7 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
     final viewer = ref.read(memberProfileProvider).asData?.value?.id;
     final actor = item.actorId?.trim();
     if (_busy ||
-        _openingChat ||
+        _openingChatId != null ||
         account == null ||
         actor == null ||
         !canMessageAlert(item, viewer) ||
@@ -288,7 +307,7 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
         ModalRoute.of(context)?.isCurrent == true;
 
     setState(() {
-      _openingChat = true;
+      _openingChatId = item.id;
       _revealedAlert = null;
     });
     try {
@@ -300,7 +319,7 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
       unawaited(router.push<void>('/chat/${Uri.encodeComponent(chat.id)}'));
       ref.invalidate(dmInboxProvider);
       if (!item.read) {
-        unawaited(_change((actions) => actions.read(item.id)));
+        unawaited(_change((actions) => actions.read(item.id), itemId: item.id));
       }
     } catch (error) {
       if (mounted && stillOnAlerts()) {
@@ -309,7 +328,7 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
         ).showSnackBar(SnackBar(content: Text(requestMessage(context, error))));
       }
     } finally {
-      if (mounted) setState(() => _openingChat = false);
+      if (mounted) setState(() => _openingChatId = null);
     }
   }
 
@@ -340,6 +359,23 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
       if (_isCurrent(client)) {
         ref.invalidate(publicMemberProvider(id));
         ref.invalidate(memberPageProvider);
+        if (!following && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                context.l.unfollowedPersonSaved(
+                  item.actor?.trim().isNotEmpty == true
+                      ? item.actor!
+                      : context.l.someone,
+                ),
+              ),
+              action: SnackBarAction(
+                label: context.l.undo,
+                onPressed: () => unawaited(_setFollowing(item, true)),
+              ),
+            ),
+          );
+        }
       }
     } catch (error) {
       if (mounted && _isCurrent(client)) {
@@ -364,6 +400,17 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
         return;
       }
       await actions.setLiveNotificationsMuted(id, muted: !previous);
+      if (mounted && _isCurrent(client)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(context.l.settingsSaved),
+            action: SnackBarAction(
+              label: context.l.undo,
+              onPressed: () => unawaited(_toggleLiveAlerts(item, !previous)),
+            ),
+          ),
+        );
+      }
     } catch (error) {
       if (mounted && _isCurrent(client)) {
         ScaffoldMessenger.of(
@@ -478,15 +525,17 @@ class _AlertsState extends ConsumerState<LiveAlertsScreen>
         onOpen: (item) => unawaited(_openItem(item)),
         viewerId: viewerId,
         onMessage: (item) => unawaited(_messageSender(item)),
-        messageBusy: _openingChat,
+        busyIds: _itemBusy,
+        messageBusyId: _openingChatId,
         onOpenProfile: (item) {
           final actorId = item.actorId;
           if (actorId != null && _canOpenProfile(item)) {
             context.push('/people/${Uri.encodeComponent(actorId)}');
           }
         },
-        onMarkRead: (item) =>
-            unawaited(_change((actions) => actions.read(item.id))),
+        onMarkRead: (item) => unawaited(
+          _change((actions) => actions.read(item.id), itemId: item.id),
+        ),
         onMarkAllRead: items.isEmpty
             ? null
             : () {

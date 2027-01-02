@@ -1,4 +1,5 @@
 import 'package:sadafm_mobile/design_system/context_menu.dart';
+import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:flag/flag.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
@@ -27,6 +28,9 @@ class RoomDiscoveryCard extends StatelessWidget {
     this.onTogglePin,
     this.onHide,
     this.onOpenProfile,
+    this.onCancelJoin,
+    this.onCreateRoom,
+    this.onBrowseRooms,
     super.key,
   });
 
@@ -50,6 +54,9 @@ class RoomDiscoveryCard extends StatelessWidget {
   final VoidCallback? onTogglePin;
   final VoidCallback? onHide;
   final ValueChanged<String>? onOpenProfile;
+  final VoidCallback? onCancelJoin;
+  final VoidCallback? onCreateRoom;
+  final VoidCallback? onBrowseRooms;
 
   Future<void> _showPeople(BuildContext context) async {
     final host = room.hostId;
@@ -103,7 +110,21 @@ class RoomDiscoveryCard extends StatelessWidget {
                           ? sheetContext.l.host
                           : sheetContext.l.participant),
                 ),
-                subtitle: person.id == host ? Text(sheetContext.l.host) : null,
+                subtitle: switch ((
+                  person.id == host,
+                  person.username?.trim(),
+                )) {
+                  (true, final handle?) when handle.isNotEmpty => Text(
+                    '${sheetContext.l.host} · @$handle',
+                    textDirection: TextDirection.ltr,
+                  ),
+                  (true, _) => Text(sheetContext.l.host),
+                  (false, final handle?) when handle.isNotEmpty => Text(
+                    '@$handle',
+                    textDirection: TextDirection.ltr,
+                  ),
+                  _ => null,
+                },
                 onTap: () => Navigator.pop(sheetContext, person.id),
               ),
           ],
@@ -244,7 +265,25 @@ class RoomDiscoveryCard extends StatelessWidget {
         textAlign: TextAlign.center,
       ),
     );
-    final action = currentRoom
+    final action = joining
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox.square(
+                dimension: 18,
+                child: SadaLoadingIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: Space.sm),
+              Flexible(child: actionText),
+              if (onCancelJoin != null)
+                TextButton(
+                  key: const ValueKey('room-join-cancel'),
+                  onPressed: onCancelJoin,
+                  child: Text(context.l.cancel),
+                ),
+            ],
+          )
+        : currentRoom
         ? FilledButton(
             onPressed: canTapCard ? onAction : null,
             child: actionText,
@@ -304,191 +343,264 @@ class RoomDiscoveryCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       color: cardColor,
       shape: cardShape,
-      child: Padding(
-        padding: const EdgeInsets.all(Space.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          room.title,
-                          maxLines: largeText ? null : 2,
-                          overflow: largeText ? null : TextOverflow.ellipsis,
-                          style: context.text.roomTitle?.copyWith(
-                            color: titleColor,
-                            fontWeight: FontWeight.w600,
-                            height: 1.25,
+      child: InkWell(
+        // Whole card joins; inner buttons (host, menu, participants, the
+        // explicit Join button) keep winning their own gestures.
+        onTap: canTapCard ? onAction : null,
+        child: Padding(
+          padding: const EdgeInsets.all(Space.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            room.title,
+                            maxLines: largeText ? null : 2,
+                            overflow: largeText ? null : TextOverflow.ellipsis,
+                            style: context.text.roomTitle?.copyWith(
+                              color: titleColor,
+                              fontWeight: FontWeight.w600,
+                              height: 1.25,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: Space.xs),
-                      Wrap(
-                        spacing: Space.xs,
-                        runSpacing: Space.xs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          languageMetadata,
-                          if (showPresetTopic) _TopicMetadata(topic: topic),
-                          if (!ended && !availabilityUnknown)
-                            _ParticipantCountMetadata(
-                              count: room.count,
-                              semanticsLabel: attendance,
-                            ),
-                          if (!availabilityUnknown &&
-                              !ended &&
-                              !currentRoom &&
-                              (followedHost || recommended))
-                            Text(
-                              followedHost
-                                  ? context.l.roomRecommendationFollowedHost
-                                  : context
-                                        .l
-                                        .roomRecommendationLearningLanguage,
-                              style: context.text.labelSmall?.copyWith(
-                                color: foreground,
+                        const SizedBox(height: Space.xs),
+                        Wrap(
+                          spacing: Space.xs,
+                          runSpacing: Space.xs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            languageMetadata,
+                            if (showPresetTopic) _TopicMetadata(topic: topic),
+                            if (!ended && !availabilityUnknown)
+                              _ParticipantCountMetadata(
+                                count: room.count,
+                                semanticsLabel: attendance,
                               ),
-                            ),
-                          if (pinned)
-                            Tooltip(
-                              message: context.l.unpinRoom,
-                              child: Icon(
-                                Icons.push_pin_outlined,
-                                color: foreground,
-                                size: 16,
+                            if (!ended &&
+                                !availabilityUnknown &&
+                                room.handRaiseCount > 0)
+                              Semantics(
+                                label: context.l.roomHandRaiseCount(
+                                  room.handRaiseCount,
+                                ),
+                                excludeSemantics: true,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: Space.xs,
+                                  children: [
+                                    Icon(
+                                      Icons.back_hand_outlined,
+                                      size: 14,
+                                      color: foreground,
+                                    ),
+                                    Text(
+                                      '${room.handRaiseCount}',
+                                      style: context.text.labelMedium?.copyWith(
+                                        color: foreground,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                    ],
+                            if (!availabilityUnknown &&
+                                !ended &&
+                                !currentRoom &&
+                                (followedHost || recommended))
+                              Text(
+                                followedHost
+                                    ? context.l.roomRecommendationFollowedHost
+                                    : context
+                                          .l
+                                          .roomRecommendationLearningLanguage,
+                                style: context.text.labelSmall?.copyWith(
+                                  color: foreground,
+                                ),
+                              ),
+                            if (pinned)
+                              Tooltip(
+                                message: context.l.unpinRoom,
+                                child: Icon(
+                                  Icons.push_pin_outlined,
+                                  color: foreground,
+                                  size: 16,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                if (onTogglePin != null || onHide != null || canShowPeople)
-                  SadaContextMenu(
-                    tooltip: context.l.roomOptions,
-                    items: [
-                      if (canShowPeople)
-                        SadaMenuAction(
-                          icon: Icons.people_outline,
-                          label: context.l.roomKnownPeople,
-                          onPressed: () => _showPeople(context),
-                        ),
-                      if (onTogglePin != null)
-                        SadaMenuAction(
-                          icon: Icons.push_pin_outlined,
-                          label: pinned
-                              ? context.l.unpinRoom
-                              : context.l.pinRoom,
-                          onPressed: onTogglePin,
-                        ),
-                      if (onHide != null)
-                        SadaMenuAction(
-                          icon: Icons.visibility_off_outlined,
-                          label: context.l.notInterested,
-                          onPressed: onHide,
-                        ),
-                    ],
-                  ),
-              ],
-            ),
-            if (status != null) const SizedBox(height: Space.xs),
-            Align(
-              key: const ValueKey('room-availability-cue'),
-              alignment: AlignmentDirectional.centerStart,
-              child: SadaStateArrival(
-                identity: room.id,
-                ready: currentRoom && membershipConfirmed && !joining && !ended,
-                accent: SadaEnergy.electricAqua,
-                child: status == null
-                    ? const SizedBox.shrink()
-                    : SadaStatusCue(
-                        icon: ended
-                            ? Icons.event_busy_outlined
-                            : currentRoom
-                            ? Icons.headphones_outlined
-                            : Icons.info_outline,
-                        label: status,
-                        color: currentRoom ? colors.primary : foreground,
-                      ),
-              ),
-            ),
-            if (activity != null || poll != null) ...[
-              const SizedBox(height: Space.xs),
-              Wrap(
-                spacing: Space.xs,
-                runSpacing: Space.xs,
-                children: [
-                  if (activity != null) _ActivityBadge(presentation: activity),
-                  if (poll != null) _ActivityBadge(presentation: poll),
+                  if (onTogglePin != null || onHide != null || canShowPeople)
+                    SadaContextMenu(
+                      tooltip: context.l.roomOptions,
+                      items: [
+                        if (canShowPeople)
+                          SadaMenuAction(
+                            icon: Icons.people_outline,
+                            label: context.l.roomKnownPeople,
+                            onPressed: () => _showPeople(context),
+                          ),
+                        if (onTogglePin != null)
+                          SadaMenuAction(
+                            icon: Icons.push_pin_outlined,
+                            label: pinned
+                                ? context.l.unpinRoom
+                                : context.l.pinRoom,
+                            onPressed: onTogglePin,
+                          ),
+                        if (onHide != null)
+                          SadaMenuAction(
+                            icon: Icons.visibility_off_outlined,
+                            label: context.l.notInterested,
+                            onPressed: onHide,
+                          ),
+                      ],
+                    ),
                 ],
               ),
-            ],
-            if (showTopicText) ...[
-              const SizedBox(height: Space.xs),
-              Text(
-                topic,
-                maxLines: largeText ? null : 2,
-                overflow: largeText ? null : TextOverflow.ellipsis,
-                style: context.text.bodyMedium?.copyWith(color: foreground),
+              if (status != null) const SizedBox(height: Space.xs),
+              Align(
+                key: const ValueKey('room-availability-cue'),
+                alignment: AlignmentDirectional.centerStart,
+                child: SadaStateArrival(
+                  identity: room.id,
+                  ready:
+                      currentRoom && membershipConfirmed && !joining && !ended,
+                  accent: SadaEnergy.electricAqua,
+                  child: status == null
+                      ? const SizedBox.shrink()
+                      : SadaStatusCue(
+                          icon: ended
+                              ? Icons.event_busy_outlined
+                              : currentRoom
+                              ? Icons.headphones_outlined
+                              : Icons.info_outline,
+                          label: status,
+                          color: currentRoom ? colors.primary : foreground,
+                        ),
+                ),
               ),
-            ],
-            const SizedBox(height: Space.sm),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                if (ended) return hostLine;
-                if (largeText || constraints.maxWidth < 272) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+              if (activity != null || poll != null) ...[
+                const SizedBox(height: Space.xs),
+                Wrap(
+                  spacing: Space.xs,
+                  runSpacing: Space.xs,
+                  children: [
+                    if (activity != null)
+                      _ActivityBadge(presentation: activity),
+                    if (poll != null) _ActivityBadge(presentation: poll),
+                  ],
+                ),
+              ],
+              if (showTopicText) ...[
+                const SizedBox(height: Space.xs),
+                Text(
+                  topic,
+                  maxLines: largeText ? null : 2,
+                  overflow: largeText ? null : TextOverflow.ellipsis,
+                  style: context.text.bodyMedium?.copyWith(color: foreground),
+                ),
+              ],
+              const SizedBox(height: Space.sm),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  if (ended) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        hostLine,
+                        if (onBrowseRooms != null || onCreateRoom != null) ...[
+                          const SizedBox(height: Space.sm),
+                          Wrap(
+                            spacing: Space.sm,
+                            runSpacing: Space.xs,
+                            children: [
+                              if (onBrowseRooms != null)
+                                FilledButton.tonal(
+                                  style: context.tonalActionStyle,
+                                  onPressed: onBrowseRooms,
+                                  child: Text(context.l.discoveryAllRooms),
+                                ),
+                              if (onCreateRoom != null)
+                                FilledButton(
+                                  onPressed: onCreateRoom,
+                                  child: Text(context.l.createRoom),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    );
+                  }
+                  if (joining) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        hostLine,
+                        const SizedBox(height: Space.xs),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: action,
+                        ),
+                      ],
+                    );
+                  }
+                  if (largeText || constraints.maxWidth < 272) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        hostLine,
+                        const SizedBox(height: Space.xs),
+                        Align(
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: action,
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
                     children: [
-                      hostLine,
-                      const SizedBox(height: Space.xs),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
+                      Expanded(child: hostLine),
+                      const SizedBox(width: Space.sm),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth * 0.45,
+                        ),
                         child: action,
                       ),
                     ],
                   );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: hostLine),
-                    const SizedBox(width: Space.sm),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: constraints.maxWidth * 0.45,
-                      ),
-                      child: action,
-                    ),
-                  ],
-                );
-              },
-            ),
-            if (hostProfile != null && participants.isNotEmpty && !ended) ...[
-              const SizedBox(height: Space.xs),
-              Wrap(
-                children: [
-                  for (final speaker in participants)
-                    IconButton(
-                      tooltip: speaker.name ?? context.l.participant,
-                      onPressed: () => hostProfile(speaker.id),
-                      icon: PersonAvatar(
-                        speaker.name ?? context.l.participant,
-                        radius: Space.md,
-                        imageUrl: speaker.avatarUrl,
-                        imageOrigin: imageOrigin,
-                      ),
-                    ),
-                ],
+                },
               ),
+              if (hostProfile != null && participants.isNotEmpty && !ended) ...[
+                const SizedBox(height: Space.xs),
+                Wrap(
+                  children: [
+                    for (final speaker in participants)
+                      IconButton(
+                        tooltip: speaker.name ?? context.l.participant,
+                        onPressed: () => hostProfile(speaker.id),
+                        icon: PersonAvatar(
+                          speaker.name ?? context.l.participant,
+                          radius: Space.md,
+                          imageUrl: speaker.avatarUrl,
+                          imageOrigin: imageOrigin,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -609,7 +721,7 @@ class _TopicMetadata extends StatelessWidget {
         ExcludeSemantics(child: Icon(icon, size: 14, color: tone.ink)),
         Flexible(
           child: Text(
-            topic,
+            roomTopicLabel(context.l, topic),
             style: context.text.labelMedium?.copyWith(
               color: context.colors.onSurfaceVariant,
             ),

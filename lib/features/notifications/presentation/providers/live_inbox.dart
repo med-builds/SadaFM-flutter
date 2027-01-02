@@ -62,18 +62,30 @@ final inboxPageProvider = FutureProvider.autoDispose
           .cast<Map<String, dynamic>>()
           .map(InboxItem.fromJson)
           .toList();
-      final next = result['hasNext'] == true
-          ? (
-              time: result['nextAfterCreatedAt'] as String,
-              id: result['nextAfterId'] as String,
-            )
-          : null;
-      if (next != null &&
-          (next == cursor ||
-              next.id.trim().isEmpty ||
-              DateTime.tryParse(next.time) == null ||
-              items.isEmpty)) {
-        throw const FormatException('Invalid notification page cursor');
+      // The backend returns a Micronaut CursoredPage: content, pageable,
+      // cursors (one per row, elements = [createdAt, id] in sort order) and
+      // hasNext. The next page starts after the last row's cursor, matching
+      // the room directory parsing in listed_room.dart.
+      InboxCursor? next;
+      if (result['hasNext'] == true) {
+        final cursors = result['cursors'];
+        final last = cursors is List && cursors.isNotEmpty
+            ? cursors.last
+            : null;
+        final elements = last is Map ? last['elements'] : null;
+        if (elements is List &&
+            elements.length >= 2 &&
+            elements[0] is String &&
+            elements[1] is String) {
+          next = (time: elements[0] as String, id: elements[1] as String);
+        }
+        if (next == null ||
+            next == cursor ||
+            next.id.trim().isEmpty ||
+            DateTime.tryParse(next.time) == null ||
+            items.isEmpty) {
+          throw const FormatException('Invalid notification page cursor');
+        }
       }
       return InboxPage(items, next, client: api.http);
     }, retry: (_, _) => null);
@@ -205,35 +217,15 @@ final inboxEventsProvider = StreamProvider.autoDispose<InboxSignal>((
 ) async* {
   final api = ref.watch(userClientProvider);
   final transport = http.Client();
-  var closed = false;
-  ref.onDispose(() {
-    closed = true;
-    transport.close();
-  });
-  String? lastId;
-  var failures = 0;
-  while (!closed) {
-    try {
-      await for (final event in openEvents(
-        api,
-        transport,
-        ['notifications', 'stream'],
-        lastId: lastId,
-        emitConnected: true,
-      )) {
-        final signal = inboxSignalFor(event);
-        if (signal == null) continue;
-        if (event.name != 'connected') failures = 0;
-        if (event.name == 'notification') lastId = event.id;
-        yield signal;
-      }
-      if (!closed) throw http.ClientException('Notification stream ended');
-    } catch (e) {
-      if (closed) return;
-      final delay = transientReadRetryDelay(failures++, e);
-      if (delay == null) rethrow;
-      await Future<void>.delayed(delay);
-    }
+  ref.onDispose(transport.close);
+  // Unbounded jittered reconnection with Last-Event-ID resume lives in
+  // reconnectingEvents; terminal failures (401/403/404) still surface here.
+  await for (final event in reconnectingEvents(api, transport, [
+    'notifications',
+    'stream',
+  ], emitConnected: true)) {
+    final signal = inboxSignalFor(event);
+    if (signal != null) yield signal;
   }
 }, retry: (_, _) => null);
 

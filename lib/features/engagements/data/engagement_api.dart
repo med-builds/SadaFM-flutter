@@ -124,6 +124,4 @@ class EngagementApi {
   );
   Future<ApiResponse> clearActivity(String id) =>
       http.request('DELETE', _room(id, ['activity']));
-  Future<ApiResponse> closePoll(String id) =>
-      http.request('DELETE', _room(id, ['activity', 'poll']));
 }

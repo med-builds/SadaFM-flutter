@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import 'package:sadafm_mobile/core/network/api_client.dart';
 import 'package:sadafm_mobile/core/network/server_events.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/discovery/data/discovery_api.dart';
@@ -42,7 +41,11 @@ final liveDirectoryProvider = StreamProvider.autoDispose
       final transport = http.Client();
       ref.onDispose(transport.close);
       final directory = RoomDirectory();
-      await for (final event in openEvents(
+      // Unbounded jittered reconnection (backoff capped ~30s, reset on
+      // connect/ping, Last-Event-ID resume) lives in reconnectingEvents;
+      // terminal failures (401/403/404) still surface here. The directory
+      // state survives reconnects and each SNAPSHOT resets it.
+      await for (final event in reconnectingEvents(
         api,
         transport,
         ['voice-rooms', 'feed'],
@@ -55,4 +58,4 @@ final liveDirectoryProvider = StreamProvider.autoDispose
         if (update != null) yield update;
       }
       throw http.ClientException('Room feed ended');
-    }, retry: transientReadRetryDelay);
+    }, retry: (_, _) => null);

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/rendering.dart' show ScrollDirection;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/connections/presentation/providers/member_relationships.dart';
@@ -13,6 +15,7 @@ import 'package:sadafm_mobile/features/discovery/models/listed_room.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/providers/live_directory_provider.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/discovery_language_filters.dart';
 import 'package:sadafm_mobile/features/discovery/presentation/widgets/live_discovery_view.dart';
+import 'package:sadafm_mobile/features/rooms/data/room_topic_options.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/create_room_sheet.dart';
 import 'package:sadafm_mobile/features/profile/models/member_profile.dart';
 import 'package:sadafm_mobile/features/profile/presentation/providers/member_profile_provider.dart';
@@ -42,6 +45,10 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   final RestorableBool _searchOpen = RestorableBool(false);
   final RestorableTextEditingController _search =
       RestorableTextEditingController();
+  // First-page directory cache (JSON + saved-at timestamp) surviving
+  // process death via restoration; no shared_preferences dependency exists.
+  final RestorableString _cachedFirstPage = RestorableString('');
+  DateTime? _staleCacheSince;
   List<ListedRoom> _displayed = const [];
   List<ListedRoom>? _scrollingRooms;
   Set<String> _displayedRecommendedIds = const {};
@@ -65,6 +72,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
   bool _loading = false, _loadingMore = false, _hasNextPage = false;
   bool _restoreScrollAfterLoad = false;
   String? _joiningRoomId;
+  bool _preJoinSheetOpen = false;
   String? _featuredRoomId;
   String? _afterCreatedAt, _afterId;
   Object? _loadError;
@@ -83,7 +91,9 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     registerForRestoration(_forYouOnly, 'for_you_only');
     registerForRestoration(_searchOpen, 'search_open');
     registerForRestoration(_search, 'room_search');
+    registerForRestoration(_cachedFirstPage, 'cached_first_page');
     _restoreScrollAfterLoad = _scrollOffset.value > 0;
+    if (_rooms.isEmpty) _applyCachedFirstPage(_selectedLanguage.value);
   }
 
   @override
@@ -105,6 +115,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     _forYouOnly.dispose();
     _searchOpen.dispose();
     _search.dispose();
+    _cachedFirstPage.dispose();
     _pollExpiryTimer?.cancel();
     _scrollController.dispose();
     super.dispose();
@@ -195,6 +206,42 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     _languageChosen.value = true;
   }
 
+  /// Renders the cached first page for [language] as explicitly stale
+  /// while the fresh page loads. Returns false when no usable cache exists.
+  bool _applyCachedFirstPage(String? language) {
+    try {
+      final raw = _cachedFirstPage.value;
+      if (raw.isEmpty) return false;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic> ||
+          decoded['language'] != language ||
+          decoded['rooms'] is! List) {
+        return false;
+      }
+      final savedAt = DateTime.tryParse(decoded['savedAt'] as String? ?? '');
+      final rooms = (decoded['rooms'] as List)
+          .whereType<Map<String, dynamic>>()
+          .map(ListedRoom.fromJson)
+          .toList();
+      if (savedAt == null || rooms.isEmpty) return false;
+      _rooms
+        ..clear()
+        ..addEntries(rooms.map((room) => MapEntry(room.id, room)));
+      _staleCacheSince = savedAt;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _storeCachedFirstPage(String? language, List<ListedRoom> rooms) {
+    _cachedFirstPage.value = jsonEncode({
+      'savedAt': DateTime.now().toIso8601String(),
+      'language': language,
+      'rooms': rooms.take(_roomPageSize).map((room) => room.toJson()).toList(),
+    });
+  }
+
   String get _query =>
       _searchOpen.value ? _search.value.text.trim().toLowerCase() : '';
 
@@ -222,16 +269,10 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       _scrollingRooms = null;
       _restoreScrollAfterLoad = false;
     });
-    final preferred = ref.read(memberProfileProvider).asData?.value?.learning;
-    final selected = _selectedLanguage.value;
-    if (forYou &&
-        selected != null &&
-        !(preferred?.contains(selected) ?? false)) {
-      _selectLanguage(null, sync: false);
-    } else {
-      if (_scrollController.hasClients) _scrollController.jumpTo(0);
-      _loadNextPageIfNeeded();
-    }
+    // Never silently drop the language filter: both stay visible and the
+    // clear-filters row is the explicit way out.
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    _loadNextPageIfNeeded();
   }
 
   void _onBrowsingScroll(UserScrollNotification notice) {
@@ -306,16 +347,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
       _selectedLanguage.value = language;
       _languageChosen.value = true;
       _scrollingRooms = null;
-      if (language != null &&
-          !(ref
-                  .read(memberProfileProvider)
-                  .asData
-                  ?.value
-                  ?.learning
-                  .contains(language) ??
-              false)) {
-        _forYouOnly.value = false;
-      }
+      // Keep For-you as the user left it; clearing is explicit.
       _scrollOffset.value = 0;
       _restoreScrollAfterLoad = false;
     });
@@ -360,6 +392,8 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
         _hasNextPage = false;
         _afterCreatedAt = null;
         _afterId = null;
+        _staleCacheSince = null;
+        _applyCachedFirstPage(language);
       }
     });
     try {
@@ -376,7 +410,9 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
         _manualStreamRestart = true;
         ref.invalidate(liveDirectoryProvider(null));
       }
+      _storeCachedFirstPage(language, page.rooms);
       setState(() {
+        _staleCacheSince = null;
         // A REST request already in flight when a new live snapshot arrived
         // cannot certify the recovered directory.
         _restNeedsRefresh = snapshotRevision != _snapshotRevision;
@@ -532,11 +568,87 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
     }
     setState(() => _joiningRoomId = room.id);
     try {
+      if (!current) {
+        _preJoinSheetOpen = true;
+        final confirmed = await _showPreJoinSheet(room);
+        _preJoinSheetOpen = false;
+        if (confirmed != true || !mounted) return;
+      }
       await context.push('/room/${Uri.encodeComponent(room.id)}');
     } finally {
+      _preJoinSheetOpen = false;
       if (mounted) setState(() => _joiningRoomId = null);
     }
   }
+
+  void _cancelJoin() {
+    if (_preJoinSheetOpen && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop(false);
+    }
+  }
+
+  /// Host, participant count and languages before committing to join.
+  Future<bool?> _showPreJoinSheet(ListedRoom room) =>
+      showModalBottomSheet<bool>(
+        context: context,
+        useRootNavigator: true,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              Space.lg,
+              0,
+              Space.lg,
+              Space.lg,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    sheetContext.l.preJoinRoomDetails,
+                    style: sheetContext.text.sheetTitle,
+                  ),
+                ),
+                const SizedBox(height: Space.sm),
+                Text(room.title, style: sheetContext.text.titleLarge),
+                const SizedBox(height: Space.xs),
+                Text(
+                  [
+                    if (room.host != null)
+                      sheetContext.l.roomHostedBy(room.host!),
+                    sheetContext.l.roomAttendance(room.count),
+                    if (room.topic.trim().isNotEmpty)
+                      roomTopicLabel(sheetContext.l, room.topic.trim()),
+                  ].join(' · '),
+                ),
+                const SizedBox(height: Space.xs),
+                Text(
+                  room.nativeLanguage == null
+                      ? languageLabel(sheetContext, room.language)
+                      : sheetContext.l.roomLanguagePair(
+                          languageLabel(sheetContext, room.language),
+                          languageLabel(sheetContext, room.nativeLanguage!),
+                        ),
+                ),
+                const SizedBox(height: Space.md),
+                FilledButton(
+                  key: const ValueKey('pre-join-confirm'),
+                  onPressed: () => Navigator.pop(sheetContext, true),
+                  child: Text(sheetContext.l.join),
+                ),
+                TextButton(
+                  key: const ValueKey('pre-join-cancel'),
+                  onPressed: () => Navigator.pop(sheetContext, false),
+                  child: Text(sheetContext.l.cancel),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 
   Future<void> _createRoom({
     String? title,
@@ -631,7 +743,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
         language ??
         profile?.learning.firstOrNull ??
         profile?.nativeLanguage ??
-        'en';
+        Localizations.localeOf(context).languageCode;
     final now = DateTime.now();
     final rotation = _rotationFor(now);
     final serverPrompt = profile?.dailyDiscovery?.forLanguage(
@@ -662,8 +774,10 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
         final roomsById = <String, ListedRoom>{
           for (final room in _rooms.values)
             if (!(liveUpdate?.closedRoomIds.contains(room.id) ?? false))
-              room.id: room.withCount(
-                liveUpdate?.participantCounts[room.id] ?? room.count,
+              room.id: room.withLiveStats(
+                count: liveUpdate?.participantCounts[room.id] ?? room.count,
+                speakerProfiles: liveUpdate?.speakerProfiles[room.id],
+                handRaiseCount: liveUpdate?.handRaiseCounts[room.id],
               ),
         };
         for (final room in liveUpdate?.rooms ?? const <ListedRoom>[]) {
@@ -791,12 +905,17 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           selectedLanguage: language,
           prompt: prompt,
           featuredRoom: featured,
-          recommendedRooms: recommendedRooms,
+          // Featured room is shown once, in the banner, not again in the list.
+          recommendedRooms: [
+            for (final room in recommendedRooms)
+              if (room.id != featured?.id) room,
+          ],
           otherRooms: otherRooms,
           hasRooms: visibleRooms.isNotEmpty,
           nowMillis: now.millisecondsSinceEpoch,
           hasHiddenRooms: allRooms.isNotEmpty && unhidden.isEmpty,
           loading: _loading,
+          staleCacheSince: _staleCacheSince,
           loadingMore: _loadingMore,
           liveDirectoryLoading: liveDirectory.isLoading && _rooms.isEmpty,
           liveDirectoryError: liveDirectory.hasError
@@ -827,6 +946,7 @@ class _DiscoveryState extends ConsumerState<LiveDiscoveryScreen>
           ),
           onRotatePrompt: _rotatePrompt,
           onOpenRoom: _openRoom,
+          onCancelJoin: _cancelJoin,
           onOpenProfile: (userId) =>
               context.push('/people/${Uri.encodeComponent(userId)}'),
           onTogglePin: _togglePin,

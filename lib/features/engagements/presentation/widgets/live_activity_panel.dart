@@ -403,6 +403,14 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                       wordChain['currentNumber'] as int,
                       wordChain['totalCount'] as int,
                     ));
+    // Speaking-turn games exclude listeners; say so instead of leaving
+    // them with controls that never enable. Answering games (quiz,
+    // truths guessing, word clue, poll) stay open to listeners.
+    final listenerStageOnly =
+        room.role == 'LISTENER' &&
+        (type == 'HOT_SEAT' ||
+            type == 'FINISH_SENTENCE' ||
+            (type == 'TWO_TRUTHS' && waitingTruths));
     if (widget.onOpenFocus case final open?) {
       if (a == null) return const SizedBox.shrink();
       final quickNext =
@@ -440,7 +448,11 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
           contained: contained,
           code: type is String ? type : null,
           title: activityTitle,
-          status: widget.inlineWord && solved ? null : stripDetail,
+          status: listenerStageOnly
+              ? c.l.activityListenerStageOnly
+              : widget.inlineWord && solved
+              ? null
+              : stripDetail,
           detailLines: 2,
           detail:
               hasAnswer &&
@@ -612,6 +624,29 @@ class _PanelState extends ConsumerState<LiveActivityPanel> {
                     code: type is String ? type : null,
                     title: activityTitle,
                   ),
+                  if (listenerStageOnly) ...[
+                    const SizedBox(height: Space.sm),
+                    Row(
+                      key: const ValueKey('activity-listener-note'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: Space.xs,
+                      children: [
+                        Icon(
+                          Icons.headphones_outlined,
+                          size: 18,
+                          color: c.colors.onSurfaceVariant,
+                        ),
+                        Expanded(
+                          child: Text(
+                            c.l.activityListenerStageOnly,
+                            style: c.text.bodySmall?.copyWith(
+                              color: c.colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: Space.sm),
                   DefaultTextStyle.merge(
                     style: c.text.bodyMedium!.copyWith(

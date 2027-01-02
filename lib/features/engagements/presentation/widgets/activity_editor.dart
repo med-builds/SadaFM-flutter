@@ -10,6 +10,7 @@ import 'package:sadafm_mobile/features/auth/presentation/providers/session_provi
 import 'package:sadafm_mobile/features/engagements/data/quiz_rotation.dart';
 import 'package:sadafm_mobile/design_system/widgets.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
+import 'package:sadafm_mobile/design_system/loading_indicator.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sadafm_mobile/features/rooms/models/joined_room.dart';
@@ -934,7 +935,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
                   busy: busy || _rotationLoading,
                 ),
               if (readyQuiz && _rotationLoading)
-                const LinearProgressIndicator(),
+                const Center(child: SadaLoadingIndicator()),
               if (mode == RoomActivity.quiz && !readyQuiz) ...[
                 for (var i = 0; i < _quizQuestions.length; i++)
                   _quizQuestionFields(c, _quizQuestions[i], i),
@@ -1083,7 +1084,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
       builder: (context, _) {
         final voice = widget.voice;
         final status = busy
-            ? null
+            ? c.l.activityStarting
             : !_eligible
             ? c.l.activityStartUnavailable
             : !voice.connected || !voice.fresh
@@ -1099,7 +1100,7 @@ class _EditState extends ConsumerState<ActivityEditor> {
                 liveRegion: true,
                 child: Text(status, style: c.text.bodySmall),
               ),
-            if (error != null) Text(requestMessage(c, error!)),
+            if (error != null) Text(requestMessage(c, error!, isForm: true)),
             SadaPrimaryAction(
               label: quickView ? c.l.activityQuickStart : c.l.startActivity,
               busy: busy,
