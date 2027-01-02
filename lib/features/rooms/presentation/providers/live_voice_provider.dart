@@ -125,6 +125,30 @@ typedef CompletedRoomSummary = ({String title, Duration elapsed});
 
 enum MicrophoneFailure { permissionDenied, unavailable }
 
+/// One outgoing room comment with its own sending state, so the feed can
+/// show Sending / failed-with-retry per message instead of only a global
+/// busy flag. Removed as soon as the server accepts it (the refreshed
+/// snapshot then carries the real message); kept, marked failed, when the
+/// send fails so it can be retried with the same client message id.
+class PendingRoomComment {
+  PendingRoomComment({
+    required this.clientMessageId,
+    required this.roomId,
+    required this.message,
+    this.correctedContent,
+    this.tip,
+  });
+
+  final String clientMessageId;
+  final String roomId;
+
+  /// Local preview (id is the client message id, never a server id).
+  final RoomMessage message;
+  final String? correctedContent;
+  final String? tip;
+  bool failed = false;
+}
+
 const _roomReactionEmojis = <String, String>{
   'THUMBS_UP': '👍',
   'HEART': '❤️',
@@ -294,11 +318,24 @@ class LiveVoice extends ChangeNotifier {
   String? _pendingNetworkMode;
   int _micIntent = 0, _snapshotEpoch = 0, _snapshotFailures = 0;
   bool _pendingMute = false, _unmuteInFlight = false;
+  // Set only when the mic was fully unmuted as a reconnect began; a manual
+  // mute, permission loss or terminal disconnect clears it.
+  bool _restoreMicAfterReconnect = false;
   Object? error;
   String? roomId;
   ({String roomId, bool ended})? unavailableRoom;
   ({String targetUserId, int? extensionMinutes})? soloRoomIdleWarning;
+
+  /// Local deadline for the server's 60s idle-warning window, stamped when
+  /// the warning arrives. Presentation only; the server owns closure.
+  DateTime? soloRoomIdleWarningExpiresAt;
   DateTime? _lastSoloIdleWarningAt;
+
+  void _clearSoloRoomIdleWarning() {
+    soloRoomIdleWarning = null;
+    soloRoomIdleWarningExpiresAt = null;
+  }
+
   MicroMicInvite? microMicInvite;
   JoinedRoom? joined;
   // Scoped to this account's LiveVoice instance. Never written to disk.
@@ -326,8 +363,80 @@ class LiveVoice extends ChangeNotifier {
   }
 
   List<RoomReactionBurst> reactionBursts = [];
+  // Reused across retries of the same create payload so an ambiguous
+  // response cannot create a second room; cleared on success or edit.
+  ({String fingerprint, String clientRequestId})? _pendingCreate;
   String draft = '';
   List<RoomCommentMention> draftMentions = [];
+  final List<PendingRoomComment> pendingComments = [];
+
+  void beginPendingComment(PendingRoomComment pending) {
+    pendingComments.removeWhere(
+      (entry) => entry.clientMessageId == pending.clientMessageId,
+    );
+    pendingComments.add(pending);
+    notifyListeners();
+  }
+
+  void settlePendingComment(String clientMessageId, {required bool sent}) {
+    final index = pendingComments.indexWhere(
+      (entry) => entry.clientMessageId == clientMessageId,
+    );
+    if (index < 0) return;
+    if (sent) {
+      pendingComments.removeAt(index);
+    } else {
+      pendingComments[index].failed = true;
+    }
+    notifyListeners();
+  }
+
+  void dismissPendingComment(String clientMessageId) {
+    pendingComments.removeWhere(
+      (entry) => entry.clientMessageId == clientMessageId,
+    );
+    notifyListeners();
+  }
+
+  /// Retry a failed comment with its original client message id, so an
+  /// ambiguous first attempt cannot duplicate it server-side.
+  Future<bool> retryPendingComment(String clientMessageId) async {
+    final pending = pendingComments
+        .where((entry) => entry.clientMessageId == clientMessageId)
+        .firstOrNull;
+    if (pending == null || roomId != pending.roomId || busy) return false;
+    pending.failed = false;
+    notifyListeners();
+    final message = pending.message;
+    final sent = await perform((id) async {
+      try {
+        await api.comment(
+          id,
+          type: message.type,
+          content: message.content,
+          correctedContent: pending.correctedContent,
+          tip: pending.tip,
+          replyTo: message.replyTo,
+          mentions: message.mentions.isEmpty ? null : message.mentions,
+          width: message.width,
+          height: message.height,
+          clientMessageId: pending.clientMessageId,
+        );
+      } catch (_) {
+        settlePendingComment(clientMessageId, sent: false);
+        rethrow;
+      }
+      settlePendingComment(clientMessageId, sent: true);
+    });
+    if (!sent &&
+        pendingComments.any(
+          (entry) => entry.clientMessageId == clientMessageId && !entry.failed,
+        )) {
+      settlePendingComment(clientMessageId, sent: false);
+    }
+    return sent;
+  }
+
   RoomMessage? draftReplyTo;
   ({
     String roomId,
@@ -556,7 +665,7 @@ class LiveVoice extends ChangeNotifier {
     error = null;
     unavailableRoom = null;
     if (roomId != id) {
-      soloRoomIdleWarning = null;
+      _clearSoloRoomIdleWarning();
       _resetInvitationClock();
       bluetoothPermissionState = RoomBluetoothPermissionState.notRequested;
     }
@@ -587,11 +696,12 @@ class LiveVoice extends ChangeNotifier {
         roomId = null;
         _resetInvitationClock();
         joined = null;
-        soloRoomIdleWarning = null;
+        _clearSoloRoomIdleWarning();
         _pendingMute = false;
         draft = '';
         draftMentions = [];
         draftReplyTo = null;
+        pendingComments.clear();
         clearActivityDraft();
       }
       try {
@@ -622,6 +732,14 @@ class LiveVoice extends ChangeNotifier {
     error = null;
     _resetInvitationClock();
     notifyListeners();
+    final fingerprint =
+        '$title\u0000$topic\u0000$targetLanguage\u0000$nativeLanguage\u0000$maxStageSeats';
+    if (_pendingCreate?.fingerprint != fingerprint) {
+      _pendingCreate = (
+        fingerprint: fingerprint,
+        clientRequestId: newRoomClientId(),
+      );
+    }
     try {
       await _prepareAudio();
       if (_closed) return null;
@@ -631,7 +749,9 @@ class LiveVoice extends ChangeNotifier {
         targetLanguage: targetLanguage,
         nativeLanguage: nativeLanguage,
         maxStageSeats: maxStageSeats,
+        clientRequestId: _pendingCreate!.clientRequestId,
       );
+      _pendingCreate = null;
       if (_closed) return null;
       final grant = result.data as Map<String, dynamic>;
       roomId = grant['room']['id'] as String;
@@ -689,15 +809,17 @@ class LiveVoice extends ChangeNotifier {
         _invalidateSnapshot();
         _roomElapsed.stop();
         fresh = false;
+        if (micOn) _restoreMicAfterReconnect = true;
         if (micOn || _unmuteInFlight) unawaited(_stopMicrophone());
         notifyListeners();
       })
       ..on<lk.RoomReconnectedEvent>((_) {
         if (_closed || !identical(media, _media)) return;
-        unawaited(refresh());
+        unawaited(_refreshAndRestoreMicrophone(media));
       })
       ..on<lk.RoomDisconnectedEvent>((_) {
         if (_closed || !identical(media, _media)) return;
+        _restoreMicAfterReconnect = false;
         _invalidateSnapshot();
         _roomElapsed.stop();
         fresh = false;
@@ -717,8 +839,9 @@ class LiveVoice extends ChangeNotifier {
       })
       ..on<lk.ParticipantPermissionsUpdatedEvent>((_) {
         if (_closed || !identical(media, _media)) return;
-        if (!mayPublish && (micOn || _unmuteInFlight)) {
-          unawaited(microphone(false));
+        if (!mayPublish) {
+          _restoreMicAfterReconnect = false;
+          if (micOn || _unmuteInFlight) unawaited(microphone(false));
         }
         _scheduleRefresh();
       })
@@ -998,8 +1121,11 @@ class LiveVoice extends ChangeNotifier {
       targetUserId: targetUserId,
       extensionMinutes: extension as int?,
     );
-    if (soloRoomIdleWarning == warning) return;
+    // A repeated warning with a newer timestamp is a new 60s window.
     soloRoomIdleWarning = warning;
+    soloRoomIdleWarningExpiresAt = DateTime.now().add(
+      const Duration(seconds: 60),
+    );
     notifyListeners();
   }
 
@@ -1143,8 +1269,10 @@ class LiveVoice extends ChangeNotifier {
           }, fromSnapshot: true);
         }
       }
-      if (result.room.count > 1 || result.role != 'HOST') {
-        soloRoomIdleWarning = null;
+      // Participant count can lag the warning; only losing the host role
+      // clears it. The server decides whether an extension is granted.
+      if (result.role != 'HOST') {
+        _clearSoloRoomIdleWarning();
       }
       fresh = true;
       _refreshEngagementDeadlines();
@@ -1197,11 +1325,12 @@ class LiveVoice extends ChangeNotifier {
         roomId = null;
         _resetInvitationClock();
         joined = null;
-        soloRoomIdleWarning = null;
+        _clearSoloRoomIdleWarning();
         _pendingMute = false;
         draft = '';
         draftMentions = [];
         draftReplyTo = null;
+        pendingComments.clear();
         clearActivityDraft();
         notifyListeners();
       } else if (isCurrent()) {
@@ -1235,7 +1364,6 @@ class LiveVoice extends ChangeNotifier {
         !connected ||
         !fresh ||
         joined?.role != 'HOST' ||
-        (joined?.room.count ?? 0) > 1 ||
         warning == null ||
         warning.targetUserId != hostId ||
         warning.extensionMinutes == 0) {
@@ -1248,7 +1376,7 @@ class LiveVoice extends ChangeNotifier {
         roomId == id &&
         soloRoomIdleWarning == warning &&
         _lastSoloIdleWarningAt == warningAt) {
-      soloRoomIdleWarning = null;
+      _clearSoloRoomIdleWarning();
       notifyListeners();
     }
     return acknowledged;
@@ -1813,6 +1941,31 @@ class LiveVoice extends ChangeNotifier {
     }
   }
 
+  Future<void> _refreshAndRestoreMicrophone(lk.Room media) async {
+    await refresh();
+    if (!_restoreMicAfterReconnect) return;
+    _restoreMicAfterReconnect = false;
+    final participant = media.localParticipant;
+    if (_closed ||
+        !identical(media, _media) ||
+        !connected ||
+        !fresh ||
+        busy ||
+        micOn ||
+        _unmuteInFlight ||
+        _pendingMute ||
+        participant == null ||
+        !mayPublish ||
+        joined == null ||
+        joined!.role == 'LISTENER' ||
+        joined!.hostMuted(participant.identity)) {
+      return;
+    }
+    // microphone(true) re-checks publish permission and surfaces a denied
+    // OS permission instead of silently publishing.
+    await microphone(true);
+  }
+
   Future<void> _stopMicrophone() async {
     _micIntent++;
     _pendingMute = true;
@@ -1838,6 +1991,7 @@ class LiveVoice extends ChangeNotifier {
 
   Future<void> microphone(bool enable) async {
     if (!enable) {
+      _restoreMicAfterReconnect = false;
       await _stopMicrophone();
       await refresh();
       return;
@@ -1897,11 +2051,13 @@ class LiveVoice extends ChangeNotifier {
       roomId = null;
       _resetInvitationClock();
       joined = null;
-      soloRoomIdleWarning = null;
+      _clearSoloRoomIdleWarning();
       _pendingMute = false;
+      _restoreMicAfterReconnect = false;
       draft = '';
       draftMentions = [];
       draftReplyTo = null;
+      pendingComments.clear();
       clearActivityDraft();
     } catch (e) {
       error = e;
@@ -2076,11 +2232,13 @@ class LiveVoice extends ChangeNotifier {
     roomId = null;
     _resetInvitationClock();
     joined = null;
-    soloRoomIdleWarning = null;
+    _clearSoloRoomIdleWarning();
     _pendingMute = false;
+    _restoreMicAfterReconnect = false;
     draft = '';
     draftMentions = [];
     draftReplyTo = null;
+    pendingComments.clear();
     clearActivityDraft();
   }
 

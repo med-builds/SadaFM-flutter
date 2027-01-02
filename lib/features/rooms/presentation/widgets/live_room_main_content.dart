@@ -61,12 +61,7 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
   bool? _compactConversationStage;
   bool _preferPoll = false;
   late bool? _requestedPoll = widget.initialPoll;
-  bool _explicitActivity = false;
   (Object?, Object?)? _activityPair;
-  (ActivityAttention, ActivityAttention) _observedAttention = (
-    ActivityAttention.idle,
-    ActivityAttention.idle,
-  );
   final _stageKey = GlobalKey();
   final _activityKey = GlobalKey();
   final _conversationKey = GlobalKey();
@@ -106,26 +101,16 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
       if (_activityPair != pair) {
         final previous = _activityPair;
         _activityPair = pair;
-        // A new identity starts with no observed action, even if its
-        // priority happens to equal the preceding activity's priority.
-        _observedAttention = (
-          previous?.$1 == pair.$1
-              ? _observedAttention.$1
-              : ActivityAttention.idle,
-          previous?.$2 == pair.$2
-              ? _observedAttention.$2
-              : ActivityAttention.idle,
-        );
         final keepsSelection =
             previous != null &&
             (_preferPoll
                 ? previous.$2 != null && previous.$2 == pair.$2
                 : previous.$1 != null && previous.$1 == pair.$1);
         if (!keepsSelection) {
-          _explicitActivity = false;
-          _preferPoll =
-              hasPoll &&
-              (!hasGame || pollAttention.index > gameAttention.index);
+          // No auto-swap: a newly appearing alternate never replaces what
+          // the peek shows; only the switch action changes it. Default to
+          // the game when both exist, else the poll.
+          _preferPoll = hasPoll && !hasGame;
         }
       }
       // A native action can choose the exact poll or game once, even if
@@ -134,35 +119,13 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
         _requestedPoll = null;
         if (hasActivity && activityFocus && !widget.composingActivity) {
           _preferPoll = hasPoll && (requested || !hasGame);
-          _explicitActivity = true;
         }
       }
       // A contextual text editor always belongs to the game, never the poll.
       if (widget.composingActivity && hasGame) _preferPoll = false;
-      if (activityFocus && hasActivity) _explicitActivity = true;
-      final browsing =
-          !_explicitActivity &&
-          actionsReady &&
-          focus == LiveRoomFocus.conversation &&
-          !widget.keyboardOpen &&
-          !widget.composingActivity &&
-          !widget.interactionInProgress;
-      if (browsing) {
-        if (hasGame &&
-            hasPoll &&
-            shouldPromoteActivity(
-              current: _preferPoll ? pollAttention : gameAttention,
-              alternate: _preferPoll ? gameAttention : pollAttention,
-              previousAlternate: _preferPoll
-                  ? _observedAttention.$1
-                  : _observedAttention.$2,
-            )) {
-          _preferPoll = !_preferPoll;
-        }
-        // Do not consume a new action while the participant is typing,
-        // viewing a menu or waiting for a fresh connection.
-        _observedAttention = (gameAttention, pollAttention);
-      }
+      // The peek never auto-swaps between game and poll when attention
+      // changes; the alternate is one explicit tap away (switch action,
+      // which also carries the attention hint).
       final showingPoll = hasPoll && (_preferPoll || !hasGame);
       final paneWidth = wide
           ? (bounds.maxWidth - roomPaneGap) / 2
@@ -295,7 +258,6 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
       final openActivity = activityFocus
           ? null
           : () {
-              _explicitActivity = true;
               widget.onFocusChanged(LiveRoomFocus.activity);
             };
       final switchLabel = showingPoll
@@ -336,7 +298,6 @@ class _LiveRoomMainContentState extends State<LiveRoomMainContent> {
             widget.onCloseActivityComposer?.call();
           }
           setState(() {
-            _explicitActivity = true;
             _preferPoll = !showingPoll;
           });
         },

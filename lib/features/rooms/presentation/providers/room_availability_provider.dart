@@ -45,12 +45,18 @@ Stream<Set<String>> watchRoomAvailability(
     throw const FormatException('Invalid room availability scope');
   }
   Set<String>? previous;
-  await for (final event in openEvents(
+  // Unbounded jittered reconnection lives in reconnectingEvents (backoff
+  // capped ~30s, reset on connect/ping); no outer idle timeout, so a drop
+  // or a slow first snapshot keeps the provider loading — Join stays
+  // withheld until a snapshot confirms it — instead of erroring out.
+  // Terminal failures (401/403/404, malformed payloads) still surface.
+  // `previous` survives reconnects, so a re-sent snapshot is not re-yielded.
+  await for (final event in reconnectingEvents(
     api,
     transport,
     ['voice-rooms', 'feed'],
     query: {'availabilityRoomIds': scope},
-  ).timeout(const Duration(seconds: 45))) {
+  )) {
     if (event.name == 'ping' || event.data.isEmpty) continue;
     final data = jsonDecode(event.data);
     if (data is! Map ||
@@ -91,4 +97,4 @@ final roomAvailabilityProvider = StreamProvider.autoDispose
       final transport = http.Client();
       ref.onDispose(transport.close);
       return watchRoomAvailability(api, transport, scope);
-    }, retry: transientReadRetryDelay);
+    }, retry: (_, _) => null);

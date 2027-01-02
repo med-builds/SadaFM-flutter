@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:sadafm_mobile/design_system/loading_indicator.dart';
@@ -6,6 +8,7 @@ import 'package:sadafm_mobile/features/rooms/models/room_text_constraints.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sadafm_mobile/app/local_store.dart';
 import 'package:sadafm_mobile/design_system/language_picker.dart';
 import 'package:sadafm_mobile/design_system/request_feedback.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
@@ -20,8 +23,12 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/leave_live_roo
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/language_exchange_choices.dart';
 import 'package:sadafm_mobile/l10n/language_labels.dart';
 
+// Backend CommunicationConstants: MIN_STAGE_SEATS=2, MAX_STAGE_SEATS=12,
+// DEFAULT_STAGE_SEATS=8 (host included).
+const _minStageSeats = 2;
+const _maxStageSeatsLimit = 12;
 const _defaultStageSeats = 8;
-const _stageSeatOptions = [_defaultStageSeats, 10, 12];
+const _draftKey = 'create-room-draft-v1';
 
 Future<String?> showCreateRoomSheet(
   BuildContext context, {
@@ -98,18 +105,66 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
   @override
   void initState() {
     super.initState();
-    _title = TextEditingController(text: widget.initialTitle ?? '');
-    final initial = widget.initialTopic?.trim();
+    // A caller-supplied prefill (daily prompt, re-create) wins over the
+    // persisted draft; a plain open restores the last unsent draft.
+    final draft = _hasInitialValues ? null : _readDraft();
+    _title = TextEditingController(
+      text: widget.initialTitle ?? draft?['title'] as String? ?? '',
+    );
+    final initial =
+        widget.initialTopic?.trim() ?? (draft?['topic'] as String?)?.trim();
     _selectedTopic = (initial != null && validRoomText(initial, roomTopicLimit))
         ? initial
         : defaultRoomTopic;
+    final draftSeats = draft?['maxStageSeats'];
     _maxStageSeats = _validSeatCount(widget.initialMaxStageSeats)
         ? widget.initialMaxStageSeats!
+        : _validSeatCount(draftSeats is int ? draftSeats : null)
+        ? draftSeats as int
         : _defaultStageSeats;
+    _practiceLanguage = _supportedCode(draft?['targetLanguage'] as String?);
+    _speakerLanguage = _supportedCode(draft?['nativeLanguage'] as String?);
+    _title.addListener(_saveDraft);
+  }
+
+  bool get _hasInitialValues =>
+      widget.initialTitle != null ||
+      widget.initialLanguage != null ||
+      widget.initialNativeLanguage != null ||
+      widget.initialTopic != null ||
+      widget.initialMaxStageSeats != null;
+
+  Map<String, dynamic>? _readDraft() {
+    try {
+      final raw = ref.read(localStoreProvider).readSync(_draftKey);
+      final decoded = raw == null ? null : jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _saveDraft() {
+    if (_submitting) return;
+    unawaited(
+      ref
+          .read(localStoreProvider)
+          .write(
+            _draftKey,
+            jsonEncode({
+              'title': _title.text,
+              'topic': _selectedTopic,
+              'maxStageSeats': _maxStageSeats,
+              'targetLanguage': _practiceLanguage,
+              'nativeLanguage': _speakerLanguage,
+            }),
+          ),
+    );
   }
 
   @override
   void dispose() {
+    _title.removeListener(_saveDraft);
     _title.dispose();
     super.dispose();
   }
@@ -339,9 +394,10 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     final topicOptions = roomTopicOptions.contains(topic)
         ? roomTopicOptions
         : [topic, ...roomTopicOptions];
-    final summaryTopic = topic.runes.length > 26
-        ? '${String.fromCharCodes(topic.runes.take(25))}…'
-        : topic;
+    final localizedTopic = roomTopicLabel(context.l, topic);
+    final summaryTopic = localizedTopic.runes.length > 26
+        ? '${String.fromCharCodes(localizedTopic.runes.take(25))}…'
+        : localizedTopic;
     final summary = context.l.roomCreationSettingsSummary(
       summaryTopic,
       _maxStageSeats,
@@ -431,7 +487,7 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     final selected = topic == _selectedTopic;
     return ChoiceChip(
       key: ValueKey('create-room-topic-$topic'),
-      label: Text(topic),
+      label: Text(roomTopicLabel(context.l, topic)),
       avatar: selected
           ? null
           : ExcludeSemantics(
@@ -460,6 +516,7 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
               if (selected) return;
               HapticFeedback.selectionClick();
               setState(() => _selectedTopic = topic);
+              _saveDraft();
             }
           : null,
     );
@@ -471,6 +528,7 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     }
     HapticFeedback.selectionClick();
     setState(() => _maxStageSeats = seats);
+    _saveDraft();
   }
 
   Widget _stageSeats(BuildContext context, {required bool enabled}) {
@@ -490,46 +548,38 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
           ),
         ),
         const SizedBox(height: Space.xs),
-        LayoutBuilder(
+        Row(
           key: const ValueKey('create-room-stage-seats'),
-          builder: (context, bounds) {
-            final vertical =
-                bounds.maxWidth < 220 ||
-                SadaLayout.stacksForLargeText(context, at: 14);
-            final control = SegmentedButton<int>(
-              // The installed renderer retains the original expanded flag.
-              key: ValueKey(vertical),
-              direction: vertical ? Axis.vertical : Axis.horizontal,
-              expandedInsets: vertical ? null : EdgeInsets.zero,
-              segments: [
-                for (final seats in _stageSeatOptions)
-                  ButtonSegment(
-                    value: seats,
-                    label: Text(
-                      number(seats),
-                      key: ValueKey('create-room-seat-$seats'),
-                      semanticsLabel: context.l.stageSeatPreset(seats),
-                    ),
-                  ),
-              ],
-              selected: {_maxStageSeats},
-              style: SadaMotion.shouldReduceMotion(context)
-                  ? const ButtonStyle(animationDuration: Duration.zero)
+          children: [
+            IconButton.filledTonal(
+              key: const ValueKey('create-room-seats-decrement'),
+              tooltip: context.l.removeStageSeat,
+              onPressed: enabled && _maxStageSeats > _minStageSeats
+                  ? () => _setStageSeats(_maxStageSeats - 1)
                   : null,
-              onSelectionChanged: enabled
-                  ? (selection) => _setStageSeats(selection.single)
+              icon: const Icon(Icons.remove),
+            ),
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                label: context.l.chooseStageSeats(_maxStageSeats),
+                child: Text(
+                  number(_maxStageSeats),
+                  key: const ValueKey('create-room-seat-value'),
+                  textAlign: TextAlign.center,
+                  style: context.text.titleMedium,
+                ),
+              ),
+            ),
+            IconButton.filledTonal(
+              key: const ValueKey('create-room-seats-increment'),
+              tooltip: context.l.addStageSeat,
+              onPressed: enabled && _maxStageSeats < _maxStageSeatsLimit
+                  ? () => _setStageSeats(_maxStageSeats + 1)
                   : null,
-            );
-            // The locked renderer also reverses the vertical axis in RTL.
-            // Keep ascending numeric choices top-to-bottom; the labels retain
-            // their localized text direction and semantics.
-            return vertical
-                ? Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: control,
-                  )
-                : control;
-          },
+              icon: const Icon(Icons.add),
+            ),
+          ],
         ),
       ],
     );
@@ -692,15 +742,19 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
         .whereType<String>()
         .firstOrNull;
     if (learning != null) return learning;
-    final speaker = _supportedCode(profile.nativeLanguage) ?? 'en';
-    return speaker == 'es' ? 'en' : 'es';
+    return _uiLanguage;
   }
 
   String _speakerLanguageFor(MemberProfile profile) =>
       _speakerLanguage ??
       _supportedCode(widget.initialNativeLanguage) ??
       _supportedCode(profile.nativeLanguage) ??
-      'en';
+      _uiLanguage;
+
+  /// Last-resort default: the current UI language, shown explicitly in the
+  /// language choices above rather than silently assuming English/Spanish.
+  String get _uiLanguage =>
+      _supportedCode(Localizations.localeOf(context).languageCode) ?? 'en';
 
   String? _supportedCode(String? code) {
     if (code == null) return null;
@@ -753,9 +807,15 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     );
   }
 
-  void _setPracticeLanguage(String code) => _practiceLanguage = code;
+  void _setPracticeLanguage(String code) {
+    _practiceLanguage = code;
+    _saveDraft();
+  }
 
-  void _setSpeakerLanguage(String code) => _speakerLanguage = code;
+  void _setSpeakerLanguage(String code) {
+    _speakerLanguage = code;
+    _saveDraft();
+  }
 
   void _swapLanguages(String practiceLanguage, String speakerLanguage) {
     setState(() {
@@ -764,6 +824,7 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
       _speakerLanguage = practiceLanguage;
       _submissionError = null;
     });
+    _saveDraft();
   }
 
   void _useSuggestion(String topic) {
@@ -819,6 +880,9 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
         nativeLanguage: speakerLanguage,
         maxStageSeats: _maxStageSeats,
       );
+      if (id != null) {
+        unawaited(ref.read(localStoreProvider).delete(_draftKey));
+      }
       if (mounted && id != null) Navigator.pop(context, id);
       if (mounted && id == null && voice.roomId == null) {
         setState(() => _submissionError = context.l.roomStartFailed);
@@ -830,5 +894,6 @@ class _CreateRoomSheetState extends ConsumerState<CreateRoomSheet> {
     }
   }
 
-  bool _validSeatCount(int? value) => _stageSeatOptions.contains(value);
+  bool _validSeatCount(int? value) =>
+      value != null && value >= _minStageSeats && value <= _maxStageSeatsLimit;
 }

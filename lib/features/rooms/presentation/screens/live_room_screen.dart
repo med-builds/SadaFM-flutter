@@ -281,7 +281,7 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     String myId,
   ) async {
     final leavingId = id;
-    if (!await leaveLiveRoom(context, voice, myId) ||
+    if (!await leaveLiveRoom(context, voice, myId, confirm: true) ||
         !context.mounted ||
         id != leavingId ||
         ModalRoute.of(context)?.isCurrent != true) {
@@ -698,6 +698,52 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
     }
   }
 
+  /// Mic-denied is actionable: open system settings, then retry unmute
+  /// without leaving the room. Other errors stay plain live-region text.
+  Widget _voiceErrorNotice(BuildContext context, LiveVoice voice) {
+    if (voice.error != MicrophoneFailure.permissionDenied) {
+      return Semantics(
+        liveRegion: true,
+        child: Text(switch (voice.error) {
+          MicrophoneFailure.unavailable => context.l.micUnavailable,
+          _ => requestMessage(context, voice.error!),
+        }),
+      );
+    }
+    final canRetry =
+        voice.connected &&
+        voice.fresh &&
+        !voice.busy &&
+        !voice.micOn &&
+        voice.mayPublish &&
+        voice.joined != null &&
+        voice.joined!.role != 'LISTENER';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(liveRegion: true, child: Text(context.l.micPermissionHelp)),
+        Wrap(
+          spacing: Space.xs,
+          children: [
+            FilledButton.tonalIcon(
+              key: const ValueKey('room-mic-open-settings'),
+              onPressed: () => _openAppSettings(context),
+              icon: const Icon(Icons.settings_outlined, size: 18),
+              label: Text(context.l.openAppSettings),
+            ),
+            TextButton.icon(
+              key: const ValueKey('room-mic-retry'),
+              onPressed: canRetry ? () => voice.microphone(true) : null,
+              icon: const Icon(Icons.mic_outlined, size: 18),
+              label: Text(context.l.tryAgain),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
   bool _hasBluetoothPermissionNotice(LiveVoice voice) =>
       switch (voice.bluetoothPermissionState) {
         RoomBluetoothPermissionState.denied ||
@@ -726,9 +772,19 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
         appBar: AppBar(),
         body: Center(
           child: profile.hasError
-              ? RequestFeedback(
-                  profile.error!,
-                  () => ref.invalidate(memberProfileProvider),
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RequestFeedback(
+                      profile.error!,
+                      () => ref.invalidate(memberProfileProvider),
+                    ),
+                    // Deep links may have no back stack to escape through.
+                    FilledButton.tonal(
+                      onPressed: () => context.go('/rooms'),
+                      child: Text(context.l.rooms),
+                    ),
+                  ],
                 )
               : const SadaLoadingIndicator(showLabel: true),
         ),
@@ -818,9 +874,18 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                       ),
                     )
                   : details.hasError
-                  ? RequestFeedback(
-                      details.error!,
-                      () => ref.invalidate(roomDetailsProvider(id)),
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        RequestFeedback(
+                          details.error!,
+                          () => ref.invalidate(roomDetailsProvider(id)),
+                        ),
+                        FilledButton.tonal(
+                          onPressed: () => context.go('/rooms'),
+                          child: Text(context.l.rooms),
+                        ),
+                      ],
                     )
                   : const SadaLoadingIndicator(showLabel: true),
             ),
@@ -1171,18 +1236,9 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                       ],
                       if ((isHere || voice.roomId == null) &&
                           voice.error != null)
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(switch (voice.error) {
-                            MicrophoneFailure.permissionDenied =>
-                              context.l.micPermissionHelp,
-                            MicrophoneFailure.unavailable =>
-                              context.l.micUnavailable,
-                            _ => requestMessage(context, voice.error!),
-                          }),
-                        ),
+                        _voiceErrorNotice(context, voice),
                       if (voice.busy && isHere && voice.connected)
-                        const LinearProgressIndicator(),
+                        const Center(child: SadaLoadingIndicator()),
                       if (!isHere || !voice.connected) ...[
                         const SizedBox(height: Space.lg),
                         if (voice.busy)
@@ -1351,21 +1407,12 @@ class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                     ],
                     if (voice.error != null &&
                         (!keyboardOpen || voice.connected))
-                      Semantics(
-                        liveRegion: true,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: Space.xs),
-                          child: Text(switch (voice.error) {
-                            MicrophoneFailure.permissionDenied =>
-                              context.l.micPermissionHelp,
-                            MicrophoneFailure.unavailable =>
-                              context.l.micUnavailable,
-                            _ => requestMessage(context, voice.error!),
-                          }),
-                        ),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: Space.xs),
+                        child: _voiceErrorNotice(context, voice),
                       ),
                     if (voice.busy && voice.connected)
-                      const LinearProgressIndicator(),
+                      const Center(child: SadaLoadingIndicator()),
                     if (room.role == 'HOST')
                       SoloRoomKeepalive(voice: voice, room: room, myId: myId),
                   ],

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:sadafm_mobile/features/rooms/data/room_api.dart';
 import 'package:sadafm_mobile/features/rooms/models/room_text_constraints.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_audience_sheet.dart';
 import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_mention_controller.dart';
@@ -326,7 +329,40 @@ class RoomCommentComposer extends StatefulWidget {
   State<RoomCommentComposer> createState() => _RoomCommentComposerState();
 }
 
-class _RoomCommentComposerState extends State<RoomCommentComposer> {
+class _RoomCommentComposerState extends State<RoomCommentComposer>
+    with RestorationMixin {
+  // Draft survives process death via restoration (no storage dependency);
+  // it is scoped to one room and cleared once the comment is sent.
+  final RestorableString _persistedDraft = RestorableString('');
+  final RestorableString _persistedDraftRoomId = RestorableString('');
+  final RestorableString _persistedDraftMentions = RestorableString('');
+
+  @override
+  String? get restorationId => 'room_comment_composer';
+
+  @override
+  void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    registerForRestoration(_persistedDraft, 'draft');
+    registerForRestoration(_persistedDraftRoomId, 'draft_room_id');
+    registerForRestoration(_persistedDraftMentions, 'draft_mentions');
+    if (_persistedDraftRoomId.value == widget.room.room.id &&
+        _persistedDraft.value.isNotEmpty &&
+        widget.voice.draft.isEmpty) {
+      widget.voice.draft = _persistedDraft.value;
+      try {
+        final decoded = jsonDecode(_persistedDraftMentions.value);
+        if (decoded is List) {
+          widget.voice.draftMentions = decoded
+              .whereType<Map<String, dynamic>>()
+              .map(RoomCommentMention.fromJson)
+              .toList();
+        }
+      } catch (_) {
+        widget.voice.draftMentions = [];
+      }
+    }
+  }
+
   final _localFocus = FocusNode(debugLabel: 'Room comment');
   FocusNode get _focus => widget.focusNode ?? _localFocus;
   late final _controller = RoomMentionController(
@@ -334,10 +370,30 @@ class _RoomCommentComposerState extends State<RoomCommentComposer> {
     mentions: widget.voice.draftMentions,
   )..addListener(_saveDraft);
 
+  // Same payload retried after an ambiguous failure reuses its client id.
+  ({String fingerprint, String clientMessageId})? _pendingComment;
+
+  String _clientMessageIdFor(String fingerprint) {
+    if (_pendingComment?.fingerprint != fingerprint) {
+      _pendingComment = (
+        fingerprint: fingerprint,
+        clientMessageId: newRoomClientId(),
+      );
+    }
+    return _pendingComment!.clientMessageId;
+  }
+
   void _saveDraft() {
     if (widget.voice.roomId != widget.room.room.id) return;
     widget.voice.draft = _controller.text;
     widget.voice.draftMentions = _controller.mentions;
+    _persistedDraft.value = _controller.text;
+    _persistedDraftRoomId.value = _controller.text.isEmpty
+        ? ''
+        : widget.room.room.id;
+    _persistedDraftMentions.value = jsonEncode(
+      _controller.mentions.map((mention) => mention.toJson()).toList(),
+    );
   }
 
   Future<RoomAudiencePage> _searchParticipants(
@@ -383,6 +439,9 @@ class _RoomCommentComposerState extends State<RoomCommentComposer> {
   void dispose() {
     _controller.dispose();
     _localFocus.dispose();
+    _persistedDraft.dispose();
+    _persistedDraftRoomId.dispose();
+    _persistedDraftMentions.dispose();
     super.dispose();
   }
 
@@ -413,15 +472,43 @@ class _RoomCommentComposerState extends State<RoomCommentComposer> {
                 submitted.length == confirmed.length,
           ),
         );
-    final sent = await voice.perform(
-      (id) => voice.api.comment(
-        id,
-        type: 'TEXT',
-        content: value,
-        replyTo: replyId,
-        mentions: mentions,
+    final clientMessageId = _clientMessageIdFor(
+      'TEXT\u0000$roomId\u0000$value\u0000$replyId\u0000'
+      '${mentions.map((m) => '${m.userId}:${m.offset}:${m.length}').join(',')}',
+    );
+    voice.beginPendingComment(
+      PendingRoomComment(
+        clientMessageId: clientMessageId,
+        roomId: roomId,
+        message: RoomMessage(
+          id: clientMessageId,
+          author: myId,
+          content: value,
+          type: 'TEXT',
+          pinned: false,
+          replyTo: replyId,
+          mentions: mentions,
+        ),
       ),
     );
+    final sent = await voice.perform((id) async {
+      try {
+        await voice.api.comment(
+          id,
+          type: 'TEXT',
+          content: value,
+          replyTo: replyId,
+          mentions: mentions,
+          clientMessageId: clientMessageId,
+        );
+      } catch (_) {
+        voice.settlePendingComment(clientMessageId, sent: false);
+        rethrow;
+      }
+      voice.settlePendingComment(clientMessageId, sent: true);
+    });
+    if (!sent) voice.settlePendingComment(clientMessageId, sent: false);
+    if (sent) _pendingComment = null;
     if (voice.joined?.room.id != roomId ||
         voice.draft != draft ||
         (mounted ? widget.replyTo?.id : voice.draftReplyTo?.id) != replyId) {
@@ -477,16 +564,44 @@ class _RoomCommentComposerState extends State<RoomCommentComposer> {
         voice.joined?.chatMuted != false) {
       return;
     }
-    final sent = await voice.perform(
-      (id) => voice.api.comment(
-        id,
-        type: 'GIF',
-        content: gif.url,
-        replyTo: replyId,
-        width: gif.width,
-        height: gif.height,
+    final clientMessageId = _clientMessageIdFor(
+      'GIF\u0000$roomId\u0000${gif.url}\u0000$replyId',
+    );
+    voice.beginPendingComment(
+      PendingRoomComment(
+        clientMessageId: clientMessageId,
+        roomId: roomId!,
+        message: RoomMessage(
+          id: clientMessageId,
+          author: widget.myId,
+          content: gif.url,
+          type: 'GIF',
+          pinned: false,
+          replyTo: replyId,
+          width: gif.width,
+          height: gif.height,
+        ),
       ),
     );
+    final sent = await voice.perform((id) async {
+      try {
+        await voice.api.comment(
+          id,
+          type: 'GIF',
+          content: gif.url,
+          replyTo: replyId,
+          width: gif.width,
+          height: gif.height,
+          clientMessageId: clientMessageId,
+        );
+      } catch (_) {
+        voice.settlePendingComment(clientMessageId, sent: false);
+        rethrow;
+      }
+      voice.settlePendingComment(clientMessageId, sent: true);
+    });
+    if (!sent) voice.settlePendingComment(clientMessageId, sent: false);
+    if (sent) _pendingComment = null;
     if (!sent ||
         voice.roomId != roomId ||
         (mounted ? widget.replyTo?.id : voice.draftReplyTo?.id) != replyId ||

@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:permission_handler/permission_handler.dart'
+    show openAppSettings;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
@@ -11,7 +15,7 @@ import 'package:sadafm_mobile/features/rooms/presentation/widgets/room_return_ba
 
 /// Persistent player for a minimized live room. The app-scoped voice session
 /// owns every state transition; this widget does not join, poll, or publish.
-class LiveInRoomBanner extends ConsumerWidget {
+class LiveInRoomBanner extends ConsumerStatefulWidget {
   const LiveInRoomBanner({
     required this.voice,
     this.path,
@@ -25,7 +29,36 @@ class LiveInRoomBanner extends ConsumerWidget {
   final bool compact, includeBottomInset;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LiveInRoomBanner> createState() => _LiveInRoomBannerState();
+}
+
+class _LiveInRoomBannerState extends ConsumerState<LiveInRoomBanner> {
+  Timer? _ticker;
+
+  LiveVoice get voice => widget.voice;
+  String? get path => widget.path;
+  bool get compact => widget.compact;
+  bool get includeBottomInset => widget.includeBottomInset;
+
+  void _syncTicker(bool urgent) {
+    if (urgent && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!urgent && _ticker != null) {
+      _ticker!.cancel();
+      _ticker = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final myId = ref.watch(memberProfileProvider).asData?.value?.id;
     final imageOrigin = Uri.tryParse(
       ref.watch(configurationProvider).userOrigin,
@@ -140,7 +173,99 @@ class LiveInRoomBanner extends ConsumerWidget {
             ? null
             : '/people/${Uri.encodeComponent(hostId)}';
 
-        return RoomReturnBar(
+        // Urgent states must be actionable without reopening the room:
+        // a solo-room keepalive warning (with Stay live) and a denied
+        // microphone permission (with Open settings / retry).
+        final warning = voice.soloRoomIdleWarning;
+        final keepaliveUrgent =
+            myId != null &&
+            joined?.role == 'HOST' &&
+            warning?.targetUserId == myId;
+        final micDenied =
+            voice.error == MicrophoneFailure.permissionDenied && !localMicOn;
+        _syncTicker(keepaliveUrgent);
+        final deadline = voice.soloRoomIdleWarningExpiresAt;
+        final secondsLeft = deadline == null
+            ? 60
+            : (deadline.difference(DateTime.now()).inMilliseconds / 1000)
+                  .ceil()
+                  .clamp(0, 60);
+        Widget? urgentStrip;
+        if (keepaliveUrgent) {
+          final minutes = warning!.extensionMinutes;
+          final tone = SadaAccent.amber.colors(context.colors);
+          urgentStrip = _urgentStrip(
+            context,
+            key: const ValueKey('mini-room-keepalive'),
+            icon: Icons.timer_outlined,
+            color: tone.container,
+            onColor: tone.onContainer,
+            message: switch (minutes) {
+              0 => context.l.soloRoomNoExtensionsLeft(secondsLeft),
+              final value? when value > 0 => context.l.soloRoomExtensionOffer(
+                value,
+                secondsLeft,
+              ),
+              _ => context.l.soloRoomClosingIn(secondsLeft),
+            },
+            actions: [
+              if (minutes != 0)
+                FilledButton(
+                  key: const ValueKey('mini-room-stay-live'),
+                  onPressed: voice.fresh && voice.connected && !voice.busy
+                      ? () async {
+                          final kept = await voice.keepSoloRoomAlive(myId);
+                          if (kept && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(context.l.roomKeepaliveRequested),
+                              ),
+                            );
+                          }
+                        }
+                      : null,
+                  child: Text(
+                    minutes == null
+                        ? context.l.stayLive
+                        : context.l.stayLiveMinutes(minutes),
+                  ),
+                ),
+            ],
+          );
+        } else if (micDenied) {
+          urgentStrip = _urgentStrip(
+            context,
+            key: const ValueKey('mini-room-mic-denied'),
+            icon: Icons.mic_off_outlined,
+            color: context.colors.errorContainer,
+            onColor: context.colors.onErrorContainer,
+            message: context.l.micPermissionHelp,
+            actions: [
+              FilledButton.tonal(
+                key: const ValueKey('mini-room-open-settings'),
+                onPressed: () async {
+                  final opened = await openAppSettings();
+                  if (!opened && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(context.l.appSettingsUnavailable)),
+                    );
+                  }
+                },
+                child: Text(context.l.openAppSettings),
+              ),
+              if (canPublish && !hostMuted)
+                TextButton(
+                  key: const ValueKey('mini-room-mic-retry'),
+                  onPressed: voice.connected && voice.fresh && !voice.busy
+                      ? () => voice.microphone(true)
+                      : null,
+                  child: Text(context.l.tryAgain),
+                ),
+            ],
+          );
+        }
+
+        final bar = RoomReturnBar(
           key: const ValueKey('live-room-return-bar'),
           includeBottomInset: includeBottomInset,
           compact: compact,
@@ -246,22 +371,67 @@ class LiveInRoomBanner extends ConsumerWidget {
                 onPressed: voice.busy
                     ? null
                     : () async {
-                        final confirmed = await confirmAction(
-                          context,
-                          context.l.leaveConfirm,
-                          action: context.l.leave,
-                          isDestructive: true,
-                        );
-                        if (confirmed &&
-                            context.mounted &&
-                            voice.roomId == roomId) {
-                          await leaveLiveRoom(context, voice, myId);
+                        if (voice.roomId == roomId) {
+                          await leaveLiveRoom(
+                            context,
+                            voice,
+                            myId,
+                            confirm: true,
+                          );
                         }
                       },
               ),
           ],
         );
+        if (urgentStrip == null) return bar;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [urgentStrip, bar],
+        );
       },
     );
   }
+
+  Widget _urgentStrip(
+    BuildContext context, {
+    required Key key,
+    required IconData icon,
+    required Color color,
+    required Color onColor,
+    required String message,
+    required List<Widget> actions,
+  }) => Padding(
+    padding: const EdgeInsets.fromLTRB(Space.sm, Space.xs, Space.sm, 0),
+    child: Card.filled(
+      key: key,
+      margin: EdgeInsets.zero,
+      color: color,
+      shape: SadaShapes.expressiveSurface,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.md,
+          vertical: Space.xs,
+        ),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: Space.sm,
+          runSpacing: Space.xxs,
+          children: [
+            Icon(icon, color: onColor),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  message,
+                  style: context.text.bodySmall?.copyWith(color: onColor),
+                ),
+              ),
+            ),
+            ...actions,
+          ],
+        ),
+      ),
+    ),
+  );
 }

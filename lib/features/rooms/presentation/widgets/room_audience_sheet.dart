@@ -316,13 +316,28 @@ class _RoomAudienceSheetState extends State<RoomAudienceSheet> {
                           Space.md,
                           Space.sm,
                         ),
-                        child: TextFormField(
-                          controller: _search,
-                          onChanged: (_) => setState(() {}),
-                          decoration: InputDecoration(
-                            labelText: context.l.roomMentionSearchListeners,
-                            prefixIcon: const Icon(Icons.search),
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextFormField(
+                              controller: _search,
+                              onChanged: (_) => setState(() {}),
+                              decoration: InputDecoration(
+                                labelText: context.l.roomMentionSearchListeners,
+                                prefixIcon: const Icon(Icons.search),
+                              ),
+                            ),
+                            if (_hasMoreMembers || _needsReload) ...[
+                              const SizedBox(height: Space.xxs),
+                              Text(
+                                context.l.audienceLoadedOnlyHint,
+                                style: context.text.bodySmall?.copyWith(
+                                  color: context.colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                   ],
@@ -362,7 +377,9 @@ class _RoomAudienceSheetState extends State<RoomAudienceSheet> {
         ? const Center(child: SadaLoadingIndicator(showLabel: true))
         : EmptyContent(
             icon: Icons.groups_outlined,
-            text: widget.pickingMention || query.isNotEmpty
+            text: query.isNotEmpty
+                ? context.l.audienceNoLoadedMatches
+                : widget.pickingMention
                 ? (_hasMoreMembers || _needsReload
                       ? context.l.audienceNoLoadedMatches
                       : context.l.roomMentionNoMatches)
