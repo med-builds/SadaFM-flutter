@@ -14,11 +14,12 @@ The default entry point uses Auth0 Universal Login and the two SadaFM services. 
   "AUTH0_NATIVE_CLIENT_ID": "YOUR_NATIVE_CLIENT_ID",
   "AUTH0_AUDIENCE": "https://api.jtalk.app",
   "USER_API_ORIGIN": "https://sadafm.com",
-  "LIVE_API_ORIGIN": "https://sadafm.com"
+  "LIVE_API_ORIGIN": "https://sadafm.com",
+  "KLIPY_API_KEY": "YOUR_KLIPY_API_KEY"
 }
 ```
 
-Production requests use the existing HTTPS API gateway at sadafm.com, forwarding user, DM and notification requests to the User Service and voice-room requests to the Live Communication Service on Heroku. Both services allow this origin for DPoP proofs; do not use a raw Heroku hostname unless it is configured in the backend proof allowlist. The native client calls the same authenticated backend APIs as the web app, not a fake repository. The native client ID must be supplied from the authorized native Auth0 application (never reuse the browser SPA client or commit a secret). Override all settings for staging. CI reads the public native ID from repository variable AUTH0_NATIVE_CLIENT_ID.
+Production requests use the existing HTTPS API gateway at sadafm.com, forwarding user, DM and notification requests to the User Service and voice-room requests to the Live Communication Service on Heroku. Both services allow this origin for DPoP proofs; do not use a raw Heroku hostname unless it is configured in the backend proof allowlist. The native client calls the same authenticated backend APIs as the web app, not a fake repository. The native client ID must be supplied from the authorized native Auth0 application (never reuse the browser SPA client or commit a secret). Override all settings for staging. CI reads the public native ID from repository variable AUTH0_NATIVE_CLIENT_ID and the public KLIPY client key from repository variable KLIPY_API_KEY (GIF search is unavailable without it). At startup the app logs one `[SadaFM config] WARNING` line per missing Auth0/Firebase/KLIPY group instead of failing silently; the affected feature degrades (sign-in gate, push unavailable, no GIF search) and the rest of the app keeps working.
 
 Register a native Auth0 application with the API audience and refresh-token grant configured, and authorize the native client for that API. For this build, add the following URLs to both Allowed Callback URLs and Allowed Logout URLs, replacing the domain with your tenant domain.
 
