@@ -708,6 +708,57 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets(
+    'editor guards unsaved changes and exposes avatar, country, languages',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            memberProfileProvider.overrideWith(
+              _TestMemberProfileController.new,
+            ),
+          ],
+          child: MaterialApp(
+            theme: SadaTheme.light.copyWith(platform: TargetPlatform.android),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => openProfileEditorSheet(context),
+                  child: const Text('Open profile editor'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open profile editor'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
+      expect(find.text('Country (optional)'), findsOneWidget);
+
+      // Clean close needs no confirmation.
+      await tester.enterText(find.byType(TextField).at(1), 'Changed name');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.text('Discard changes?'), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileEditorSheet), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileEditorSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _TestMemberProfileController extends MemberProfileController {
@@ -722,6 +773,7 @@ class _TestMemberProfileController extends MemberProfileController {
     String bio, {
     String? username,
     ProfileDetails? details,
+    String? countryCode,
     ProfileEditValues? baseline,
   }) async {
     savedDetails = details;

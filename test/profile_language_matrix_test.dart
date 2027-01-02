@@ -77,10 +77,11 @@ void main() {
 
   testWidgets('a failed public language read can be retried', (tester) async {
     var requests = 0;
+    var failRead = true;
     final client = MockClient((request) async {
       expect(request.url.path, '/api/v1/users/member/languages');
       requests++;
-      if (requests == 1) return http.Response('{"type":"urn:test"}', 503);
+      if (failRead) return http.Response('{"type":"urn:test"}', 503);
       return http.Response(
         '{"userId":"member","nativeLanguages":["en"],"learningLanguages":[{"languageCode":"fr","proficiencyLevel":"INTERMEDIATE"}]}',
         200,
@@ -91,6 +92,8 @@ void main() {
       origin: Uri.https('users.test'),
       client: client,
       accessToken: () async => 'token',
+      // Transient retries are instant; failure below is after they exhaust.
+      retrySleeper: (_) async {},
     );
 
     await tester.pumpWidget(
@@ -110,12 +113,14 @@ void main() {
       find.text('Couldn’t complete that request. Try again.'),
       findsOneWidget,
     );
+    expect(requests, 5, reason: 'Initial read plus four transient retries.');
+    failRead = false;
     await tester.tap(find.text('Try again'));
     for (var frame = 0; frame < 10; frame++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    expect(requests, 2);
+    expect(requests, 6);
     expect(find.text('English'), findsOneWidget);
     expect(find.text('French'), findsOneWidget);
     expect(find.text('Intermediate'), findsOneWidget);

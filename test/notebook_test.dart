@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sadafm_mobile/core/network/api_client.dart';
+import 'package:sadafm_mobile/design_system/resume_gate.dart';
 import 'package:sadafm_mobile/design_system/theme.dart';
 import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 import 'package:sadafm_mobile/features/profile/data/notebook_api.dart';
@@ -417,6 +418,9 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       addTearDown(tester.view.reset);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      var fakeNow = DateTime(2027, 1, 2, 12);
+      SadaResumeGate.clock = () => fakeNow;
+      addTearDown(() => SadaResumeGate.clock = DateTime.now);
       var version = 0;
       var reads = 0;
       final api = _api((request) async {
@@ -448,6 +452,8 @@ void main() {
       await tester.tap(find.widgetWithText(ChoiceChip, 'English'));
       await tester.pumpAndSettle();
       version = 1;
+      // Resume refetch is elapsed-gated (60s); advance past the gate.
+      fakeNow = fakeNow.add(const Duration(seconds: 61));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -463,6 +469,7 @@ void main() {
         isTrue,
       );
       version = 2;
+      fakeNow = fakeNow.add(const Duration(seconds: 61));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -510,14 +517,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save to Notebook'));
+      await tester.tap(find.text('Save word'));
       await tester.pump();
       update(() => word = 'Departure');
       await tester.pumpAndSettle();
       pending.complete(http.Response(jsonEncode(_saved), 200));
       await tester.pumpAndSettle();
       expect(find.text('Saved to Notebook'), findsNothing);
-      expect(find.text('Save to Notebook'), findsOneWidget);
+      expect(find.text('Save word'), findsOneWidget);
     },
   );
 
@@ -624,7 +631,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('My notebook'), findsOneWidget);
+      expect(find.text('My saved words'), findsOneWidget);
       await tester.tap(find.text('Show saved context'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Mark reviewed'));

@@ -85,20 +85,18 @@ void main() {
       reads++;
       return switch (reads) {
         1 => _missing(),
-        >= 2 && <= 6 => http.Response('', 503),
+        2 => http.Response('', 503),
         _ => http.Response(jsonEncode(_profile), 200),
       };
     });
     final controller = context.read(memberProfileProvider.notifier);
-    await expectLater(
-      controller.create(_draft),
-      throwsA(isA<http.ClientException>()),
-    );
-    expect(reads, 6, reason: 'Confirmation exhausts the bounded read retries');
+    // The confirmation read's 503 is retried by the client and then finds
+    // the committed profile, so the lost POST response still reconciles
+    // in the same create call — never via a second POST.
     expect(await controller.create(_draft), isTrue);
     expect(context.read(memberProfileProvider).requireValue?.id, 'profile-id');
-    expect(reads, 7);
     expect(writes, 1);
+    expect(reads, 3, reason: 'Initial read, failed confirmation, its retry.');
   });
 
   test('a photo failure does not invalidate the profile', () async {

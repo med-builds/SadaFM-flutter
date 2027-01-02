@@ -39,6 +39,10 @@ void main() {
         '😀' * 25,
         '😀' * 25,
       ]);
+      // Typed search matches web: /users/search with size 30.
+      expect(requests.first.url.path, '/api/v1/users/search');
+      expect(requests.first.url.queryParameters['size'], '30');
+      expect(requests.last.url.path, '/api/v1/users/explore');
     },
   );
 }

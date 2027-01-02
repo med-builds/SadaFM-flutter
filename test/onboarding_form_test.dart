@@ -457,7 +457,7 @@ void main() {
     expect(find.text('Make it yours'), findsOneWidget);
     expect(find.text('Step 3 of 3'), findsOneWidget);
     expect(find.text('Optional. You can change these later.'), findsOneWidget);
-    expect(find.text('Skip for now'), findsNothing);
+    expect(find.text('Skip for now'), findsOneWidget);
 
     final interest = find.widgetWithText(FilterChip, 'Music');
     await tester.ensureVisible(interest);

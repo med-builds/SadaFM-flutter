@@ -179,12 +179,15 @@ void main() {
       expect(tester.widget(startButton), isA<FilledButton>());
       expect(tester.getSize(startButton), tester.getSize(endButton));
       expect(tester.getSize(startButton).height, greaterThanOrEqualTo(48));
-      final preset = tester.widget<ChoiceChip>(
-        find.widgetWithText(ChoiceChip, 'Overnight'),
-      );
+      final presetFinder = find.widgetWithText(ChoiceChip, 'Overnight');
+      final preset = tester.widget<ChoiceChip>(presetFinder);
       expect(preset.selected, isTrue);
       expect(preset.showCheckmark, isTrue);
-      expect(preset.shape, SadaShapes.pill);
+      // The pill shape and 48dp painted height come from the shared chip
+      // theme, not a per-chip override, so assert the effective values.
+      expect(preset.shape, isNull);
+      expect(ChipTheme.of(tester.element(presetFinder)).shape, SadaShapes.pill);
+      expect(tester.getSize(presetFinder).height, greaterThanOrEqualTo(48));
       expect(tester.getTopLeft(start).dx, lessThan(tester.getTopLeft(end).dx));
       await tester.tap(end);
       await tester.pumpAndSettle();

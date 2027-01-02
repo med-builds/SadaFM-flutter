@@ -22,7 +22,11 @@ void main() {
     var follows = 0;
     var changesAlerts = 0;
 
-    Future<void> show({required bool followed, bool enlarged = false}) async {
+    Future<void> show({
+      required bool followed,
+      bool enlarged = false,
+      bool hasKnownChat = false,
+    }) async {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
@@ -53,6 +57,7 @@ void main() {
                     imageOrigin: Uri.https('test.invalid'),
                     isMatchCard: false,
                     showConnectionActions: true,
+                    hasKnownChat: hasKnownChat,
                     showLiveNotifications: followed,
                     isBusy: false,
                     onOpenProfile: () => opens++,
@@ -84,10 +89,17 @@ void main() {
     expect((opens, follows), (1, 1));
     expect(find.text('Message'), findsNothing);
 
+    // Followed but no conversation known yet: Say hi, not Message. Message
+    // is reserved for a known conversation (same rule as the directory).
     await show(followed: true);
     expect(follow, findsNothing);
-    expect(find.text('Message'), findsOneWidget);
+    expect(find.text('Say hi'), findsOneWidget);
+    expect(find.text('Message'), findsNothing);
     expect(find.byTooltip('Live alerts'), findsNothing);
+    await show(followed: true, hasKnownChat: true);
+    expect(follow, findsNothing);
+    expect(find.text('Say hi'), findsNothing);
+    expect(find.text('Message'), findsOneWidget);
     await tester.tap(find.byTooltip('More actions'));
     await tester.pumpAndSettle();
     final menu = find.byType(MenuItemButton);

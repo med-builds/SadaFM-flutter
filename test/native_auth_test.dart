@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sadafm_mobile/features/auth/data/native_auth.dart';
+import 'package:sadafm_mobile/features/auth/presentation/providers/session_provider.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +47,7 @@ void main() {
       return switch (call.method) {
         'credentialsManager#hasValidCredentials' => stored,
         'credentialsManager#getCredentials' => response(),
+        'credentialsManager#renewCredentials' => response(),
         'credentialsManager#saveCredentials' => true,
         'credentialsManager#clearCredentials' => true,
         _ => throw StateError('Unexpected credentials call'),
@@ -169,6 +172,83 @@ void main() {
       NativeAuth(configuration).signOut(),
       throwsA(isA<Exception>()),
     );
+    expect(credentialCalls.last.method, 'credentialsManager#clearCredentials');
+    expect(proofCalls.single.method, 'dpop#clearDPoPKey');
+  });
+
+  test('renew forces a refresh-token grant for the same account', () async {
+    final auth = NativeAuth(configuration);
+    await auth.renew(subject);
+    expect(
+      credentialCalls.single.method,
+      'credentialsManager#renewCredentials',
+    );
+    await expectLater(auth.renew('auth0|different'), throwsStateError);
+  });
+
+  test('clearLocalSession drops credentials and key without logout', () async {
+    // The web-auth mock throws on logout, so completing proves no browser
+    // logout round-trip happened.
+    await NativeAuth(configuration).clearLocalSession();
+    expect(
+      credentialCalls.single.method,
+      'credentialsManager#clearCredentials',
+    );
+    expect(proofCalls.single.method, 'dpop#clearDPoPKey');
+  });
+
+  test(
+    'sign-in sends ui_locales and remembers a usable profile name',
+    () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(webAuth, (call) async {
+        calls.add(call);
+        final result = response();
+        (result['userProfile'] as Map)['name'] = 'Hana Example';
+        return result;
+      });
+      final auth = NativeAuth(configuration);
+      await auth.signIn(uiLocale: 'fr');
+      final options = calls.single.arguments as Map;
+      expect(options['parameters'], {'ui_locales': 'fr'});
+      expect(options['scopes'], contains('profile'));
+      expect(auth.displayName, 'Hana Example');
+    },
+  );
+
+  test('an email-shaped Auth0 name is never used as a display name', () async {
+    messenger.setMockMethodCallHandler(webAuth, (call) async {
+      final result = response();
+      (result['userProfile'] as Map)['name'] = 'hana@example.com';
+      return result;
+    });
+    final auth = NativeAuth(configuration);
+    await auth.signIn();
+    expect(auth.displayName, isNull);
+  });
+
+  test('expireSession drops only the rejected account to signed out', () async {
+    final container = ProviderContainer(
+      overrides: [
+        configurationProvider.overrideWithValue(configuration),
+        nativeAuthProvider.overrideWithValue(NativeAuth(configuration)),
+      ],
+    );
+    addTearDown(container.dispose);
+    expect(await container.read(sessionProvider.future), subject);
+
+    final session = container.read(sessionProvider.notifier);
+    await session.expireSession('auth0|different');
+    expect(container.read(sessionProvider).asData?.value, subject);
+    expect(
+      credentialCalls.where(
+        (call) => call.method == 'credentialsManager#clearCredentials',
+      ),
+      isEmpty,
+    );
+
+    await session.expireSession(subject);
+    expect(container.read(sessionProvider).asData?.value, isNull);
     expect(credentialCalls.last.method, 'credentialsManager#clearCredentials');
     expect(proofCalls.single.method, 'dpop#clearDPoPKey');
   });

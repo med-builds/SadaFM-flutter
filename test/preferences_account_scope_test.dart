@@ -197,4 +197,42 @@ void main() {
       'fr',
     );
   });
+
+  test(
+    'preferences revalidate with If-None-Match and keep value on 304',
+    () async {
+      final seenConditions = <String?>[];
+      var reads = 0;
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        reads++;
+        seenConditions.add(request.headers['If-None-Match']);
+        if (reads == 1) {
+          return http.Response(
+            jsonEncode({
+              'theme': 'LIGHT',
+              'uiLanguage': 'fr',
+              'privacy': {'showReadReceipts': true},
+            }),
+            200,
+            headers: {'etag': '"abc123"'},
+          );
+        }
+        return http.Response('', 304, headers: {'etag': '"abc123"'});
+      });
+      addTearDown(client.close);
+      final container = ProviderContainer(
+        overrides: [userClientProvider.overrideWithValue(_api(client))],
+      );
+      addTearDown(container.dispose);
+      container.listen(accountPreferencesProvider, (_, _) {});
+      final first = await container.read(accountPreferencesProvider.future);
+      expect(first.locale.languageCode, 'fr');
+      final refreshed = await container.refresh(
+        accountPreferencesProvider.future,
+      );
+      expect(refreshed.locale.languageCode, 'fr');
+      expect(seenConditions, [null, '"abc123"']);
+    },
+  );
 }
