@@ -120,9 +120,11 @@ final class _RoomChatSheetState extends ConsumerState<RoomChatSheet> {
 
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
         child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,

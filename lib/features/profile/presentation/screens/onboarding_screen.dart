@@ -249,6 +249,7 @@ final class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             const SizedBox(height: 16),
             Expanded(
               child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsetsDirectional.fromSTEB(20, 4, 20, 24),
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 200),

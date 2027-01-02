@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/auth/dpop_auth_service.dart';
@@ -95,7 +96,7 @@ final class NotificationsInboxController
 
   Future<void> refresh() async {
     if (!ref.read(authSessionProvider).isAuthenticated) return;
-    state = const AsyncLoading();
+    if (!state.hasValue) state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(notificationsApiProvider).listInbox(),
     );
@@ -103,6 +104,19 @@ final class NotificationsInboxController
 
   Future<void> markRead(String id) async {
     await ref.read(notificationsApiProvider).markRead(id);
+    await refresh();
+  }
+
+  Future<void> markAllRead(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final api = ref.read(notificationsApiProvider);
+    await Future.wait(
+      ids.map(
+        (id) => api.markRead(id).catchError((Object e) {
+          debugPrint('markAllRead item $id failed: $e');
+        }),
+      ),
+    );
     await refresh();
   }
 

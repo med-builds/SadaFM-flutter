@@ -190,6 +190,7 @@ final class _LiveRoomScreenState extends ConsumerState<LiveRoomScreen> {
                 icon: const Icon(Icons.auto_awesome_outlined),
                 onPressed: () => showModalBottomSheet<void>(
                   context: context,
+      useSafeArea: true,
                   isScrollControlled: true,
                   builder: (_) => const RoomActivityComposerSheet(),
                 ),
@@ -596,8 +597,9 @@ final class _RoomFloatingToolbarState
                             await ref
                                 .read(roomsApiProvider)
                                 .leaveRoom(widget.roomId);
-                          } catch (_) {
+                          } catch (error) {
                             // Never trap the user in local audio if offline.
+                            debugPrint('live_room_screen.dart: $error');
                           } finally {
                             ref
                                 .read(liveRoomControllerProvider.notifier)
@@ -625,6 +627,7 @@ final class _RoomFloatingToolbarState
                 tooltip: l10n.roomChat,
                 onPressed: () => showModalBottomSheet<void>(
                   context: context,
+      useSafeArea: true,
                   isScrollControlled: true,
                   builder: (_) => const RoomChatSheet(),
                 ),
@@ -733,6 +736,7 @@ final class _RoomFloatingToolbarState
   Future<void> _openReactionPicker(BuildContext context) async {
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (sheetContext) {
         return SafeArea(

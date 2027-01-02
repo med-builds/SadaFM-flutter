@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/auth/dpop_auth_service.dart';
 import '../../../../core/http/api_error.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../people/data/users_api.dart';
 import '../../data/dm_api.dart';
 import '../../models/dm_models.dart';
 import '../providers/dm_sync_controller.dart';
@@ -33,6 +34,19 @@ final class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   bool _sending = false;
   bool _decidingRequest = false;
   bool _showJumpToLatest = false;
+  Map<String, DmMessage>? _cachedMessagesSource;
+  List<DmMessage> _cachedSortedMessages = const [];
+
+  List<DmMessage> _getSortedMessages(Map<String, DmMessage> messagesMap) {
+    if (identical(_cachedMessagesSource, messagesMap)) {
+      return _cachedSortedMessages;
+    }
+    final sorted = messagesMap.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    _cachedMessagesSource = messagesMap;
+    _cachedSortedMessages = sorted;
+    return sorted;
+  }
 
   late final DmSyncController _dmSyncNotifier;
   late final DmVoiceRecorderController _voiceRecorderNotifier;
@@ -183,6 +197,7 @@ final class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final l10n = AppLocalizations.of(context);
     await showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (sheetContext) {
         return SafeArea(
@@ -352,6 +367,7 @@ final class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   Future<void> _reportMessage(String messageId) async {
     final reason = await showModalBottomSheet<DmReportReason>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (sheetContext) {
         return SafeArea(
@@ -400,6 +416,139 @@ final class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
   }
 
+  String _formatBubbleTime(String iso) {
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final min = dt.minute.toString().padLeft(2, '0');
+    final period = dt.hour >= 12 ? 'PM' : 'AM';
+    return '$hour12:$min $period';
+  }
+
+  Future<void> _openConversationMenu() async {
+    HapticFeedback.selectionClick();
+    final scheme = Theme.of(context).colorScheme;
+    final api = ref.read(dmApiProvider);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.notifications_off_outlined),
+              title: const Text('Mute for 24 hours'),
+              onTap: () async {
+                Navigator.of(sheetCtx).pop();
+                try {
+                  final until = DateTime.now()
+                      .toUtc()
+                      .add(const Duration(hours: 24))
+                      .toIso8601String();
+                  await api.muteConversation(
+                    widget.conversationId,
+                    mutedUntil: until,
+                  );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Muted for 24 hours.')),
+                    );
+                  }
+                } catch (e) {
+                  if (!mounted) return;
+                  final f = describeHttpFailure(e, "Couldn't mute chat.");
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(f.message)));
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.archive_outlined),
+              title: const Text('Archive'),
+              onTap: () async {
+                Navigator.of(sheetCtx).pop();
+                try {
+                  await api.archiveConversation(
+                    widget.conversationId,
+                    archived: true,
+                  );
+                  if (!mounted) return;
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go('/chats');
+                  }
+                } catch (e) {
+                  if (!mounted) return;
+                  final f = describeHttpFailure(e, "Couldn't archive chat.");
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(f.message)));
+                }
+              },
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: Icon(Icons.block_outlined, color: scheme.error),
+              title: Text(
+                'Block',
+                style: TextStyle(color: scheme.error),
+              ),
+              onTap: () async {
+                Navigator.of(sheetCtx).pop();
+                await _confirmAndBlockPeer();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmAndBlockPeer() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: const Text('Block user?'),
+        content: const Text(
+          "They won't be able to message you or join rooms you host.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogCtx).colorScheme.error,
+              foregroundColor: Theme.of(dialogCtx).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: const Text('Block'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final summary = await ref.read(dmApiProvider).summary(widget.conversationId);
+      await ref.read(usersApiProvider).block(summary.peerId);
+      if (!mounted) return;
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/chats');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final f = describeHttpFailure(e, "Couldn't block user.");
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(f.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<String?>(
@@ -435,12 +584,53 @@ final class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final messagesMap =
         ref.watch(dmSyncControllerProvider.select((s) => s.messagesById));
 
-    final messages = messagesMap.values.toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final messages = _getSortedMessages(messagesMap);
 
     final l10n = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.chatTitle)),
+      appBar: AppBar(
+        backgroundColor: Theme.of(context).colorScheme.surface,
+        scrolledUnderElevation: 0,
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            CircleAvatar(
+              radius: 18,
+              backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
+              foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+              child: const Icon(Icons.person_outline, size: 18),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                l10n.chatTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Chat options',
+            icon: const Icon(Icons.more_vert),
+            onPressed: _openConversationMenu,
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(
+            height: 1,
+            color: Theme.of(context)
+                .colorScheme
+                .outlineVariant
+                .withValues(alpha: 0.6),
+          ),
+        ),
+      ),
       body: Column(
         children: [
           if (isIncomingRequest)
@@ -500,6 +690,8 @@ final class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                       return _SwipeToReplyBubble(
                         message: msg,
                         isMine: isMine,
+                        timestamp: _formatBubbleTime(msg.createdAt),
+                        showSentLabel: isMine && index == 0,
                         onSwipeReply: () {
                           HapticFeedback.selectionClick();
                           setState(() => _replyTarget = msg);
@@ -555,61 +747,108 @@ final class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             child: Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 12),
               child: voiceRecorderActive
-                  ? DmVoiceRecorderDock(
-                      conversationId: widget.conversationId,
-                      replyToMessageId: _replyTarget?.id,
-                      onSent: () {
-                        if (mounted) setState(() => _replyTarget = null);
-                        _jumpToLatest();
-                      },
+                  ? RepaintBoundary(
+                      child: DmVoiceRecorderDock(
+                        conversationId: widget.conversationId,
+                        replyToMessageId: _replyTarget?.id,
+                        onSent: () {
+                          if (mounted) setState(() => _replyTarget = null);
+                          _jumpToLatest();
+                        },
+                      ),
                     )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        IconButton.filledTonal(
-                          tooltip: canSendVoiceNote
-                              ? 'Record voice note'
-                              : 'Voice notes unlock after request is accepted',
-                          onPressed: canSendVoiceNote
-                              ? () {
-                                  HapticFeedback.lightImpact();
-                                  unawaited(
-                                    ref
-                                        .read(dmVoiceRecorderProvider.notifier)
-                                        .startRecording(),
-                                  );
-                                }
-                              : null,
-                          icon: const Icon(Icons.mic_none),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _composerController,
-                            minLines: 1,
-                            maxLines: 4,
-                            textCapitalization: TextCapitalization.sentences,
-                            textInputAction: TextInputAction.send,
-                            onSubmitted: (_) => _sendText(),
-                            decoration: InputDecoration(
-                              hintText: l10n.chatMessageHint,
+                  : ValueListenableBuilder<TextEditingValue>(
+                      valueListenable: _composerController,
+                      builder: (context, value, _) {
+                        final hasText = value.text.trim().isNotEmpty;
+                        final scheme = Theme.of(context).colorScheme;
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _composerController,
+                                minLines: 1,
+                                maxLines: 4,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                textInputAction: TextInputAction.send,
+                                onSubmitted: (_) => _sendText(),
+                                decoration: InputDecoration(
+                                  hintText: l10n.chatMessageHint,
+                                  filled: true,
+                                  fillColor: scheme.surfaceContainerLow,
+                                  contentPadding:
+                                      const EdgeInsetsDirectional.fromSTEB(
+                                    18,
+                                    12,
+                                    18,
+                                    12,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                    borderSide: BorderSide(
+                                      color: scheme.primary,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          tooltip: l10n.chatSendTooltip,
-                          onPressed: _sending ? null : _sendText,
-                          icon: _sending
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child:
-                                      CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Icon(Icons.send),
-                        ),
-                      ],
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: IconButton.filled(
+                                tooltip: hasText
+                                    ? l10n.chatSendTooltip
+                                    : (canSendVoiceNote
+                                        ? 'Record voice note'
+                                        : 'Voice notes unlock after request is accepted'),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: scheme.primary,
+                                  foregroundColor: scheme.onPrimary,
+                                ),
+                                onPressed: _sending
+                                    ? null
+                                    : hasText
+                                        ? _sendText
+                                        : canSendVoiceNote
+                                            ? () {
+                                                HapticFeedback.lightImpact();
+                                                unawaited(
+                                                  ref
+                                                      .read(
+                                                        dmVoiceRecorderProvider
+                                                            .notifier,
+                                                      )
+                                                      .startRecording(),
+                                                );
+                                              }
+                                            : null,
+                                icon: _sending
+                                    ? SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: scheme.onPrimary,
+                                        ),
+                                      )
+                                    : Icon(hasText ? Icons.send : Icons.mic),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
             ),
           ),
@@ -673,6 +912,8 @@ final class _SwipeToReplyBubble extends StatelessWidget {
   const _SwipeToReplyBubble({
     required this.message,
     required this.isMine,
+    required this.timestamp,
+    required this.showSentLabel,
     required this.onSwipeReply,
     required this.onLongPress,
     this.onTapRoomInvite,
@@ -680,6 +921,8 @@ final class _SwipeToReplyBubble extends StatelessWidget {
 
   final DmMessage message;
   final bool isMine;
+  final String timestamp;
+  final bool showSentLabel;
   final VoidCallback onSwipeReply;
   final VoidCallback onLongPress;
   final VoidCallback? onTapRoomInvite;
@@ -715,7 +958,13 @@ final class _SwipeToReplyBubble extends StatelessWidget {
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Material(
+            child: Column(
+              crossAxisAlignment: isMine
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Material(
               color: bg,
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
@@ -730,6 +979,15 @@ final class _SwipeToReplyBubble extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       _buildBody(context, fg),
+                      if (timestamp.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          timestamp,
+                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: fg.withValues(alpha: 0.72),
+                              ),
+                        ),
+                      ],
                       if (message.reactions.isNotEmpty) ...[
                         const SizedBox(height: 6),
                         Wrap(
@@ -758,6 +1016,18 @@ final class _SwipeToReplyBubble extends StatelessWidget {
                   ),
                 ),
               ),
+                ),
+                if (showSentLabel)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 3, end: 4),
+                    child: Text(
+                      'Sent',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

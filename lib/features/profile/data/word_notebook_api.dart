@@ -85,7 +85,7 @@ final class NotebookController extends AsyncNotifier<List<NotebookWord>> {
 
   Future<void> refresh() async {
     if (!ref.read(authSessionProvider).isAuthenticated) return;
-    state = const AsyncLoading();
+    if (!state.hasValue) state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(wordNotebookApiProvider).list(),
     );

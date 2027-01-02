@@ -4,14 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/auth/session_coordinator.dart';
-import '../../../../l10n/app_localizations.dart';
 import '../../../../core/http/api_error.dart';
+import '../../../../l10n/app_localizations.dart';
 import '../../../notifications/data/push_notifications_service.dart';
 import '../../../people/data/users_api.dart';
 import '../../data/preferences_api.dart';
 
-/// Categorized M3 Expressive Settings index (`/profile/account`), matching
-/// `profile-account-page.ts` (`appearance`, `notifications`, `voice`, `privacy`, `activities`, `account`).
+/// Web-styled categorized Settings hub (`/profile/account`) with pastel
+/// circular icon badges and individual rounded row cards.
 final class AccountSettingsScreen extends StatelessWidget {
   const AccountSettingsScreen({super.key});
 
@@ -22,86 +22,172 @@ final class AccountSettingsScreen extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.settingsTitle)),
-      body: ListView(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 28),
-        children: [
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
-            child: Text(
-              l10n.settingsSectionExperience,
-              style: text.labelLarge?.copyWith(color: scheme.onSurfaceVariant),
+      backgroundColor: scheme.surface,
+      appBar: AppBar(
+        backgroundColor: scheme.surface,
+        scrolledUnderElevation: 0,
+        // Uses native platform BackButton (iOS swipe-back / Android predictive back).
+        title: Text(
+          l10n.settingsTitle,
+          style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+        ),
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 36),
+          children: [
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 4, bottom: 10),
+              child: Text(
+                l10n.settingsSectionExperience,
+                style: text.titleSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
             ),
-          ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.palette_outlined),
-                  title: Text(l10n.settingsAppearanceTitle),
-                  subtitle: Text(l10n.settingsAppearanceSubtitle),
-                  trailing: const Icon(Icons.navigate_next),
-                  onTap: () => context.go('/profile/account/appearance'),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.notifications_outlined),
-                  title: Text(l10n.settingsNotificationsTitle),
-                  subtitle: Text(l10n.settingsNotificationsSubtitle),
-                  trailing: const Icon(Icons.navigate_next),
-                  onTap: () => context.go('/profile/account/notifications'),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.mic_none),
-                  title: Text(l10n.settingsVoiceTitle),
-                  subtitle: Text(l10n.settingsVoiceSubtitle),
-                  trailing: const Icon(Icons.navigate_next),
-                  onTap: () => context.go('/profile/account/voice'),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.sports_esports_outlined),
-                  title: Text(l10n.settingsActivitiesTitle),
-                  subtitle: Text(l10n.settingsActivitiesSubtitle),
-                  trailing: const Icon(Icons.navigate_next),
-                  onTap: () => context.go('/profile/account/activities'),
-                ),
-              ],
+            _SettingsHubCard(
+              icon: Icons.palette,
+              iconBg: scheme.tertiaryContainer,
+              iconFg: scheme.onTertiaryContainer,
+              title: l10n.settingsAppearanceTitle,
+              subtitle: l10n.settingsAppearanceSubtitle,
+              onTap: () => context.go('/profile/account/appearance'),
             ),
-          ),
-          const SizedBox(height: 20),
-          Padding(
-            padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
-            child: Text(
-              l10n.settingsSectionAccount,
-              style: text.labelLarge?.copyWith(color: scheme.onSurfaceVariant),
+            const SizedBox(height: 8),
+            _SettingsHubCard(
+              icon: Icons.notifications,
+              iconBg: scheme.secondaryContainer,
+              iconFg: scheme.onSecondaryContainer,
+              title: l10n.settingsNotificationsTitle,
+              subtitle: l10n.settingsNotificationsSubtitle,
+              onTap: () => context.go('/profile/account/notifications'),
             ),
-          ),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
-                ListTile(
-                  leading: const Icon(Icons.shield_outlined),
-                  title: const Text('Privacy & safety'),
-                  subtitle: const Text('Messages, room invites and blocked people'),
-                  trailing: const Icon(Icons.navigate_next),
-                  onTap: () => context.go('/profile/account/privacy'),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('Account'),
-                  subtitle: const Text('Sign out and account deletion'),
-                  trailing: const Icon(Icons.navigate_next),
-                  onTap: () => context.go('/profile/account/account'),
-                ),
-              ],
+            const SizedBox(height: 8),
+            _SettingsHubCard(
+              icon: Icons.mic,
+              iconBg: scheme.primaryContainer,
+              iconFg: scheme.onPrimaryContainer,
+              title: l10n.settingsVoiceTitle,
+              subtitle: l10n.settingsVoiceSubtitle,
+              onTap: () => context.go('/profile/account/voice'),
             ),
+            const SizedBox(height: 8),
+            _SettingsHubCard(
+              icon: Icons.sports_esports,
+              iconBg: scheme.tertiaryContainer,
+              iconFg: scheme.onTertiaryContainer,
+              title: l10n.settingsActivitiesTitle,
+              subtitle: l10n.settingsActivitiesSubtitle,
+              onTap: () => context.go('/profile/account/activities'),
+            ),
+            const SizedBox(height: 24),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 4, bottom: 10),
+              child: Text(
+                l10n.settingsSectionAccount,
+                style: text.titleSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            _SettingsHubCard(
+              icon: Icons.shield,
+              iconBg: scheme.primaryContainer,
+              iconFg: scheme.onPrimaryContainer,
+              title: 'Privacy & safety',
+              subtitle: 'Messages, room invites and blocked people',
+              onTap: () => context.go('/profile/account/privacy'),
+            ),
+            const SizedBox(height: 8),
+            _SettingsHubCard(
+              icon: Icons.person,
+              iconBg: scheme.secondaryContainer,
+              iconFg: scheme.onSecondaryContainer,
+              title: 'Account',
+              subtitle: 'Email, sign-out and deletion',
+              onTap: () => context.go('/profile/account/account'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final class _SettingsHubCard extends StatelessWidget {
+  const _SettingsHubCard({
+    required this.icon,
+    required this.iconBg,
+    required this.iconFg,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconBg;
+  final Color iconFg;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 14),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: iconBg,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 22, color: iconFg),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: text.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: text.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.navigate_next,
+                color: scheme.onSurfaceVariant,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -238,36 +324,180 @@ final class _AccountSectionScreenState
   @override
   Widget build(BuildContext context) {
     final prefsAsync = ref.watch(userPreferencesProvider);
-    final errorColor = Theme.of(context).colorScheme.error;
+    final scheme = Theme.of(context).colorScheme;
+    final errorColor = scheme.error;
     final text = Theme.of(context).textTheme;
 
     if (widget.section == 'account') {
       return Scaffold(
-        appBar: AppBar(title: Text(_title)),
+        backgroundColor: scheme.surface,
+        appBar: AppBar(
+          backgroundColor: scheme.surface,
+          scrolledUnderElevation: 0,
+          title: Text(
+            _title,
+            style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
         body: ListView(
-          padding: const EdgeInsetsDirectional.fromSTEB(16, 12, 16, 28),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 36),
           children: [
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  ListTile(
-                    enabled: !_busy,
-                    leading: const Icon(Icons.logout),
-                    title: const Text('Sign out'),
-                    onTap: _signOut,
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    enabled: !_busy,
-                    leading: Icon(Icons.delete_forever_outlined, color: errorColor),
-                    title: Text(
-                      'Delete account',
-                      style: TextStyle(color: errorColor),
+            Text(
+              'Email, sign-out and deletion',
+              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'Sign-in details',
+              style: text.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Sign-in card (aqua rounded-square icon badge)
+            Material(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(18),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 14),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        Icons.mail_outline,
+                        color: scheme.onPrimaryContainer,
+                      ),
                     ),
-                    onTap: _confirmDeleteAccount,
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Email address',
+                            style: text.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Managed by your sign-in provider',
+                            style: text.titleSmall?.copyWith(
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Sign out card (lavender rounded-square icon badge)
+            Material(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _busy ? null : _signOut,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: scheme.tertiaryContainer,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(
+                          Icons.logout,
+                          color: scheme.onTertiaryContainer,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          'Sign out',
+                          style: text.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w500,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.navigate_next,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
                   ),
-                ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Delete account card (native full-row destructive target)
+            Material(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _busy ? null : _confirmDeleteAccount,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: scheme.errorContainer,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(
+                          Icons.delete_outline,
+                          color: scheme.onErrorContainer,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Delete account',
+                              style: text.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w500,
+                                color: errorColor,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              "This action can't be undone.",
+                              style: text.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.navigate_next,
+                        color: errorColor,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -563,7 +793,7 @@ final class _AccountSectionScreenState
                         title: const Text('Blocked people'),
                         trailing: const Icon(Icons.navigate_next),
                         onTap: () =>
-                            context.go('/profile/connections?list=blocks'),
+                            context.push('/profile/connections?list=blocks'),
                       ),
                     ],
                   ),

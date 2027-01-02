@@ -9,7 +9,7 @@ abstract final class SadaTheme {
   static const cornerXs = 4.0;
   static const cornerSm = 8.0;
   static const cornerMd = 12.0;
-  static const cornerLg = 16.0;
+  static const cornerLg = 24.0;
   static const cornerXl = 28.0;
 
   static ThemeData light() => _build(
@@ -90,10 +90,13 @@ abstract final class SadaTheme {
         selectedColor: colorScheme.primaryContainer,
         labelStyle: TextStyle(color: colorScheme.onSurface),
         secondaryLabelStyle: TextStyle(color: colorScheme.onPrimaryContainer),
-        side: BorderSide(color: colorScheme.outlineVariant),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(cornerMd),
-        ),
+        side: BorderSide.none,
+        shape: pillShape,
+      ),
+      dividerTheme: DividerThemeData(
+        color: colorScheme.outlineVariant.withValues(alpha: 0.6),
+        thickness: 1,
+        space: 1,
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
@@ -110,6 +113,10 @@ abstract final class SadaTheme {
             }
             return colorScheme.onSurface;
           }),
+          side: WidgetStatePropertyAll(
+            BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+          ),
+          shape: const WidgetStatePropertyAll(pillShape),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
@@ -125,20 +132,27 @@ abstract final class SadaTheme {
           borderRadius: BorderRadius.circular(cornerXl),
         ),
       ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: colorScheme.primary,
+        foregroundColor: colorScheme.onPrimary,
+        elevation: 2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: colorScheme.surfaceContainer,
+        filled: false,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(cornerMd),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: colorScheme.outline),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(cornerMd),
-          borderSide: BorderSide(color: colorScheme.outlineVariant),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: colorScheme.outline),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(cornerMd),
-          borderSide: BorderSide(color: colorScheme.primary, width: 2),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
         ),
       ),
       snackBarTheme: SnackBarThemeData(

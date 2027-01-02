@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -182,8 +183,9 @@ final class _SpeakerTile extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                RepaintBoundary(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
                   padding: const EdgeInsets.all(3),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
@@ -201,7 +203,7 @@ final class _SpeakerTile extends StatelessWidget {
                       backgroundColor: scheme.primaryContainer,
                       foregroundImage: participant.avatarUrl != null &&
                               participant.avatarUrl!.isNotEmpty
-                          ? NetworkImage(participant.avatarUrl!)
+                          ? CachedNetworkImageProvider(participant.avatarUrl!)
                           : null,
                       onForegroundImageError: participant.avatarUrl != null &&
                               participant.avatarUrl!.isNotEmpty
@@ -214,6 +216,7 @@ final class _SpeakerTile extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ),
                   ),
                 ),
                 if (isHostMuted)
@@ -274,6 +277,7 @@ final class _SpeakerTile extends StatelessWidget {
   void _showModSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
         child: SingleChildScrollView(
@@ -524,6 +528,7 @@ final class RoomAudienceStrip extends StatelessWidget {
     final invited = snapshot.pendingInvites.contains(listener.userId);
     showModalBottomSheet<void>(
       context: context,
+      useSafeArea: true,
       isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
         child: SingleChildScrollView(

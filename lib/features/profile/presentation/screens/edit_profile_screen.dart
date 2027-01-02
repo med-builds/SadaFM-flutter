@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -258,7 +259,7 @@ final class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 profile.avatarUrl != null && profile.avatarUrl!.isNotEmpty;
             final ImageProvider<Object>? avatarImage = _pendingAvatarBytes != null
                 ? MemoryImage(_pendingAvatarBytes!)
-                : (hasRemoteAvatar ? NetworkImage(profile.avatarUrl!) : null);
+                : (hasRemoteAvatar ? CachedNetworkImageProvider(profile.avatarUrl!) : null);
             final initial =
                 profile.label.isNotEmpty ? profile.label[0].toUpperCase() : '?';
 

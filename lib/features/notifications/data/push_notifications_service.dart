@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart';
@@ -78,8 +79,9 @@ final class PushNotificationsService {
         '/v1/notifications/push-subscriptions',
         data: {'token': token},
       );
-    } catch (_) {
+    } catch (error) {
       // Best-effort cleanup on logout; never block session teardown.
+      debugPrint('push_notifications_service.dart: $error');
     }
     await _messaging.deleteToken();
   }

@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -103,7 +104,7 @@ final class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen>
     try {
       final conversation =
           await ref.read(dmApiProvider).openDirect(widget.userId);
-      if (mounted) context.go('/chats/${conversation.id}');
+      if (mounted) context.push('/chats/${conversation.id}');
     } catch (error) {
       if (!mounted) return;
       final failure =
@@ -182,20 +183,41 @@ final class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen>
         title: Text(_profile?.label ?? 'Profile'),
         actions: [
           if (!isSelf && _profile != null)
-            PopupMenuButton<String>(
+            IconButton(
               tooltip: 'More actions',
-              onSelected: (value) {
-                if (value == 'block') unawaited(_confirmBlock());
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  value: 'block',
-                  child: Text(
-                    'Block user',
-                    style: TextStyle(color: scheme.error),
+              icon: const Icon(Icons.more_vert),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                unawaited(
+                  showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    useSafeArea: true,
+                    builder: (sheetCtx) => SafeArea(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ListTile(
+                            leading: Icon(
+                              Icons.block,
+                              color: scheme.error,
+                            ),
+                            title: Text(
+                              'Block user',
+                              style: TextStyle(color: scheme.error),
+                            ),
+                            onTap: () {
+                              Navigator.of(sheetCtx).pop();
+                              unawaited(_confirmBlock());
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                );
+              },
             ),
         ],
       ),
@@ -239,7 +261,7 @@ final class _PublicProfileScreenState extends ConsumerState<PublicProfileScreen>
                                     backgroundColor: scheme.primaryContainer,
                                     foregroundColor: scheme.onPrimaryContainer,
                                     foregroundImage: hasAvatar
-                                        ? NetworkImage(avatarUrl)
+                                        ? CachedNetworkImageProvider(avatarUrl)
                                         : null,
                                     onForegroundImageError:
                                         hasAvatar ? (_, __) {} : null,

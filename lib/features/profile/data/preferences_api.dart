@@ -165,7 +165,7 @@ final class UserPreferencesController extends AsyncNotifier<UserPreferences> {
 
   Future<void> refresh() async {
     if (!ref.read(authSessionProvider).isAuthenticated) return;
-    state = const AsyncLoading();
+    if (!state.hasValue) state = const AsyncLoading();
     state = await AsyncValue.guard(
       () => ref.read(preferencesApiProvider).getPreferences(),
     );

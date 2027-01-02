@@ -166,8 +166,9 @@ final class DmSyncController extends Notifier<DmSyncState> {
         state = state.copyWith(messagesById: updated, lastSequence: seq);
       }
       unawaited(_markLatestReadIfNeeded(activeId));
-    } catch (_) {
+    } catch (error) {
       // Background sync errors shouldn't crash resume or overwrite visible history.
+      debugPrint('dm_sync_controller.dart: $error');
     }
   }
 
@@ -213,8 +214,9 @@ final class DmSyncController extends Notifier<DmSyncState> {
     );
     try {
       await _api.markRead(conversationId, lastReadMessageId: newest.id);
-    } catch (_) {
+    } catch (error) {
       // Best-effort read receipt update.
+      debugPrint('dm_sync_controller.dart: $error');
     }
   }
 

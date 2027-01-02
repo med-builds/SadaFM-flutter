@@ -40,7 +40,7 @@ final class RoomsController extends AsyncNotifier<List<VoiceRoomDto>> {
 
   Future<void> refresh() async {
     if (!ref.read(authSessionProvider).isAuthenticated) return;
-    state = const AsyncLoading();
+    if (!state.hasValue) state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
       final language = ref.read(selectedLanguageFilterProvider);
       return ref.read(roomsApiProvider).listRooms(targetLanguage: language);

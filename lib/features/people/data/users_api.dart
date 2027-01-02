@@ -366,7 +366,7 @@ final class MyProfileController extends AsyncNotifier<UserProfile> {
 
   Future<void> refresh() async {
     if (!ref.read(authSessionProvider).isAuthenticated) return;
-    state = const AsyncLoading();
+    if (!state.hasValue) state = const AsyncLoading();
     state = await AsyncValue.guard(() => ref.read(usersApiProvider).getMe());
   }
 
@@ -485,7 +485,7 @@ final class PeopleDiscoveryController extends AsyncNotifier<List<UserSummary>> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
+    if (!state.hasValue) state = const AsyncLoading();
     state = await AsyncValue.guard(() {
       final matchmaking = ref.read(peopleMatchmakingModeProvider);
       return ref.read(usersApiProvider).explore(matchmaking: matchmaking);

@@ -68,6 +68,30 @@ String _defaultRoomTitleForLanguage(String code) {
   return '${match.name} practice';
 }
 
+
+/// Returns the display name for a language code (e.g. `'es'` -> `'Spanish'`).
+String languageDisplayName(String code) => _findLanguage(code).name;
+
+/// Presents the shared searchable language picker sheet.
+Future<String?> showLanguagePickerSheet(
+  BuildContext context, {
+  required String title,
+  required String selectedCode,
+}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    builder: (_) => _LanguagePickerSheet(
+      title: title,
+      selectedCode: selectedCode,
+    ),
+  );
+}
+
 /// Presents the web-parity "Start a room" modal bottom sheet.
 /// Returns the created room ID on success, or `null` if dismissed.
 Future<String?> showStartRoomSheet(
@@ -353,7 +377,7 @@ final class _StartRoomSheetState extends ConsumerState<StartRoomSheet> {
                             style: IconButton.styleFrom(
                               backgroundColor: scheme.surfaceContainerHigh,
                               foregroundColor: scheme.onSurface,
-                              minimumSize: const Size(40, 40),
+                              minimumSize: const Size(48, 48),
                             ),
                             icon: const Icon(Icons.close, size: 20),
                           ),
@@ -366,6 +390,7 @@ final class _StartRoomSheetState extends ConsumerState<StartRoomSheet> {
                 // Scrollable body
                 Flexible(
                   child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsetsDirectional.fromSTEB(20, 4, 20, 8),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -918,8 +943,8 @@ final class _StepperCircleButton extends StatelessWidget {
         disabledBackgroundColor: scheme.surfaceContainerHigh,
         disabledForegroundColor:
             scheme.onSurfaceVariant.withValues(alpha: 0.55),
-        minimumSize: const Size(44, 44),
-        maximumSize: const Size(44, 44),
+        minimumSize: const Size(48, 48),
+        maximumSize: const Size(48, 48),
       ),
       icon: Icon(icon, size: 22),
     );

@@ -634,6 +634,7 @@ final class _RoomPollComposerSheetState
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
+                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 24),
           child: Form(
             key: _formKey,
